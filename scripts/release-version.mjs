@@ -50,7 +50,7 @@ export function bumpWorkspaceVersion(version, { offline = false } = {}) {
   writeFileSync(MANIFEST, bumped);
   const args = ["update", "--workspace"];
   if (offline) args.push("--offline");
-  execFileSync("cargo", args, { cwd: ROOT, stdio: "inherit" });
+  execFileSync("cargo", args, { cwd: ROOT, stdio: ["ignore", 2, 2] });
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {

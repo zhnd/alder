@@ -37,7 +37,7 @@ function tryGithubNotes({ tag, prev, target }) {
 
   let commitish = target;
   try {
-    commitish = git("rev-parse", "--verify", target);
+    commitish = git("rev-parse", "--verify", `${target}^{commit}`);
   } catch {
     // keep target as-is
   }
