@@ -4,6 +4,7 @@
 //! reviewed file, `snapshots/<worktree>/<path>.json` with both names hashed;
 //! the repository is never written to.
 
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -43,6 +44,12 @@ fn hash(s: &str) -> String {
     format!("{h:016x}")
 }
 
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct PruneStats {
+    pub files: usize,
+    pub dirs: usize,
+}
+
 impl Snapshots {
     fn worktree_dir(&self, worktree: &str) -> PathBuf {
         self.0.join(hash(worktree))
@@ -52,6 +59,131 @@ impl Snapshots {
         self.worktree_dir(worktree)
             .join(format!("{}.json", hash(path)))
     }
+
+    /// Remove snapshot files and directories that are no longer referenced by
+    /// `changes-reviewed` (or belong to a worktree removed from disk while its
+    /// parent folder still exists).
+    pub fn prune(&self, reviewed_json: Option<&str>, reviewed_file_exists: bool) -> PruneStats {
+        let keep = match build_keep_map(reviewed_json, reviewed_file_exists) {
+            Some(keep) => keep,
+            None => return PruneStats::default(),
+        };
+        let Ok(entries) = std::fs::read_dir(&self.0) else {
+            return PruneStats::default();
+        };
+
+        let mut stats = PruneStats::default();
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Ok(ft) = entry.file_type() else { continue };
+            let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+                continue;
+            };
+            if ft.is_file() {
+                if name.ends_with(".json.tmp") && std::fs::remove_file(&path).is_ok() {
+                    stats.files += 1;
+                }
+                continue;
+            }
+            if !ft.is_dir() {
+                continue;
+            }
+            let Some(allowed_files) = keep.get(&name) else {
+                let count = count_files(&path);
+                if std::fs::remove_dir_all(&path).is_ok() {
+                    stats.dirs += 1;
+                    stats.files += count;
+                }
+                continue;
+            };
+            let Ok(children) = std::fs::read_dir(&path) else {
+                continue;
+            };
+            let mut remaining = 0usize;
+            for child in children.flatten() {
+                let cpath = child.path();
+                let Ok(cft) = child.file_type() else {
+                    remaining += 1;
+                    continue;
+                };
+                if !cft.is_file() {
+                    remaining += 1;
+                    continue;
+                }
+                let cname = child.file_name();
+                let Some(cname) = cname.to_str() else {
+                    remaining += 1;
+                    continue;
+                };
+                let drop_file = if cname.ends_with(".json.tmp") {
+                    true
+                } else if let Some(stem) = cname.strip_suffix(".json") {
+                    !allowed_files.contains(stem)
+                } else {
+                    false
+                };
+                if drop_file {
+                    if std::fs::remove_file(&cpath).is_ok() {
+                        stats.files += 1;
+                    } else {
+                        remaining += 1;
+                    }
+                } else {
+                    remaining += 1;
+                }
+            }
+            if remaining == 0 && std::fs::remove_dir(&path).is_ok() {
+                stats.dirs += 1;
+            }
+        }
+        stats
+    }
+}
+
+fn build_keep_map(
+    reviewed_json: Option<&str>,
+    reviewed_file_exists: bool,
+) -> Option<HashMap<String, HashSet<String>>> {
+    let Some(text) = reviewed_json else {
+        // If the state file exists on disk but failed JSON validation, keep snapshots untouched.
+        return (!reviewed_file_exists).then(HashMap::new);
+    };
+    let parsed: serde_json::Value = serde_json::from_str(text).ok()?;
+    let by_worktree = parsed
+        .get("state")
+        .and_then(|s| s.get("byWorktree"))
+        .and_then(|m| m.as_object())?;
+    let mut keep = HashMap::new();
+    for (worktree, entry) in by_worktree {
+        let wt = Path::new(worktree);
+        if !wt.exists() && wt.parent().is_some_and(Path::exists) {
+            continue;
+        }
+        let mut hashes = HashSet::new();
+        for field in ["paths", "stale"] {
+            if let Some(arr) = entry.get(field).and_then(|v| v.as_array()) {
+                for item in arr {
+                    if let Some(p) = item.as_str() {
+                        hashes.insert(hash(p));
+                    }
+                }
+            }
+        }
+        if !hashes.is_empty() {
+            keep.insert(hash(worktree), hashes);
+        }
+    }
+    Some(keep)
+}
+
+fn count_files(dir: &Path) -> usize {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .count()
 }
 
 /// The snapshot in `file` if it is `path`'s.
@@ -202,12 +334,101 @@ pub async fn snapshots_changed(
 
 #[cfg(test)]
 mod tests {
-    use super::hash;
+    use super::*;
+
+    fn temp_dir(label: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("canopy-review-{label}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn write_snap(snaps: &Snapshots, wt: &str, path: &str) {
+        let file = snaps.file(wt, path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, "{}").unwrap();
+    }
 
     #[test]
     fn hash_is_stable() {
         // file names on disk depend on it: it must never change
         assert_eq!(hash(""), "cbf29ce484222325");
         assert_eq!(hash("a"), "af63dc4c8601ec8c");
+    }
+
+    #[test]
+    fn prune_keeps_reviewed_and_stale_and_drops_orphans() {
+        let root = temp_dir("prune");
+        let wt_keep = root.join("wt-keep");
+        let wt_deleted = root.join("wt-deleted");
+        std::fs::create_dir_all(&wt_keep).unwrap();
+        // wt_deleted intentionally absent while its parent `root` exists
+
+        let snaps = Snapshots(root.join("snapshots"));
+        let keep_str = wt_keep.to_str().unwrap();
+        let del_str = wt_deleted.to_str().unwrap();
+
+        write_snap(&snaps, keep_str, "a.ts");
+        write_snap(&snaps, keep_str, "b.ts");
+        write_snap(&snaps, keep_str, "orphan.ts");
+        std::fs::write(snaps.worktree_dir(keep_str).join("leftover.json.tmp"), "").unwrap();
+        write_snap(&snaps, del_str, "c.ts");
+        write_snap(&snaps, "/some/unlisted/wt", "d.ts");
+        std::fs::write(snaps.0.join("stray.json.tmp"), "").unwrap();
+
+        let reviewed_json = serde_json::json!({
+            "state": {
+                "byWorktree": {
+                    keep_str: { "paths": ["a.ts"], "stale": ["b.ts"], "at": 1 },
+                    del_str: { "paths": ["c.ts"], "stale": [], "at": 2 }
+                }
+            },
+            "version": 1
+        })
+        .to_string();
+
+        let stats = snaps.prune(Some(&reviewed_json), true);
+        assert_eq!(stats, PruneStats { files: 5, dirs: 2 });
+        assert!(snaps.file(keep_str, "a.ts").exists());
+        assert!(snaps.file(keep_str, "b.ts").exists());
+        assert!(!snaps.file(keep_str, "orphan.ts").exists());
+        assert!(
+            !snaps
+                .worktree_dir(keep_str)
+                .join("leftover.json.tmp")
+                .exists()
+        );
+        assert!(!snaps.worktree_dir(del_str).exists());
+        assert!(!snaps.worktree_dir("/some/unlisted/wt").exists());
+        assert!(!snaps.0.join("stray.json.tmp").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn prune_removes_empty_worktree_dir_and_guards_corrupt_state() {
+        let root = temp_dir("guard");
+        let wt = root.join("wt");
+        std::fs::create_dir_all(&wt).unwrap();
+        let wt_str = wt.to_str().unwrap();
+
+        let snaps = Snapshots(root.join("snapshots"));
+        write_snap(&snaps, wt_str, "orphan.ts");
+
+        // Corrupt state file on disk (reviewed_json=None, file_exists=true) => do nothing
+        let stats = snaps.prune(None, true);
+        assert_eq!(stats, PruneStats::default());
+        assert!(snaps.file(wt_str, "orphan.ts").exists());
+
+        // Valid state with empty worktree entry => removes file and now-empty dir
+        let reviewed_json = serde_json::json!({
+            "state": { "byWorktree": { wt_str: { "paths": [], "stale": [], "at": 1 } } },
+            "version": 1
+        })
+        .to_string();
+        let stats = snaps.prune(Some(&reviewed_json), true);
+        assert_eq!(stats, PruneStats { files: 1, dirs: 1 });
+        assert!(!snaps.worktree_dir(wt_str).exists());
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

@@ -81,8 +81,23 @@ fn main() {
             {
                 data = dir.into();
             }
-            app.manage(StateFiles::open(data.join("state")));
-            app.manage(Snapshots(data.join("snapshots")));
+            let state_files = StateFiles::open(data.join("state"));
+            let reviewed_json = state_files.get_value("changes-reviewed");
+            let reviewed_file_exists = state_files.dir().join("changes-reviewed.json").exists();
+            let snap_dir = data.join("snapshots");
+            app.manage(state_files);
+            app.manage(Snapshots(snap_dir.clone()));
+            tauri::async_runtime::spawn_blocking(move || {
+                let stats =
+                    Snapshots(snap_dir).prune(reviewed_json.as_deref(), reviewed_file_exists);
+                if stats.files > 0 || stats.dirs > 0 {
+                    tracing::info!(
+                        files = stats.files,
+                        dirs = stats.dirs,
+                        "pruned orphan review snapshots"
+                    );
+                }
+            });
             app.set_menu(windows::menu(app.handle())?)?;
             windows::open(app.handle())?;
             updates::start(app.handle());
