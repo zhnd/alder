@@ -27,7 +27,9 @@ Canopy is a [Tauri](https://tauri.app) app: the Rust core reads the repositories
 Install with [Homebrew](https://brew.sh) (recommended):
 
 ```sh
-brew install --cask --no-quarantine zhnd/tap/canopy
+brew tap zhnd/tap
+brew trust zhnd/tap
+brew install --cask --no-quarantine canopy
 ```
 
 Or download `Canopy_<version>_universal.dmg` from the [latest release](https://github.com/zhnd/canopy/releases/latest), open it and drag Canopy to Applications. Because the app is not notarized by Apple, a copy downloaded in a browser has macOS's quarantine flag set: run `xattr -dr com.apple.quarantine /Applications/Canopy.app` once (or open once, then click Open Anyway under System Settings → Privacy & Security).
