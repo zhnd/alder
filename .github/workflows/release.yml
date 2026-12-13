@@ -1,13 +1,15 @@
-# Verify, auto-tag, build universal macOS artifacts, generate release notes,
-# and publish a GitHub release (with signed updater metadata `latest.json`).
+# Verify, auto-tag, build macOS (Apple Silicon) and Windows (x64) in parallel,
+# generate release notes, publish the GitHub release (with signed `latest.json`),
+# and sync the Homebrew tap cask.
 #
 # Triggered by:
 # 1. Merging a `release/v*` PR into `main` (preferred).
 # 2. Pushing a `v*` tag directly.
 # 3. Running `workflow_dispatch` manually.
 #
-# Needs repository secrets TAURI_SIGNING_PRIVATE_KEY and (if encrypted)
-# TAURI_SIGNING_PRIVATE_KEY_PASSWORD.
+# Needs repository secrets:
+# - TAURI_SIGNING_PRIVATE_KEY (and TAURI_SIGNING_PRIVATE_KEY_PASSWORD if set)
+# - HOMEBREW_TAP_DEPLOY_KEY (or HOMEBREW_TAP_TOKEN) to sync zhnd/homebrew-tap
 
 name: Release
 
@@ -57,12 +59,12 @@ jobs:
       draft: ${{ steps.resolve.outputs.draft }}
       summary: ${{ steps.resolve.outputs.summary }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.merge_commit_sha || github.ref }}
           fetch-depth: 0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
 
@@ -138,7 +140,7 @@ jobs:
     needs: [prepare, verify]
     steps:
       - if: needs.prepare.outputs.should_tag == 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ needs.prepare.outputs.sha }}
           fetch-depth: 0
@@ -154,33 +156,56 @@ jobs:
           git tag -a "$TAG" -m "Canopy $VERSION" "$TARGET_SHA"
           git push origin "refs/tags/$TAG"
 
+      - if: needs.prepare.outputs.should_tag == 'true'
+        name: Ensure draft release exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --draft --title "Canopy $VERSION" --notes ""
+          fi
+
   build:
-    runs-on: macos-latest
+    name: Build (${{ matrix.target }})
     needs: [prepare, tag]
-    outputs:
-      dmg_name: ${{ steps.dmg.outputs.name }}
-      dmg_sha256: ${{ steps.dmg.outputs.sha256 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            args: --target aarch64-apple-darwin
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            args: --target x86_64-pc-windows-msvc
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: refs/tags/${{ needs.prepare.outputs.tag }}
           fetch-depth: 0
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 12
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm
 
-      # one universal app, for Apple silicon and Intel Macs alike
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
+          targets: ${{ matrix.target }}
 
       - uses: swatinem/rust-cache@v2
+        with:
+          shared-key: "release-${{ matrix.target }}"
 
       - run: pnpm install --frozen-lockfile
 
@@ -188,19 +213,10 @@ jobs:
       - name: Check the tag against the version
         env:
           TAG: ${{ needs.prepare.outputs.tag }}
-        run: |
-          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "canopy") | .version')
-          test "v$version" = "$TAG" || { echo "tag $TAG, version $version"; exit 1; }
+        run: node -e "import('./scripts/release-version.mjs').then(m => { const v = m.readCurrentVersion(); if ('v' + v !== process.env.TAG) { console.error('tag ' + process.env.TAG + ', version ' + v); process.exit(1); } })"
 
-      - name: Generate release notes
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ needs.prepare.outputs.tag }}
-          SUMMARY: ${{ needs.prepare.outputs.summary }}
-        run: node scripts/release-notes.mjs "$TAG" --target "$TAG" --summary "$SUMMARY" --out release-notes.md
-
-      # Builds the UI and the app, uploads the disk image, the update and its
-      # signature to a draft release for the tag, and writes latest.json.
+      # Builds the UI and native bundle, uploads installers, signed updater
+      # archives, and `latest.json` into a draft release for the tag.
       - uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -211,21 +227,28 @@ jobs:
           releaseName: Canopy __VERSION__
           releaseDraft: true
           tauriScript: pnpm tauri
-          args: --target universal-apple-darwin
+          args: ${{ matrix.args }}
 
-      - name: Compute DMG SHA256
-        id: dmg
-        run: |
-          dmg=$(find target/universal-apple-darwin/release/bundle/dmg -maxdepth 1 -name '*.dmg' | head -n 1)
-          test -n "$dmg" && test -f "$dmg" || { echo "universal DMG not found" >&2; exit 1; }
-          name=$(basename "$dmg")
-          sha256=$(shasum -a 256 "$dmg" | awk '{print $1}')
-          {
-            echo "name=$name"
-            echo "sha256=$sha256"
-          } >> "$GITHUB_OUTPUT"
+  publish:
+    runs-on: ubuntu-latest
+    needs: [prepare, build]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ needs.prepare.outputs.tag }}
+          fetch-depth: 0
 
-      # Apply generated release notes and publish unless draft mode was requested.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Generate release notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          SUMMARY: ${{ needs.prepare.outputs.summary }}
+        run: node scripts/release-notes.mjs "$TAG" --target "$TAG" --summary "$SUMMARY" --out release-notes.md
+
       - name: Finalize release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -242,7 +265,7 @@ jobs:
 
   homebrew:
     runs-on: ubuntu-latest
-    needs: [prepare, build]
+    needs: [prepare, publish]
     if: needs.prepare.outputs.draft != 'true'
     steps:
       - name: Check Homebrew tap credentials
@@ -261,43 +284,53 @@ jobs:
           fi
 
       - if: steps.check.outputs.auth != 'none'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           path: canopy
           ref: refs/tags/${{ needs.prepare.outputs.tag }}
 
       - if: steps.check.outputs.auth == 'ssh'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: ${{ vars.HOMEBREW_TAP_REPO || 'zhnd/homebrew-tap' }}
           path: tap
           ssh-key: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
 
       - if: steps.check.outputs.auth == 'token'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: ${{ vars.HOMEBREW_TAP_REPO || 'zhnd/homebrew-tap' }}
           path: tap
           token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
 
       - if: steps.check.outputs.auth != 'none'
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 24
 
       - if: steps.check.outputs.auth != 'none'
         name: Update Casks/canopy.rb in Homebrew tap
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare.outputs.tag }}
           VERSION: ${{ needs.prepare.outputs.version }}
-          ASSET: ${{ needs.build.outputs.dmg_name }}
-          SHA256: ${{ needs.build.outputs.dmg_sha256 }}
           TAP_REPO: ${{ vars.HOMEBREW_TAP_REPO || 'zhnd/homebrew-tap' }}
         run: |
+          asset=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | select(.name | endswith("_aarch64.dmg")) | .name' | head -n 1)
+          test -n "$asset" || { echo "aarch64 DMG asset not found on release $TAG" >&2; exit 1; }
+          sha256=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | select(.name == "'"$asset"'") | .digest // empty' | sed 's/^sha256://')
+          if [ -z "$sha256" ]; then
+            tmpdir=$(mktemp -d)
+            gh release download "$TAG" -R "$GITHUB_REPOSITORY" --pattern "$asset" --dir "$tmpdir"
+            sha256=$(sha256sum "$tmpdir/$asset" | awk '{print $1}')
+            rm -rf "$tmpdir"
+          fi
+
           tap_name="${TAP_REPO/\/homebrew-/\/}"
           node canopy/scripts/homebrew-cask.mjs \
             --version "$VERSION" \
-            --sha256 "$SHA256" \
-            --asset "$ASSET" \
+            --sha256 "$sha256" \
+            --asset "$asset" \
             --repo "$GITHUB_REPOSITORY" \
             --tap "$tap_name" \
             --out tap/Casks/canopy.rb

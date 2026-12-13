@@ -1,5 +1,5 @@
-# Run web checks on Ubuntu and Rust checks on macOS for pull requests, manual
-# runs, and as the pre-release verification gate via workflow_call.
+# Run web checks on Ubuntu and Rust checks on macOS + Windows for pull requests,
+# manual runs, and as the pre-release verification gate via workflow_call.
 
 name: CI
 
@@ -31,15 +31,15 @@ jobs:
     name: Web (lint, typecheck, unit tests, build)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref || '' }}
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 12
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm
@@ -55,10 +55,17 @@ jobs:
       - run: pnpm --filter canopy-web build
 
   rust:
-    name: Rust (fmt, clippy, tests, API bindings)
-    runs-on: macos-latest
+    name: Rust (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref || '' }}
 
@@ -67,18 +74,23 @@ jobs:
           components: rustfmt, clippy
 
       - uses: swatinem/rust-cache@v2
+        with:
+          shared-key: "ci-${{ matrix.os }}"
 
       # tauri::generate_context!() expects frontendDist (`web/out`) to exist.
       - run: mkdir -p web/out
 
-      - run: cargo fmt --check
+      - if: matrix.os == 'macos-latest'
+        run: cargo fmt --check
 
-      - run: cargo clippy --all-targets -- -D warnings
+      # Keep local `pnpm dev` fast with opt-level=3 in Cargo.toml, while CI tests compile deps at opt-level=0.
+      - run: cargo clippy --all-targets --config 'profile.dev.package."*".opt-level=0' -- -D warnings
 
-      - run: cargo test
+      - run: cargo test --config 'profile.dev.package."*".opt-level=0'
 
-      - name: Verify generated API types
+      - if: matrix.os == 'macos-latest'
+        name: Verify generated API types
         run: |
-          cargo test --quiet export_bindings
+          cargo test --quiet --config 'profile.dev.package."*".opt-level=0' export_bindings
           git diff --exit-code -- web/src/generated
           test -z "$(git ls-files --others --exclude-standard web/src/generated)"

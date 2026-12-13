@@ -38,7 +38,7 @@ if (opts.sha256 !== ":no_check" && !SHA256_RE.test(opts.sha256)) {
   process.exit(1);
 }
 
-const asset = opts.asset || `Canopy_${opts.version}_universal.dmg`;
+const asset = opts.asset || `Canopy_${opts.version}_aarch64.dmg`;
 const assetTemplate = asset.includes(opts.version) ? asset.replaceAll(opts.version, "#{version}") : asset;
 const shaLine = opts.sha256 === ":no_check" ? "sha256 :no_check" : `sha256 "${opts.sha256}"`;
 
@@ -57,6 +57,7 @@ const cask = `cask "canopy" do
   end
 
   auto_updates true
+  depends_on arch: :arm64
   depends_on macos: :monterey
 
   app "Canopy.app"

@@ -38,12 +38,12 @@ jobs:
   prepare:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: main
           fetch-depth: 0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
 
@@ -87,7 +87,7 @@ jobs:
           gh label create release --color 0e8a16 --description "Release version bump" --force
           body_file=$(mktemp)
           {
-            echo "Merging this PR runs CI, tags \`$tag\`, builds universal macOS artifacts, and publishes the GitHub release."
+            echo "Merging this PR runs CI, tags \`$tag\`, builds macOS (Apple Silicon) and Windows (x64) artifacts, and publishes the GitHub release."
             echo ""
             cat release-notes.md
           } > "$body_file"
