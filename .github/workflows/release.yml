@@ -157,6 +157,9 @@ jobs:
   build:
     runs-on: macos-latest
     needs: [prepare, tag]
+    outputs:
+      dmg_name: ${{ steps.dmg.outputs.name }}
+      dmg_sha256: ${{ steps.dmg.outputs.sha256 }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -210,6 +213,18 @@ jobs:
           tauriScript: pnpm tauri
           args: --target universal-apple-darwin
 
+      - name: Compute DMG SHA256
+        id: dmg
+        run: |
+          dmg=$(find target/universal-apple-darwin/release/bundle/dmg -maxdepth 1 -name '*.dmg' | head -n 1)
+          test -n "$dmg" && test -f "$dmg" || { echo "universal DMG not found" >&2; exit 1; }
+          name=$(basename "$dmg")
+          sha256=$(shasum -a 256 "$dmg" | awk '{print $1}')
+          {
+            echo "name=$name"
+            echo "sha256=$sha256"
+          } >> "$GITHUB_OUTPUT"
+
       # Apply generated release notes and publish unless draft mode was requested.
       - name: Finalize release
         env:
@@ -222,3 +237,76 @@ jobs:
           else
             gh release edit "$TAG" --notes-file release-notes.md --draft=false --latest
           fi
+
+  homebrew:
+    runs-on: ubuntu-latest
+    needs: [prepare, build]
+    if: needs.prepare.outputs.draft != 'true'
+    steps:
+      - name: Check Homebrew tap credentials
+        id: check
+        env:
+          TAP_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          if [ -n "$TAP_KEY" ]; then
+            echo "auth=ssh" >> "$GITHUB_OUTPUT"
+          elif [ -n "$TAP_TOKEN" ]; then
+            echo "auth=token" >> "$GITHUB_OUTPUT"
+          else
+            echo "Neither HOMEBREW_TAP_DEPLOY_KEY nor HOMEBREW_TAP_TOKEN is set; skipping Homebrew tap update."
+            echo "auth=none" >> "$GITHUB_OUTPUT"
+          fi
+
+      - if: steps.check.outputs.auth != 'none'
+        uses: actions/checkout@v4
+        with:
+          path: canopy
+          ref: refs/tags/${{ needs.prepare.outputs.tag }}
+
+      - if: steps.check.outputs.auth == 'ssh'
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.HOMEBREW_TAP_REPO || 'zhnd/homebrew-tap' }}
+          path: tap
+          ssh-key: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+
+      - if: steps.check.outputs.auth == 'token'
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.HOMEBREW_TAP_REPO || 'zhnd/homebrew-tap' }}
+          path: tap
+          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+
+      - if: steps.check.outputs.auth != 'none'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - if: steps.check.outputs.auth != 'none'
+        name: Update Casks/canopy.rb in Homebrew tap
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          ASSET: ${{ needs.build.outputs.dmg_name }}
+          SHA256: ${{ needs.build.outputs.dmg_sha256 }}
+          TAP_REPO: ${{ vars.HOMEBREW_TAP_REPO || 'zhnd/homebrew-tap' }}
+        run: |
+          tap_name="${TAP_REPO/\/homebrew-/\/}"
+          node canopy/scripts/homebrew-cask.mjs \
+            --version "$VERSION" \
+            --sha256 "$SHA256" \
+            --asset "$ASSET" \
+            --repo "$GITHUB_REPOSITORY" \
+            --tap "$tap_name" \
+            --out tap/Casks/canopy.rb
+
+          cd tap
+          if git ls-files --error-unmatch Casks/canopy.rb >/dev/null 2>&1 && git diff --quiet -- Casks/canopy.rb; then
+            echo "Casks/canopy.rb is already up to date."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Casks/canopy.rb
+          git commit -m "Update canopy to $VERSION"
+          git push origin HEAD

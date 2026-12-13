@@ -24,7 +24,13 @@ Canopy is a [Tauri](https://tauri.app) app: the Rust core reads the repositories
 
 ## Install and update
 
-Download `Canopy_<version>_universal.dmg` from the [latest release](https://github.com/zhnd/canopy/releases/latest), open it and drag Canopy to Applications. The app is not notarized by Apple, so macOS refuses the first launch of the downloaded copy: either right-click it in Applications and choose Open, or run `xattr -dr com.apple.quarantine /Applications/Canopy.app` once.
+Install with [Homebrew](https://brew.sh) (recommended):
+
+```sh
+brew install --cask --no-quarantine zhnd/tap/canopy
+```
+
+Or download `Canopy_<version>_universal.dmg` from the [latest release](https://github.com/zhnd/canopy/releases/latest), open it and drag Canopy to Applications. Because the app is not notarized by Apple, a copy downloaded in a browser has macOS's quarantine flag set: run `xattr -dr com.apple.quarantine /Applications/Canopy.app` once (or open once, then click Open Anyway under System Settings → Privacy & Security).
 
 Canopy then updates itself, without interrupting: shortly after it starts and every few hours it looks for a newer release and downloads it in the background. Once it is downloaded, a marked button at the foot of the activity bar (the left strip of view icons) restarts into the new version; left alone, the update is installed when you quit, so the next start is the new version. "Canopy → 检查更新…" in the menu bar looks at once and says in a dialog what it found. Run it from Applications: opened straight from the disk image, or from Downloads without moving it first (macOS then runs a read-only copy), it cannot replace itself, and says so when it starts. An update is downloaded from the GitHub release and checked against the signing key built into the app before it is installed.
 
@@ -99,5 +105,7 @@ Normal pushes and regular pull requests to `main` never trigger a release. To pu
 Merging a `release/v*` pull request runs `.github/workflows/release.yml`, which gates on `.github/workflows/ci.yml`, tags `v<version>` on the merge commit, generates release notes (`.github/release.yml` PR categories with commit-list fallback), builds the universal macOS app, uploads the disk image, update (`Canopy.app.tar.gz`), signature, and `latest.json`, and publishes the release. Installed apps update from `latest.json` of the latest release. Pushing a `v*` tag directly or running **Release** via `workflow_dispatch` also works.
 
 The workflow needs the repository secret `TAURI_SIGNING_PRIVATE_KEY` (and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` if the key has a password). The key pair was made with `pnpm tauri signer generate`; the public half is `plugins.updater.pubkey` in `crates/canopy/tauri.conf.json`. Keep the private key safe: without it no installed app accepts another update. (To let **Prepare Release** open pull requests automatically, enable "Allow GitHub Actions to create and approve pull requests" in the repository's Actions settings.)
+
+To also update `Casks/canopy.rb` in `zhnd/homebrew-tap` automatically on each published release, configure either `HOMEBREW_TAP_DEPLOY_KEY` (a repository-scoped writable SSH deploy key on `zhnd/homebrew-tap`, preferred) or `HOMEBREW_TAP_TOKEN` (a fine-grained PAT with `Contents: Read and write` on `zhnd/homebrew-tap`; override the tap repository via the `HOMEBREW_TAP_REPO` variable if needed). Without either secret, the Homebrew step is skipped.
 
 Design notes: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Notes for coding agents: [AGENTS.md](AGENTS.md).
