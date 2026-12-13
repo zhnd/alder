@@ -29,7 +29,7 @@
     "createUpdaterArtifacts": true,
     "category": "DeveloperTool",
     "shortDescription": "Read what your agents changed",
-    "longDescription": "Read what your agents changed, across every git worktree. Canopy only reads repositories; it never writes to them.",
+    "longDescription": "Read what your agents changed, across every git worktree. Canopy never touches git state and changes a worktree only when you ask it to.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

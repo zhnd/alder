@@ -76,7 +76,7 @@ pnpm dev                # the app in development: UI with hot reload, Rust rebui
 pnpm exec dekit down    # stop the development stack
 pnpm check              # rustfmt, clippy, Biome, tsc
 pnpm format             # rustfmt + Biome, writing the fixes
-pnpm test
+pnpm test               # Rust and web unit tests
 pnpm generate-types     # the front end's API types, from the Rust types (ts-rs)
 pnpm build              # the release app and disk image (target/release/bundle)
 ```
@@ -91,11 +91,13 @@ Requirements: macOS with the Xcode command line tools, Rust 1.85+ (edition 2024)
 
 ### Releasing
 
-```sh
-pnpm release 0.2.0           # set the version, commit "Release v0.2.0" and tag v0.2.0
-git push origin main v0.2.0  # the tag starts the release workflow
-```
+Normal pushes and regular pull requests to `main` never trigger a release. To publish a new version:
 
-The workflow (`.github/workflows/release.yml`) builds a universal app on a macOS runner, uploads the disk image, the update (`Canopy.app.tar.gz`), its signature and `latest.json` to a draft release, and publishes it when all are there; installed apps find it through `latest.json` of the latest release. It needs the repository secret `TAURI_SIGNING_PRIVATE_KEY` (and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` if the key has a password). The key pair was made with `pnpm tauri signer generate`; the public half is `plugins.updater.pubkey` in `crates/canopy/tauri.conf.json`. Keep the private key safe: without it no installed app accepts another update.
+1. Run the **Prepare Release** workflow in GitHub Actions (`.github/workflows/prepare-release.yml`, picking `patch`, `minor`, `major`, or a custom version) — or run `pnpm release <patch|minor|major|version>` locally to create a `release/v<version>` branch with the bumped `Cargo.toml` / `Cargo.lock` and open a PR to `main`.
+2. Review and merge the `Release v<version>` pull request.
+
+Merging a `release/v*` pull request runs `.github/workflows/release.yml`, which gates on `.github/workflows/ci.yml`, tags `v<version>` on the merge commit, generates release notes (`.github/release.yml` PR categories with commit-list fallback), builds the universal macOS app, uploads the disk image, update (`Canopy.app.tar.gz`), signature, and `latest.json`, and publishes the release. Installed apps update from `latest.json` of the latest release. Pushing a `v*` tag directly or running **Release** via `workflow_dispatch` also works.
+
+The workflow needs the repository secret `TAURI_SIGNING_PRIVATE_KEY` (and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` if the key has a password). The key pair was made with `pnpm tauri signer generate`; the public half is `plugins.updater.pubkey` in `crates/canopy/tauri.conf.json`. Keep the private key safe: without it no installed app accepts another update. (To let **Prepare Release** open pull requests automatically, enable "Allow GitHub Actions to create and approve pull requests" in the repository's Actions settings.)
 
 Design notes: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Notes for coding agents: [AGENTS.md](AGENTS.md).
