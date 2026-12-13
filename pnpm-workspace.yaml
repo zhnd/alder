@@ -1,2 +1,6 @@
 packages:
   - web
+allowBuilds:
+  edgedriver: true 
+  geckodriver: true 
+  lefthook: true
