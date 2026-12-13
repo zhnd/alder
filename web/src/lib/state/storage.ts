@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import type { Mutate, StoreApi } from "zustand";
 import { createJSONStorage, type StateStorage } from "zustand/middleware";
 
+import type { StateEntry, StateSetResult } from "@/api";
 import { call } from "@/api/client";
 
 /**
@@ -15,25 +16,53 @@ import { call } from "@/api/client";
  */
 
 // one call at start for every store, made on first use: importing this module (as the build does) calls nothing
-let saved: Promise<Record<string, string>> | null = null;
+let saved: Promise<Record<string, StateEntry>> | null = null;
 const loadAll = () => {
-  saved ??= call<Record<string, string>>("state_load");
+  saved ??= call<Record<string, StateEntry>>("state_load");
   return saved;
 };
 const loaded = new Set<string>();
+const revs = new Map<string, number>();
+const pendingWrites = new Map<string, number>();
+const deferredRehydrate = new Set<string>();
+const rehydrators = new Map<string, () => void>();
 
 const appStorage: StateStorage = {
   getItem: async (name) => {
     const all = await loadAll();
     if (!loaded.has(name)) {
       loaded.add(name);
-      return all[name] ?? null;
+      const entry = all[name];
+      if (entry) revs.set(name, entry.rev);
+      return entry?.value ?? null;
     }
-    // read again (another window saved it): what the app holds now
-    return call<string | null>("state_get", { name });
+    // read again (another window saved it or a concurrent write merged): what the app holds now
+    const entry = await call<StateEntry | null>("state_get", { name });
+    if (entry) revs.set(name, entry.rev);
+    else revs.delete(name);
+    return entry?.value ?? null;
   },
-  setItem: (name, value) => call<void>("state_set", { name, value }),
-  removeItem: (name) => call<void>("state_remove", { name }),
+  setItem: async (name, value) => {
+    const base_rev = revs.get(name) ?? null;
+    pendingWrites.set(name, (pendingWrites.get(name) ?? 0) + 1);
+    let res: StateSetResult | null = null;
+    try {
+      res = await call<StateSetResult>("state_set", { name, value, base_rev });
+      if (res.merged) deferredRehydrate.add(name);
+    } finally {
+      const left = (pendingWrites.get(name) ?? 1) - 1;
+      if (left <= 0) pendingWrites.delete(name);
+      else pendingWrites.set(name, left);
+      if (left <= 0) {
+        if (deferredRehydrate.delete(name)) rehydrators.get(name)?.();
+        else if (res) revs.set(name, Math.max(revs.get(name) ?? 0, res.rev));
+      }
+    }
+  },
+  removeItem: async (name) => {
+    await call<void>("state_remove", { name });
+    revs.delete(name);
+  },
 };
 
 // the static export renders the pages once at build time, outside the app: no storage there (zustand skips it)
@@ -45,23 +74,30 @@ export const storage = createJSONStorage(() => {
 type PersistedStore<T> = Mutate<StoreApi<T>, [["zustand/persist", unknown]]>;
 
 /** The app tells every window when one saves a store (state.rs `StateChanged`). */
-type StateChanged = { name: string; source: string };
+type StateChanged = { name: string; source: string; rev: number };
 
 /**
  * Storage for a store shared by every window: after a window saves the
- * store, the others read it again. Without this each window keeps the copy
- * it loaded, and its next write (persist writes the whole store) undoes what
- * another window saved meanwhile. Call `listen` with the store once it is
- * created.
+ * store, the others read it again, and concurrent saves from different
+ * windows merge by JSON structure on the Rust side rather than overwriting.
+ * Call `listen` with the store once it is created.
  */
 export function sharedStorage(name: string) {
   return {
     storage,
     listen: <T>(store: PersistedStore<T>) => {
       if (typeof window === "undefined") return;
+      rehydrators.set(name, () => {
+        void store.persist.rehydrate();
+      });
       const self = getCurrentWebview().label;
       void listen<StateChanged>("state-changed", ({ payload }) => {
-        if (payload.name === name && payload.source !== self) void store.persist.rehydrate();
+        if (payload.name !== name || payload.source === self) return;
+        if ((pendingWrites.get(name) ?? 0) > 0) {
+          deferredRehydrate.add(name);
+          return;
+        }
+        if (payload.rev > (revs.get(name) ?? 0)) void store.persist.rehydrate();
       });
     },
   };

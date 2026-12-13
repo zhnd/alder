@@ -4,7 +4,7 @@ import { persist } from "zustand/middleware";
 
 import { api, keys } from "@/api";
 
-import { storage } from "@/lib/state/storage";
+import { sharedStorage } from "@/lib/state/storage";
 
 type ProjectsStore = {
   /** Canonical paths of the user's projects, in order. */
@@ -14,9 +14,12 @@ type ProjectsStore = {
   remove: (path: string) => void;
 };
 
+const shared = sharedStorage("projects");
+
 /**
- * The user's projects, saved with the app's other state. Every command names
- * the project or worktree path it is about, and the app checks it.
+ * The user's projects, saved with the app's other state and shared by every
+ * window. Every command names the project or worktree path it is about, and
+ * the app checks it.
  */
 export const useProjects = create<ProjectsStore>()(
   persist(
@@ -30,9 +33,11 @@ export const useProjects = create<ProjectsStore>()(
         if (get().paths.includes(path)) set({ paths: get().paths.filter((p) => p !== path) });
       },
     }),
-    { name: "projects", version: 1, storage },
+    { name: "projects", version: 1, storage: shared.storage },
   ),
 );
+
+shared.listen(useProjects);
 
 /** A saved project as the app found it: `error` says why it could not (folder gone, git refused it). */
 export type ProjectEntry = {

@@ -46,6 +46,8 @@ export type { RepoInfo } from "@/generated/RepoInfo";
 export type { SearchResult } from "@/generated/SearchResult";
 export type { SinceReview } from "@/generated/SinceReview";
 export type { StashInfo } from "@/generated/StashInfo";
+export type { StateEntry } from "@/generated/StateEntry";
+export type { StateSetResult } from "@/generated/StateSetResult";
 export type { TagInfo } from "@/generated/TagInfo";
 export type { UpdateState } from "@/generated/UpdateState";
 export type { UpstreamStatus } from "@/generated/UpstreamStatus";
