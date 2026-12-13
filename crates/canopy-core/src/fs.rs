@@ -416,6 +416,7 @@ mod tests {
         fs::remove_dir_all(&root).unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
     fn rename_moves_a_symlink_not_its_target() {
         let root = scratch("link");
