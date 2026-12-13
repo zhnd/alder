@@ -7,7 +7,7 @@
     "build": "tauri build",
     "check": "cargo fmt --check && cargo clippy --all-targets -- -D warnings && biome check && pnpm --filter canopy-web typecheck",
     "format": "cargo fmt && biome check --write",
-    "test": "cargo test",
+    "test": "cargo test && pnpm --filter canopy-web test",
     "e2e": "CARGO_TARGET_DIR=target/e2e cargo build -p canopy --features e2e && node --test --test-concurrency=1 'e2e/*.test.mts'",
     "generate-types": "cargo test --quiet export_bindings",
     "release": "node scripts/release.mjs",
