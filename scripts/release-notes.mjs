@@ -90,7 +90,8 @@ if (!opts.tag) {
 
 const prev = opts.prev || findPrevTag(opts.tag);
 const ghBody = tryGithubNotes({ tag: opts.tag, prev, target: opts.target });
-const hasPrEntries = /^\* /m.test(ghBody);
+const ghChangesOnly = ghBody.replace(/^## New Contributors[\s\S]*?(?=\n## |\n\*\*Full Changelog|\s*$)/m, "");
+const hasPrEntries = /^\* /m.test(ghChangesOnly);
 const body = hasPrEntries ? ghBody : fallbackCommitNotes({ tag: opts.tag, prev, target: opts.target });
 const summary = opts.summary.trim();
 const output = `${summary ? `${summary}\n\n${body}` : body}\n`;
