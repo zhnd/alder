@@ -1,0 +1,28 @@
+# Categorize merged pull requests when GitHub generates release notes.
+
+changelog:
+  exclude:
+    labels:
+      - release
+      - ignore-for-release
+  categories:
+    - title: Features
+      labels:
+        - enhancement
+        - feature
+    - title: Bug Fixes
+      labels:
+        - bug
+        - fix
+    - title: Performance
+      labels:
+        - performance
+        - perf
+    - title: Documentation & Maintenance
+      labels:
+        - documentation
+        - chore
+        - ci
+    - title: Other Changes
+      labels:
+        - "*"

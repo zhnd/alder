@@ -1,0 +1,100 @@
+# Create or update a Release PR (`release/vX.Y.Z` -> `main`) on demand.
+# Merging that PR triggers `.github/workflows/release.yml`, which runs CI,
+# tags the merge commit, generates release notes, builds, and publishes.
+#
+# Requires repo setting: Settings -> Actions -> General -> Workflow permissions
+# -> "Allow GitHub Actions to create and approve pull requests".
+
+name: Prepare Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "Version bump"
+        required: true
+        type: choice
+        default: patch
+        options:
+          - patch
+          - minor
+          - major
+          - custom
+      version:
+        description: "Explicit version (e.g. 0.2.0 or 0.2.0-beta.1), required when bump is custom"
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: prepare-release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Bump version, push branch, and open Release PR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BUMP_INPUT: ${{ inputs.bump }}
+          VERSION_INPUT: ${{ inputs.version }}
+        run: |
+          if [ "$BUMP_INPUT" = "custom" ]; then
+            spec="$VERSION_INPUT"
+            if [ -z "$spec" ]; then
+              echo "version input is required when bump is custom" >&2
+              exit 1
+            fi
+          else
+            spec="$BUMP_INPUT"
+          fi
+
+          main_sha=$(git rev-parse HEAD)
+          version=$(node scripts/release-version.mjs "$spec" --write)
+          tag="v$version"
+          branch="release/$tag"
+
+          if git ls-remote --tags origin "refs/tags/$tag" | grep -q .; then
+            echo "tag $tag already exists on origin" >&2
+            exit 1
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$branch"
+          git add Cargo.toml Cargo.lock
+          git commit -m "Release $tag" -m "Bump the workspace version to $version."
+          git push --force-with-lease origin "HEAD:refs/heads/$branch"
+
+          node scripts/release-notes.mjs "$tag" --target "$main_sha" --out release-notes.md
+
+          gh label create release --color 0e8a16 --description "Release version bump" --force
+          body_file=$(mktemp)
+          {
+            echo "Merging this PR runs CI, tags \`$tag\`, builds universal macOS artifacts, and publishes the GitHub release."
+            echo ""
+            cat release-notes.md
+          } > "$body_file"
+
+          existing=$(gh pr list --head "$branch" --base main --state open --json number --jq '.[0].number // empty')
+          if [ -n "$existing" ]; then
+            gh pr edit "$existing" --title "Release $tag" --body-file "$body_file" --add-label release
+          else
+            gh pr create --base main --head "$branch" --title "Release $tag" --body-file "$body_file" --label release
+          fi

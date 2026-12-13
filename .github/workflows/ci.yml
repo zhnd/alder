@@ -1,0 +1,84 @@
+# Run web checks on Ubuntu and Rust checks on macOS for pull requests, manual
+# runs, and as the pre-release verification gate via workflow_call.
+
+name: CI
+
+on:
+  pull_request:
+    paths-ignore:
+      - "README.md"
+      - "docs/**"
+      - "AGENTS.md"
+      - "**/AGENTS.md"
+  workflow_call:
+    inputs:
+      ref:
+        description: "Optional git ref or SHA to check out"
+        required: false
+        type: string
+        default: ""
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    name: Web (lint, typecheck, unit tests, build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || '' }}
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm exec biome check
+
+      - run: pnpm --filter canopy-web typecheck
+
+      - run: pnpm --filter canopy-web test
+
+      - run: pnpm --filter canopy-web build
+
+  rust:
+    name: Rust (fmt, clippy, tests, API bindings)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || '' }}
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: swatinem/rust-cache@v2
+
+      # tauri::generate_context!() expects frontendDist (`web/out`) to exist.
+      - run: mkdir -p web/out
+
+      - run: cargo fmt --check
+
+      - run: cargo clippy --all-targets -- -D warnings
+
+      - run: cargo test
+
+      - name: Verify generated API types
+        run: |
+          cargo test --quiet export_bindings
+          git diff --exit-code -- web/src/generated
+          test -z "$(git ls-files --others --exclude-standard web/src/generated)"

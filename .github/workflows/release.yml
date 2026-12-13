@@ -1,31 +1,167 @@
-# Build Canopy for macOS and publish it as a GitHub release, with the signed
-# update the installed apps download (`latest.json`, the updater plugin's
-# endpoint in crates/canopy/tauri.conf.json).
+# Verify, auto-tag, build universal macOS artifacts, generate release notes,
+# and publish a GitHub release (with signed updater metadata `latest.json`).
 #
-# Started by pushing a version tag: `pnpm release <version>` bumps the
-# version, commits and tags; then push the commit and the tag.
+# Triggered by:
+# 1. Merging a `release/v*` PR into `main` (preferred).
+# 2. Pushing a `v*` tag directly.
+# 3. Running `workflow_dispatch` manually.
 #
-# Needs the repository secrets TAURI_SIGNING_PRIVATE_KEY (the private key
-# whose public half is the updater's `pubkey`) and, if the key has one,
+# Needs repository secrets TAURI_SIGNING_PRIVATE_KEY and (if encrypted)
 # TAURI_SIGNING_PRIVATE_KEY_PASSWORD.
 
 name: Release
 
 on:
+  pull_request:
+    types: [closed]
+    branches: ["main"]
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Version tag (e.g. v0.2.0); defaults to current Cargo.toml version on main"
+        required: false
+        type: string
+        default: ""
+      draft:
+        description: "Keep GitHub release as draft instead of publishing immediately"
+        required: false
+        type: boolean
+        default: false
+      summary:
+        description: "Optional highlight text prepended to the generated release notes"
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: write
+  pull-requests: read
 
 concurrency:
   group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  macos:
-    runs-on: macos-latest
+  prepare:
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.pull_request.merged == true && startsWith(github.event.pull_request.head.ref, 'release/v'))
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.resolve.outputs.sha }}
+      tag: ${{ steps.resolve.outputs.tag }}
+      version: ${{ steps.resolve.outputs.version }}
+      should_tag: ${{ steps.resolve.outputs.should_tag }}
+      draft: ${{ steps.resolve.outputs.draft }}
+      summary: ${{ steps.resolve.outputs.summary }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.merge_commit_sha || github.ref }}
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Resolve target commit, version, and tag state
+        id: resolve
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_DRAFT: ${{ inputs.draft }}
+          INPUT_SUMMARY: ${{ inputs.summary }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            sha="$PR_MERGE_SHA"
+            tag="${PR_HEAD_REF#release/}"
+          elif [ "$EVENT_NAME" = "push" ]; then
+            sha="$GITHUB_SHA"
+            tag="$REF_NAME"
+          else
+            if [ -n "$INPUT_TAG" ] && git rev-parse -q --verify "refs/tags/$INPUT_TAG" >/dev/null; then
+              tag="$INPUT_TAG"
+              sha=$(git rev-list -n 1 "refs/tags/$tag")
+            else
+              sha=$(git rev-parse HEAD)
+              cur_ver=$(node -e "import('./scripts/release-version.mjs').then(m => console.log(m.readCurrentVersion()))")
+              tag="${INPUT_TAG:-v$cur_ver}"
+            fi
+          fi
+
+          git checkout --detach "$sha"
+          actual_ver=$(node -e "import('./scripts/release-version.mjs').then(m => console.log(m.readCurrentVersion()))")
+          if [ "v$actual_ver" != "$tag" ]; then
+            echo "Cargo.toml version is $actual_ver, expected ${tag#v} for tag $tag" >&2
+            exit 1
+          fi
+
+          if existing=$(git rev-list -n 1 "refs/tags/$tag" 2>/dev/null); then
+            if [ "$existing" != "$sha" ]; then
+              echo "tag $tag already exists at $existing (expected $sha)" >&2
+              exit 1
+            fi
+            should_tag="false"
+          else
+            should_tag="true"
+          fi
+
+          draft="false"
+          if [ "$INPUT_DRAFT" = "true" ]; then
+            draft="true"
+          fi
+
+          {
+            echo "sha=$sha"
+            echo "tag=$tag"
+            echo "version=$actual_ver"
+            echo "should_tag=$should_tag"
+            echo "draft=$draft"
+            echo "summary<<__CANOPY_SUMMARY_EOF__"
+            printf '%s\n' "$INPUT_SUMMARY"
+            echo "__CANOPY_SUMMARY_EOF__"
+          } >> "$GITHUB_OUTPUT"
+
+  verify:
+    needs: prepare
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.prepare.outputs.sha }}
+
+  tag:
+    runs-on: ubuntu-latest
+    needs: [prepare, verify]
+    steps:
+      - if: needs.prepare.outputs.should_tag == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          fetch-depth: 0
+
+      - if: needs.prepare.outputs.should_tag == 'true'
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          TARGET_SHA: ${{ needs.prepare.outputs.sha }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$TAG" -m "Canopy $VERSION" "$TARGET_SHA"
+          git push origin "refs/tags/$TAG"
+
+  build:
+    runs-on: macos-latest
+    needs: [prepare, tag]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ needs.prepare.outputs.tag }}
+          fetch-depth: 0
 
       - uses: pnpm/action-setup@v4
         with:
@@ -47,9 +183,18 @@ jobs:
 
       # The tag must name the version being built: the updater compares versions.
       - name: Check the tag against the version
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
         run: |
           version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "canopy") | .version')
-          test "v$version" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME, version $version"; exit 1; }
+          test "v$version" = "$TAG" || { echo "tag $TAG, version $version"; exit 1; }
+
+      - name: Generate release notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          SUMMARY: ${{ needs.prepare.outputs.summary }}
+        run: node scripts/release-notes.mjs "$TAG" --target "$TAG" --summary "$SUMMARY" --out release-notes.md
 
       # Builds the UI and the app, uploads the disk image, the update and its
       # signature to a draft release for the tag, and writes latest.json.
@@ -59,16 +204,21 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          tagName: ${{ github.ref_name }}
+          tagName: ${{ needs.prepare.outputs.tag }}
           releaseName: Canopy __VERSION__
           releaseDraft: true
-          generateReleaseNotes: true
           tauriScript: pnpm tauri
           args: --target universal-apple-darwin
 
-      # Published only once everything is uploaded: installed apps look for
-      # updates in the latest published release.
-      - name: Publish the release
+      # Apply generated release notes and publish unless draft mode was requested.
+      - name: Finalize release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release edit "$GITHUB_REF_NAME" --draft=false --latest
+          TAG: ${{ needs.prepare.outputs.tag }}
+          DRAFT: ${{ needs.prepare.outputs.draft }}
+        run: |
+          if [ "$DRAFT" = "true" ]; then
+            gh release edit "$TAG" --notes-file release-notes.md
+          else
+            gh release edit "$TAG" --notes-file release-notes.md --draft=false --latest
+          fi

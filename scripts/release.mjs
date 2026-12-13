@@ -1,13 +1,14 @@
-// Start a release: `pnpm release 0.2.0`.
+// Create a Release PR branch locally: `pnpm release <patch|minor|major|X.Y.Z>`.
 //
-// Sets the version (Cargo.toml's workspace version, which the app and its
-// bundle take), commits it on main and tags it `v0.2.0`. Pushing the tag
-// starts the release workflow (.github/workflows/release.yml), which builds
-// the app and publishes it with its update.
+// Creates branch `release/vX.Y.Z` from a clean `main`, bumps the workspace
+// version in `Cargo.toml` / `Cargo.lock`, and commits it. Pushing the branch
+// and opening a PR to `main` lets CI verify and the release workflow tag,
+// build, and publish on merge — never pushing directly to `main`.
 
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+
+import { bumpWorkspaceVersion, computeNextVersion, readCurrentVersion } from "./release-version.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const run = (cmd, ...args) => execFileSync(cmd, args, { cwd: root, encoding: "utf8" }).trim();
@@ -16,22 +17,32 @@ const fail = (message) => {
   process.exit(1);
 };
 
-const version = process.argv[2]?.replace(/^v/, "");
-if (!version || !/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(version)) fail("usage: pnpm release <version>, e.g. 0.2.0");
+const spec = process.argv[2];
+if (!spec) fail("usage: pnpm release <patch|minor|major|version>, e.g. pnpm release minor");
 if (run("git", "status", "--porcelain")) fail("commit or stash your changes first");
-if (run("git", "branch", "--show-current") !== "main") fail("release from main");
-const tag = `v${version}`;
-if (run("git", "tag", "--list", tag)) fail(`${tag} exists already`);
+if (run("git", "branch", "--show-current") !== "main") fail("start a release branch from main");
 
-const manifest = `${root}Cargo.toml`;
-const text = readFileSync(manifest, "utf8");
-const bumped = text.replace(/(\[workspace\.package\][^[]*?\nversion = )"[^"]*"/, `$1"${version}"`);
-if (bumped === text) fail(`Cargo.toml already says ${version}, or has no [workspace.package] version`);
-writeFileSync(manifest, bumped);
-// Cargo.lock records the workspace's own versions too
-run("cargo", "update", "--workspace", "--offline");
+let version;
+try {
+  version = computeNextVersion(readCurrentVersion(), spec);
+} catch (err) {
+  fail(err instanceof Error ? err.message : String(err));
+}
+
+const tag = `v${version}`;
+const branch = `release/${tag}`;
+if (run("git", "tag", "--list", tag)) fail(`tag ${tag} exists already`);
+if (run("git", "branch", "--list", branch)) fail(`branch ${branch} exists already`);
+
+run("git", "checkout", "-b", branch);
+bumpWorkspaceVersion(version, { offline: true });
 
 run("git", "add", "Cargo.toml", "Cargo.lock");
-run("git", "commit", "-m", `Release ${tag}`, "-m", `Bump the version to ${version}; the tag starts the release workflow.`);
-run("git", "tag", "-a", tag, "-m", `Canopy ${version}`);
-console.log(`Tagged ${tag}. Start the release with:\n  git push origin main ${tag}`);
+run("git", "commit", "-m", `Release ${tag}`, "-m", `Bump the workspace version to ${version}.`);
+console.log(
+  [
+    `Created branch ${branch} for ${tag}. Open a Release PR with:`,
+    `  git push -u origin ${branch}`,
+    `  gh pr create --base main --head ${branch} --title "Release ${tag}" --label release`,
+  ].join("\n"),
+);
