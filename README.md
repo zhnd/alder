@@ -84,7 +84,7 @@ xattr -dr com.apple.quarantine /Applications/Canopy.app
 
 ### Windows (x64)
 
-Download `Canopy_<version>_x64-setup.exe` (NSIS installer) or `Canopy_<version>_x64_en-US.msi` from the [latest release](https://github.com/zhnd/canopy/releases/latest).
+Download `Canopy_<version>_x64-setup.exe` (NSIS installer) from the [latest release](https://github.com/zhnd/canopy/releases/latest).
 
 ### Auto-Updates & Local Data
 
