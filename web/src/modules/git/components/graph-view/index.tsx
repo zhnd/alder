@@ -60,7 +60,7 @@ export function GraphView() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col" style={{ "--graph-date-col": dateCol } as CSSProperties}>
-      <div className="flex h-11 shrink-0 items-center gap-2 border-b border-border/70 px-3">
+      <div className="@container flex min-h-11 min-w-0 shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-border/70 px-3 py-1.5">
         <GitMainSwitch />
         <Select value={scope} onValueChange={onScopeChange}>
           <SelectTrigger
@@ -107,9 +107,9 @@ export function GraphView() {
           </Tooltip>
           {forkData &&
             (forkData.own.length === 0 ? (
-              <span className="flex items-center gap-1.5 px-2 text-[13px] text-muted-foreground">
-                <GitFork className="size-3.5" />
-                没有 {forkData.base} 之外的新提交
+              <span className="flex min-w-0 items-center gap-1.5 px-2 text-[13px] text-muted-foreground">
+                <GitFork className="size-3.5 shrink-0" />
+                <span className="truncate">没有 {forkData.base} 之外的新提交</span>
               </span>
             ) : (
               <Tooltip>
@@ -157,7 +157,7 @@ export function GraphView() {
       </div>
 
       <ResizablePanelGroup className="min-h-0 flex-1" {...layout}>
-        <ResizablePanel id="graph" minSize="280px">
+        <ResizablePanel id="graph" minSize="180px">
           <div className="@container flex h-full min-w-0 flex-col">
             <div
               className={cn(
@@ -232,7 +232,7 @@ export function GraphView() {
           collapsible
           collapsedSize="0px"
           defaultSize="340px"
-          minSize="240px"
+          minSize="160px"
           maxSize="48%"
           groupResizeBehavior="preserve-pixel-size"
           onResize={(size) => setDetailsCollapsed(size.inPixels === 0)}

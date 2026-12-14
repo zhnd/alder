@@ -54,10 +54,10 @@ export function CompareView() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex h-11 shrink-0 items-center gap-3 border-b border-border/70 px-3 text-[13px]">
+      <div className="@container flex min-h-11 min-w-0 shrink-0 flex-wrap items-center gap-x-2.5 gap-y-1.5 border-b border-border/70 px-3 py-1.5 text-[13px]">
         <GitMainSwitch />
         <span className="shrink-0 text-muted-foreground">基准</span>
-        <div className="flex w-56 min-w-0 sm:w-64">
+        <div className="flex w-44 min-w-0 @[820px]:w-56">
           <BasePicker worktree={worktree} value={base} suggestions={suggestions} onChange={onBaseChange} />
         </div>
         <label htmlFor="compare-with-uncommitted" className="flex shrink-0 items-center gap-2 text-muted-foreground">
@@ -67,7 +67,8 @@ export function CompareView() {
             checked={withUncommitted}
             onCheckedChange={onWithUncommittedChange}
           />
-          包含未提交的改动
+          <span className="hidden @[740px]:inline">包含未提交的改动</span>
+          <span className="@[740px]:hidden">含未提交</span>
         </label>
         <div className="ml-auto flex min-w-0 items-center gap-2">
           {d && (
@@ -123,7 +124,7 @@ export function CompareView() {
         <PaneSkeleton rows={8} className="p-4" />
       ) : (
         <ResizablePanelGroup className="min-h-0 flex-1" {...layout}>
-          <ResizablePanel id="files" minSize="280px">
+          <ResizablePanel id="files" minSize="180px">
             <div className="flex h-full min-w-0 flex-col">
               <div className="flex shrink-0 items-center gap-2 border-b border-border/70 px-3.5 py-1.5 text-[13px] font-semibold text-muted-foreground">
                 <span>{d.files.length} 个文件</span>
@@ -188,7 +189,7 @@ export function CompareView() {
             collapsible
             collapsedSize="0px"
             defaultSize="340px"
-            minSize="240px"
+            minSize="160px"
             maxSize="48%"
             groupResizeBehavior="preserve-pixel-size"
             onResize={(size) => setCommitsCollapsed(size.inPixels === 0)}
