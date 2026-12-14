@@ -3,7 +3,7 @@
 import type { DiffLineAnnotation, FileDiffMetadata } from "@pierre/diffs";
 import { Editor as CodeEditor } from "@pierre/diffs/edit";
 import { CodeView, type CodeViewAnnotationArgs, EditProvider } from "@pierre/diffs/react";
-import { ArrowDown, ArrowUp, Info, Pencil, Pilcrow } from "lucide-react";
+import { ArrowDown, ArrowUp, Info, Pencil, Pilcrow, Undo2 } from "lucide-react";
 
 import { Segmented } from "@/components/segmented";
 import { Button } from "@/components/ui/button";
@@ -33,6 +33,9 @@ export function DiffViewer(props: Props) {
     goToDefinition,
     findReferences,
     canEdit,
+    canRevertHunk,
+    reverting,
+    revertCurrentHunk,
     isEditing,
     dirty,
     changedOnDisk,
@@ -129,6 +132,15 @@ export function DiffViewer(props: Props) {
             <IconAction label="下一处改动" keys={reviewMode ? "N / F7" : "F7"} onClick={() => go(1)}>
               <ArrowDown className="size-3.5" />
             </IconAction>
+            {canRevertHunk && (
+              <IconAction
+                label={`还原第 ${Math.max(at, 0) + 1}/${stops.length} 处改动（写回旧侧内容，可撤销）`}
+                disabled={reverting}
+                onClick={revertCurrentHunk}
+              >
+                <Undo2 className="size-3.5" />
+              </IconAction>
+            )}
           </span>
         )}
         {changedOnDisk ? (
