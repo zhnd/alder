@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import { api, type FileContent, keys } from "@/api";
+import { ApiError, api, type FileContent, keys } from "@/api";
 import { hasModalDialog } from "@/lib/dialog";
 import { diffFiles, diffSignature, lineDiffType } from "@/lib/diff-options";
 import { useCodeThemeType } from "@/lib/highlight";
@@ -17,7 +17,7 @@ import { draftKey, useDraftStore, useIsDirty } from "../../draft-store";
 import { previewKind, unrenderable } from "../../libs";
 import { saveDraft } from "../../save";
 import { useFindShortcut, type ViewerHandle } from "../../viewer";
-import { changeStops } from "./libs";
+import { changeStops, revertBlock } from "./libs";
 import type { Props, Unchanged } from "./types";
 
 type DiffEditEvent = EditorChangeEvent<EditorType, undefined, undefined>;
@@ -344,6 +344,73 @@ export function useService({ worktree, path, oldPath, source, dialog, comments, 
     });
   }, [dialog, jumpTarget, path, fileDiff, fluid]);
 
+  const activeBlocks = useMemo(() => {
+    const ch = q.data?.changes;
+    if (!ch || placeholder) return [];
+    return (ignoreWhitespace ? ch.ignoring_whitespace : null) ?? ch.exact;
+  }, [q.data, ignoreWhitespace, placeholder]);
+
+  const oldSide = q.data?.old ?? null;
+  const oldText = oldSide === null ? "" : oldSide.kind === "text" && !oldSide.lossy ? oldSide.content : null;
+  const canRevertHunk =
+    canEdit &&
+    !isEditing &&
+    !dirty &&
+    oldText !== null &&
+    newDiskText !== null &&
+    activeBlocks.length > 0 &&
+    activeBlocks.length === stops.length;
+  const [reverting, setReverting] = useState(false);
+
+  const revertCurrentHunk = useCallback(async () => {
+    if (!canRevertHunk || reverting || oldText === null || newDiskText === null) return;
+    const idx = at < 0 ? 0 : Math.min(at, activeBlocks.length - 1);
+    const block = activeBlocks[idx];
+    if (!block) return;
+    const before = newDiskText;
+    const after = revertBlock(oldText, before, block);
+    if (after === before) return;
+    setReverting(true);
+    try {
+      await api.writeFile(worktree, path, after, before);
+      qc.invalidateQueries({ queryKey: keys.file(worktree, path) });
+      qc.invalidateQueries({ queryKey: keys.diff(worktree, path) });
+      qc.invalidateQueries({ queryKey: keys.changes(worktree) });
+      qc.invalidateQueries({ queryKey: ["diff", worktree, path] });
+      toast.success(`已还原第 ${idx + 1} 处改动`, {
+        action: {
+          label: "撤销",
+          onClick: () => {
+            void api
+              .writeFile(worktree, path, before, after)
+              .then(() => {
+                qc.invalidateQueries({ queryKey: keys.file(worktree, path) });
+                qc.invalidateQueries({ queryKey: keys.diff(worktree, path) });
+                qc.invalidateQueries({ queryKey: keys.changes(worktree) });
+                qc.invalidateQueries({ queryKey: ["diff", worktree, path] });
+              })
+              .catch((err) => {
+                toast.error(
+                  err instanceof ApiError && err.code === "file_changed"
+                    ? "文件已在磁盘上变更，无法撤销"
+                    : "无法撤销还原",
+                );
+              });
+          },
+        },
+      });
+    } catch (err) {
+      if (err instanceof ApiError && err.code === "file_changed") {
+        toast.error("文件已在磁盘上被修改，未执行还原");
+        qc.invalidateQueries({ queryKey: keys.diff(worktree, path) });
+      } else {
+        toast.error("还原改动块失败", { description: err instanceof Error ? err.message : String(err) });
+      }
+    } finally {
+      setReverting(false);
+    }
+  }, [canRevertHunk, reverting, oldText, newDiskText, at, activeBlocks, worktree, path, qc]);
+
   const lineHeight = useCodeLineHeight();
   const themeType = useCodeThemeType();
   return {
@@ -352,6 +419,9 @@ export function useService({ worktree, path, oldPath, source, dialog, comments, 
     goToDefinition,
     findReferences,
     canEdit,
+    canRevertHunk,
+    reverting,
+    revertCurrentHunk: () => void revertCurrentHunk(),
     isEditing,
     dirty,
     changedOnDisk,

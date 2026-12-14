@@ -192,3 +192,46 @@ test("inactive worktree tab shows lightweight background activity indicator and 
     rmSync(wtParent, { recursive: true, force: true });
   }
 });
+
+test("DiffViewer reverts a single hunk safely with conflict check and undo", async () => {
+  const original = `${Array.from({ length: 20 }, (_, i) => `line ${i + 1}`).join("\n")}\n`;
+  const edited = `${Array.from({ length: 20 }, (_, i) =>
+    i === 1 ? "line 2 modified" : i === 18 ? "line 19 modified" : `line ${i + 1}`,
+  ).join("\n")}\n`;
+
+  app = await startApp({ files: { "multi.txt": original }, open: "multi.txt" });
+  const { browser, write, read } = app;
+  write("multi.txt", edited);
+
+  await browser.$('a[aria-label="改动"]').click();
+  await browser.$("button=标为已阅").waitForDisplayed({ timeout: 30_000 });
+
+  // Step to hunk 2 (line 19) using the next-change button twice (hunk 1 -> hunk 2)
+  const nextBtn = browser.$('button[aria-label="下一处改动"]');
+  await nextBtn.waitForDisplayed();
+  await nextBtn.click();
+  await nextBtn.click();
+
+  // Revert hunk 2 only: line 19 goes back to original while line 2 stays modified
+  const revertBtn = browser.$('button[aria-label*="还原第 2/2 处改动"]');
+  await revertBtn.waitForDisplayed();
+  await revertBtn.click();
+  await eventually(
+    browser,
+    () => {
+      const text = read("multi.txt") ?? "";
+      return text.includes("line 2 modified") && text.includes("line 19\n") && !text.includes("line 19 modified");
+    },
+    "single-hunk revert did not restore only hunk 2",
+  );
+
+  // Undo from toast restores hunk 2 cleanly
+  const undoBtn = browser.$("button=撤销");
+  await undoBtn.waitForDisplayed({ timeout: 5_000 });
+  await undoBtn.click();
+  await eventually(
+    browser,
+    () => (read("multi.txt") ?? "").includes("line 19 modified"),
+    "undo after hunk revert did not restore hunk 2",
+  );
+});
