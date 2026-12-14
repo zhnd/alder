@@ -69,6 +69,30 @@ export function WorktreeTabs(props: WorktreeTabsProps) {
                   </span>
                 )}
                 {w.locked && <Lock className="size-3 shrink-0 text-muted-foreground" aria-label="已锁定" />}
+                {w.activity && (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <span
+                        role="status"
+                        aria-label={w.activity.state === "editing" ? "有新改动（正在写入）" : "有新改动（已停止写入）"}
+                        className="flex shrink-0 items-center gap-1 text-[11px] font-medium text-signal tabular-nums"
+                      >
+                        <span
+                          className={cn(
+                            "size-1.5 rounded-full bg-signal",
+                            w.activity.state === "editing" && "animate-pulse",
+                          )}
+                        />
+                        {w.activity.files > 0 && w.activity.files}
+                      </span>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      {w.activity.state === "editing"
+                        ? `agent 正在此工作区修改${w.activity.files > 0 ? `（已触及 ${w.activity.files} 个文件）` : ""}`
+                        : `此工作区有新改动${w.activity.files > 0 ? `（${w.activity.files} 个文件）` : ""}，点击切换查看`}
+                    </TooltipContent>
+                  </Tooltip>
+                )}
                 {w.comments > 0 && (
                   <Tooltip>
                     <TooltipTrigger asChild>
