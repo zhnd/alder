@@ -384,14 +384,23 @@ impl Alder {
             return Ok(w);
         }
         if !worktree::in_repository(root) {
-            return self.watches.acquire(root, None); // a plain folder: its files only
+            return self.watches.acquire(root, None, None); // a plain folder: its files only
         }
         let git_dir = PathBuf::from(gitcli::run_string(
             root,
             &["rev-parse", "--absolute-git-dir"],
         )?);
         let git_dir = git_dir.canonicalize().unwrap_or(git_dir);
-        self.watches.acquire(root, Some(&git_dir))
+        // For linked worktrees, refs/heads, refs/remotes, refs/tags, and packed-refs live in
+        // --git-common-dir rather than --absolute-git-dir.
+        let common_dir = gitcli::run_string(root, &["rev-parse", "--git-common-dir"])
+            .ok()
+            .map(PathBuf::from)
+            .map(|p| if p.is_absolute() { p } else { root.join(p) })
+            .map(|p| p.canonicalize().unwrap_or(p))
+            .filter(|c| c != &git_dir);
+        self.watches
+            .acquire(root, Some(&git_dir), common_dir.as_deref())
     }
 
     fn repo(&self, root: &Path) -> Result<gix::Repository> {
@@ -453,5 +462,38 @@ mod tests {
                 .is_err()
         );
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A bare repo with a linked worktree is recognized as a git project and lists its linked worktree.
+    #[test]
+    fn bare_repo_lists_linked_worktree() {
+        let base = std::env::temp_dir().join(format!("alder-bare-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let bare = base.join("repo.git");
+        let wt = base.join("wt-main");
+        fs::create_dir_all(&bare).unwrap();
+        let git = |cwd: &Path, args: &[&str]| {
+            let st = std::process::Command::new("git")
+                .current_dir(cwd)
+                .args(args)
+                .status()
+                .unwrap();
+            assert!(st.success(), "git {args:?} failed");
+        };
+        git(&bare, &["init", "--bare", "-q"]);
+        git(
+            &bare,
+            &["worktree", "add", "-q", "-b", "main", wt.to_str().unwrap()],
+        );
+        let core = Alder::default();
+        let project = core.project(&wt).unwrap();
+        assert!(project.git);
+        let list = core.worktrees(&project.path).unwrap();
+        assert!(
+            list.iter()
+                .any(|w| w.path == wt.canonicalize().unwrap() && !w.bare),
+            "expected linked worktree in bare repo list: {list:?}"
+        );
+        let _ = fs::remove_dir_all(&base);
     }
 }

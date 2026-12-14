@@ -308,8 +308,7 @@ fn same_entry(_: &fs::Metadata, _: &fs::Metadata) -> bool {
 
 /// Whether a resolved path is git's own data: `.git` anywhere in it.
 fn in_git_dir(root: &Path, path: &Path) -> bool {
-    path.strip_prefix(root)
-        .is_ok_and(|rel| rel.components().any(|c| c.as_os_str() == ".git"))
+    path.strip_prefix(root).is_ok_and(paths::has_git_component)
 }
 
 #[cfg(test)]
@@ -448,6 +447,26 @@ mod tests {
             trash(&root, &["".into()]),
             Err(Error::BadRequest(_))
         ));
+        assert!(matches!(
+            trash(&root, &[".GIT".into()]),
+            Err(Error::Forbidden(_))
+        ));
+        assert!(matches!(
+            create_file(&root, ".Git/evil"),
+            Err(Error::Forbidden(_))
+        ));
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(root.join(".git"), root.join("gitlink")).unwrap();
+            assert!(matches!(
+                create_file(&root, "gitlink/evil"),
+                Err(Error::Forbidden(_))
+            ));
+            assert!(matches!(
+                trash(&root, &["gitlink/HEAD".into()]),
+                Err(Error::Forbidden(_))
+            ));
+        }
         assert!(root.join(".git").is_dir());
         fs::remove_dir_all(&root).unwrap();
     }
