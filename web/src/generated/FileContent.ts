@@ -5,4 +5,9 @@ export type FileContent = { "kind": "text", size: number, content: string,
  * The bytes were not valid UTF-8 and were shown with replacement
  * characters: saving this text would corrupt the file, so it is not editable.
  */
-lossy: boolean, } | { "kind": "binary", size: number, } | { "kind": "too_large", size: number, limit: number, };
+lossy: boolean, 
+/**
+ * The text is a symlink's target path (as stored by git mode 120000),
+ * not a regular file's contents: read-only so saving never overwrites the target.
+ */
+symlink: boolean, } | { "kind": "binary", size: number, } | { "kind": "too_large", size: number, limit: number, };
