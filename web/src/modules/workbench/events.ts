@@ -3,6 +3,7 @@
 import { type Query, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { api, type ChangeEvent, keys } from "@/api";
+import { useCommentsStore } from "@/modules/changes/comments-store";
 import { useReviewedStore } from "@/modules/changes/reviewed-store";
 import { recordTouches } from "./activity";
 import { useConnection } from "./connection-store";
@@ -73,6 +74,7 @@ export function useWorktreeEvents(worktree: string | null) {
 
       recordTouches(worktree, ev.paths);
       useReviewedStore.getState().stalePaths(worktree, ev.paths);
+      useCommentsStore.getState().markFileTouched(worktree, ev.paths);
       if (held(ev.paths)) return;
       qc.invalidateQueries({ queryKey: ["compare", worktree] }); // worktree side of a compare moved
       qc.invalidateQueries({ queryKey: keys.changes(worktree) });

@@ -12,6 +12,8 @@ import { commentsPrompt, sortComments } from "../../comment-prompt";
 import {
   type CommentStatus,
   commentStatus,
+  groupCommentsByPath,
+  groupCommentsByRound,
   type ReviewComment,
   useComments,
   useCommentsStore,
@@ -88,10 +90,12 @@ export function useService() {
     setSkipped(next);
   };
 
-  const groups = [...new Set(list.map((c) => c.path))].map((path) => ({
-    path,
-    comments: list.filter((c) => c.path === path),
-  }));
+  const groups = groupCommentsByPath(list);
+  const rounds = activeTab === "pending" ? [] : groupCommentsByRound(list);
+  const addressedSent = sent.filter((c) => c.addressed);
+
+  const snapshotOf = (items: ReviewComment[]) =>
+    items.map((c) => ({ id: c.id, status: c.status, sentAt: c.sentAt, round: c.round, addressed: c.addressed }));
 
   const saveGeneral = (text: string) => {
     add(worktree, {
@@ -119,7 +123,7 @@ export function useService() {
       toast.error("无法写入剪贴板", { description: e instanceof Error ? e.message : String(e) });
       return;
     }
-    const prev = chosen.map((c) => ({ id: c.id, status: c.status, sentAt: c.sentAt }));
+    const prev = snapshotOf(chosen);
     markSent(
       worktree,
       chosen.map((c) => c.id),
@@ -131,17 +135,21 @@ export function useService() {
     });
   };
 
-  /** Re-copy all sent comments (e.g. to follow up with the agent). */
-  const copySent = async () => {
-    if (sent.length === 0) return;
-    const text = commentsPrompt(worktree, sent, promptFormat);
+  /** Re-copy a batch of sent comments (all sent or one round). */
+  const copyBatch = async (items: ReviewComment[], label: string) => {
+    if (items.length === 0) return;
+    const text = commentsPrompt(worktree, items, promptFormat);
     try {
       await navigator.clipboard.writeText(text);
-      toast.success(`已重新复制 ${sent.length} 条待验证评论`);
+      toast.success(`已重新复制${label}（${items.length} 条）`);
     } catch (e) {
       toast.error("无法写入剪贴板", { description: e instanceof Error ? e.message : String(e) });
     }
   };
+
+  const copySent = () => copyBatch(sent, "待验证评论");
+  const copyRound = (items: ReviewComment[], round: number) =>
+    copyBatch(items, round > 0 ? `第 ${round} 轮评论` : "该批评论");
 
   const copySingle = async (c: ReviewComment) => {
     try {
@@ -152,18 +160,23 @@ export function useService() {
     }
   };
 
-  const resolveAllSent = () => {
-    if (sent.length === 0) return;
-    const prev = sent.map((c) => ({ id: c.id, status: c.status, sentAt: c.sentAt }));
+  const resolveBatch = (items: ReviewComment[], label: string) => {
+    if (items.length === 0) return;
+    const prev = snapshotOf(items);
     setStatusMany(
       worktree,
-      sent.map((c) => c.id),
+      items.map((c) => c.id),
       "resolved",
     );
-    toast.success(`已将 ${sent.length} 条评论标为已解决`, {
+    toast.success(`已将${label}（${items.length} 条）标为已解决`, {
       action: { label: "撤销", onClick: () => restoreStatuses(worktree, prev) },
     });
   };
+
+  const resolveAllSent = () => resolveBatch(sent, "全部待验评论");
+  const resolveRound = (items: ReviewComment[], round: number) =>
+    resolveBatch(items, round > 0 ? `第 ${round} 轮评论` : "该批评论");
+  const resolveAddressed = () => resolveBatch(addressedSent, "可能已处理的评论");
 
   const clearResolved = () => {
     if (resolved.length === 0) return;
@@ -222,6 +235,8 @@ export function useService() {
     skipped,
     toggle,
     groups,
+    rounds,
+    addressedSentCount: addressedSent.length,
     open,
     onOpenChange,
     writingGeneral,
@@ -231,8 +246,11 @@ export function useService() {
     setPromptFormat,
     copyPending,
     copySent,
+    copyRound,
     copySingle,
     resolveAllSent,
+    resolveRound,
+    resolveAddressed,
     clearResolved,
     clearAll,
     markResolved: (id: string) => setStatus(worktree, id, "resolved"),

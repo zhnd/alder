@@ -2,7 +2,7 @@ import type { DiffLineAnnotation, FileDiffMetadata, LineAnnotation, SelectedLine
 import { useEffect, useMemo } from "react";
 
 import { useCommentDraft } from "./comment-draft-store";
-import { isActiveComment, type ReviewComment, useComments, useCommentsStore } from "./comments-store";
+import { commentStatus, isActiveComment, type ReviewComment, useComments, useCommentsStore } from "./comments-store";
 import { linesOf, linesOfText, locate, splitLines } from "./libs";
 
 /**
@@ -50,6 +50,7 @@ export function useReviewComments(worktree: string, path: string, outdated: Revi
 export function useSourceComments(worktree: string, path: string, content: string | null) {
   const all = useComments(worktree);
   const move = useCommentsStore((s) => s.move);
+  const syncLineAddressed = useCommentsStore((s) => s.syncLineAddressed);
   const draft = useCommentDraft((s) => s.draft);
   const openDraft = useCommentDraft((s) => s.open);
   const mine =
@@ -57,24 +58,31 @@ export function useSourceComments(worktree: string, path: string, content: strin
       ? draft
       : null;
 
-  const { moves, outdated } = useMemo(() => {
+  const { moves, outdated, addressedSentIds } = useMemo(() => {
     const moves: { id: string; start: number; end: number }[] = [];
     const outdated: ReviewComment[] = [];
-    if (content === null) return { moves, outdated };
+    const addressedSentIds: string[] = [];
+    if (content === null) return { moves, outdated, addressedSentIds };
     const lines = splitLines(content);
     for (const c of all) {
       if (c.path !== path || c.side !== "additions" || c.start === 0 || !isActiveComment(c)) continue;
       const quoted = splitLines(c.code);
       const at = locate(lines, quoted, c.start);
-      if (at === null) outdated.push(c);
-      else if (at !== c.start) moves.push({ id: c.id, start: at, end: at + quoted.length - 1 });
+      if (at === null) {
+        outdated.push(c);
+        if (commentStatus(c) === "sent") addressedSentIds.push(c.id);
+      } else if (at !== c.start) moves.push({ id: c.id, start: at, end: at + quoted.length - 1 });
     }
-    return { moves, outdated };
+    return { moves, outdated, addressedSentIds };
   }, [all, path, content]);
 
   useEffect(() => {
     if (moves.length > 0) move(worktree, moves);
   }, [moves, move, worktree]);
+
+  useEffect(() => {
+    if (content !== null && path) syncLineAddressed(worktree, path, addressedSentIds);
+  }, [content, worktree, path, addressedSentIds, syncLineAddressed]);
 
   const annotations = useMemo(() => {
     const at = new Map<number, LineAnnotation>();

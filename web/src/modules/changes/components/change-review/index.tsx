@@ -23,6 +23,7 @@ import { cn } from "@/lib/utils";
 import { DiffViewer } from "@/modules/files/components/diff-viewer";
 import { Loading } from "@/modules/files/components/viewer-states";
 
+import { commentStatus } from "../../comments-store";
 import { CommentCard } from "../comment-card";
 import { CommentThread } from "../comment-thread";
 import { CommentsPanel } from "../comments-panel";
@@ -195,11 +196,27 @@ export function ChangeReview() {
     </>
   );
 
+  const addressedOutdated = outdated.filter((c) => commentStatus(c) === "sent").length;
+  const staleOutdated = outdated.length - addressedOutdated;
   const outdatedList = outdated.length > 0 && (
     <details className="group shrink-0 border-b border-border/70 px-4 py-1 text-[12.5px] text-muted-foreground" open>
       <summary className="flex h-6 cursor-pointer list-none items-center gap-2 select-none hover:text-foreground">
-        <MessageSquareWarning className="size-3.5 shrink-0 text-caution" />
-        {outdated.length} 条评论已过时：评论的代码被 agent 改掉了，找不到原样
+        {staleOutdated === 0 ? (
+          <>
+            <CheckCircle2 className="size-3.5 shrink-0 text-git-add" />
+            {addressedOutdated} 条待验评论对应的代码已改动，可能已处理 — 请核验后确认解决
+          </>
+        ) : addressedOutdated > 0 ? (
+          <>
+            <MessageSquareWarning className="size-3.5 shrink-0 text-caution" />
+            {addressedOutdated} 条可能已处理，{staleOutdated} 条待发评论对应的代码已过时
+          </>
+        ) : (
+          <>
+            <MessageSquareWarning className="size-3.5 shrink-0 text-caution" />
+            {outdated.length} 条评论已过时：评论的代码被 agent 改掉了，找不到原样
+          </>
+        )}
       </summary>
       <div className="flex max-h-56 flex-col gap-2 overflow-y-auto pt-1 pb-2">
         {outdated.map((c) => (
