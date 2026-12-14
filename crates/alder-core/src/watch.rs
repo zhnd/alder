@@ -284,12 +284,18 @@ fn start(root: &Path, git_dir: Option<&Path>, common_dir: Option<&Path>) -> Resu
                 | EventKind::Any
         );
         for p in &ev.paths {
-            if let Some(inner) = git_dir_c
-                .as_deref()
-                .and_then(|g| p.strip_prefix(g).ok())
-                .or_else(|| common_dir_c.as_deref().and_then(|c| p.strip_prefix(c).ok()))
-            {
+            if let Some(inner) = git_dir_c.as_deref().and_then(|g| p.strip_prefix(g).ok()) {
                 if is_git_state(inner) {
+                    let _ = hits_tx.send(Hit {
+                        rel: None,
+                        git: true,
+                        structural: false,
+                    });
+                }
+                continue;
+            }
+            if let Some(inner) = common_dir_c.as_deref().and_then(|c| p.strip_prefix(c).ok()) {
+                if is_common_git_state(inner) {
                     let _ = hits_tx.send(Hit {
                         rel: None,
                         git: true,
@@ -340,9 +346,18 @@ fn start(root: &Path, git_dir: Option<&Path>, common_dir: Option<&Path>) -> Resu
         && !common_dir.starts_with(root)
         && git_dir.is_none_or(|g| !common_dir.starts_with(g))
     {
+        // Watch only shared ref metadata in common_dir, never objects/ or other worktrees' index/HEAD.
         watcher
-            .watch(common_dir, RecursiveMode::Recursive)
+            .watch(common_dir, RecursiveMode::NonRecursive)
             .map_err(|e| Error::Io(std::io::Error::other(e)))?;
+        for sub in ["refs", "logs/refs"] {
+            let dir = common_dir.join(sub);
+            if dir.is_dir() {
+                watcher
+                    .watch(&dir, RecursiveMode::Recursive)
+                    .map_err(|e| Error::Io(std::io::Error::other(e)))?;
+            }
+        }
     }
 
     // 2. hits -> debounced batches. Ends when the watcher (and its sender) drops.
@@ -436,12 +451,22 @@ fn is_named(path: &str, name: &str) -> bool {
     path.rsplit('/').next() == Some(name)
 }
 
-/// Paths inside the git dir that change what `status` / HEAD report.
+/// Paths inside a worktree's own git dir that change what `status` / HEAD report.
 fn is_git_state(inner: &Path) -> bool {
     inner == Path::new("index")
         || inner == Path::new("HEAD")
         || inner.starts_with("refs")
         || inner.starts_with("logs")
+        || inner == Path::new("packed-refs")
+}
+
+/// Paths inside a linked worktree's shared `common_dir` (the main repo's `.git`)
+/// that affect this worktree: shared refs, reflogs under `logs/refs`, and
+/// `packed-refs`. Excludes the main checkout's `index`/`HEAD`, `objects/`, and
+/// sibling worktrees under `worktrees/`.
+fn is_common_git_state(inner: &Path) -> bool {
+    inner.starts_with("refs")
+        || inner.starts_with(Path::new("logs").join("refs"))
         || inner == Path::new("packed-refs")
 }
 
@@ -584,5 +609,19 @@ mod tests {
         let (val, changed) = cache.get().err().unwrap().base.unwrap();
         assert_eq!(*val, 2);
         assert_eq!(changed, vec!["c.rs".to_string()]);
+    }
+
+    #[test]
+    fn common_git_state_filters_out_main_checkout_and_objects() {
+        assert!(is_common_git_state(Path::new("refs/heads/main")));
+        assert!(is_common_git_state(Path::new("refs/tags/v1.0.0")));
+        assert!(is_common_git_state(Path::new("logs/refs/heads/main")));
+        assert!(is_common_git_state(Path::new("packed-refs")));
+
+        assert!(!is_common_git_state(Path::new("index")));
+        assert!(!is_common_git_state(Path::new("HEAD")));
+        assert!(!is_common_git_state(Path::new("logs/HEAD")));
+        assert!(!is_common_git_state(Path::new("objects/ab/123456")));
+        assert!(!is_common_git_state(Path::new("worktrees/other/index")));
     }
 }
