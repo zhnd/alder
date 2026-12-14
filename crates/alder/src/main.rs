@@ -26,7 +26,8 @@ use tauri_plugin_window_state::StateFlags;
 use tauri_plugin_single_instance as _;
 use tracing_subscriber::EnvFilter;
 
-use commands::review::{Checkpoints, Snapshots};
+use commands::checkpoints::Checkpoints;
+use commands::review::Snapshots;
 use commands::search::Searches;
 use commands::watch::Watches;
 use state::StateFiles;
@@ -143,11 +144,11 @@ fn main() {
             commands::review::snapshot_drop_worktree,
             commands::review::diff_since_review,
             commands::review::snapshots_changed,
-            commands::review::checkpoint_create,
-            commands::review::checkpoint_list,
-            commands::review::checkpoint_diff,
-            commands::review::checkpoint_file_diff,
-            commands::review::checkpoint_drop,
+            commands::checkpoints::checkpoint_create,
+            commands::checkpoints::checkpoint_list,
+            commands::checkpoints::checkpoint_diff,
+            commands::checkpoints::checkpoint_file_diff,
+            commands::checkpoints::checkpoint_drop,
             commands::search::search,
             commands::search::search_cancel,
             commands::watch::watch,
