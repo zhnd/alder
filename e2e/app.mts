@@ -142,7 +142,20 @@ async function connect(): Promise<WebdriverIO.Browser> {
     if (Date.now() > until) throw new Error(`the app's WebDriver server did not start on port ${PORT}`);
     await new Promise((r) => setTimeout(r, 300));
   }
-  return remote({ hostname: "127.0.0.1", port: PORT, logLevel: "error", capabilities: { browserName: "tauri" } });
+  const browser = await remote({
+    hostname: "127.0.0.1",
+    port: PORT,
+    logLevel: "error",
+    capabilities: { browserName: "tauri" },
+  });
+  // Wait for WKWebView to commit the devUrl navigation before running any execute/sync script
+  // (calling evaluateJavaScript mid-navigation drops the callback and hangs for 30s).
+  await browser.waitUntil(async () => (await browser.getUrl()).startsWith("http://127.0.0.1:"), {
+    timeout: 15_000,
+    interval: 50,
+    timeoutMsg: "webview did not navigate to dev server",
+  });
+  return browser;
 }
 
 /** Click into the shown code and type: the editor gets text through `beforeinput`, as from the keyboard. */
@@ -169,6 +182,24 @@ export async function typeInTextarea(browser: WebdriverIO.Browser, selector: str
       if (!el) throw new Error(`typeInTextarea: missing ${sel}`);
       el.focus();
       const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+      setter?.call(el, val);
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    },
+    selector,
+    text,
+  );
+}
+
+/** Type into a React controlled input reliably even in a hidden WKWebView window. */
+export async function typeInInput(browser: WebdriverIO.Browser, selector: string, text: string) {
+  const box = browser.$(selector);
+  await box.waitForDisplayed();
+  await browser.execute(
+    (sel: string, val: string) => {
+      const el = document.querySelector<HTMLInputElement>(sel);
+      if (!el) throw new Error(`typeInInput: missing ${sel}`);
+      el.focus();
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
       setter?.call(el, val);
       el.dispatchEvent(new Event("input", { bubbles: true }));
     },

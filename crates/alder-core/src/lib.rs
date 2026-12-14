@@ -309,12 +309,22 @@ impl Alder {
     }
 
     /// Content search; `cancel` is polled so an abandoned search stops early.
+    /// When `query.changed_only` is set, restricts directly to non-deleted working-tree changes.
     pub fn search(
         &self,
         root: &Path,
         query: &search::SearchQuery,
         cancel: &std::sync::atomic::AtomicBool,
     ) -> Result<search::SearchResult> {
+        if query.changed_only {
+            let paths: Vec<String> = self
+                .changes(root)?
+                .iter()
+                .filter(|c| c.kind != git::ChangeKind::Deleted)
+                .map(|c| c.path.clone())
+                .collect();
+            return search::search_in_paths(root, query, &paths, cancel);
+        }
         search::search(root, query, cancel)
     }
 

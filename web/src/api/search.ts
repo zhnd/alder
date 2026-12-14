@@ -11,6 +11,10 @@ export type SearchOptions = {
   whole_word: boolean;
   /** Only files under this folder (root-relative); null = the whole worktree. */
   dir: string | null;
+  /** Space/comma-separated path include/exclude tokens (e.g. `.tsx !test`), evaluated in Rust. */
+  path_filter?: string;
+  /** Restrict search strictly to working-tree changed files. */
+  changed_only?: boolean;
 };
 
 export const searchApi = {

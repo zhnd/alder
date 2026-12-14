@@ -8,7 +8,15 @@ import { type ByWorktree, migrateByWorktree, patchWorktree } from "@/lib/state/w
 
 export type SearchState = { q: string } & SearchOptions;
 
-const INITIAL: SearchState = { q: "", regex: false, case_sensitive: false, whole_word: false, dir: null };
+const INITIAL: SearchState = {
+  q: "",
+  regex: false,
+  case_sensitive: false,
+  whole_word: false,
+  dir: null,
+  path_filter: "",
+  changed_only: false,
+};
 
 type SearchStore = {
   byWorktree: ByWorktree<SearchState>;

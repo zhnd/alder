@@ -54,6 +54,8 @@ pub async fn search(
     case_sensitive: bool,
     whole_word: bool,
     dir: Option<String>,
+    path_filter: Option<String>,
+    changed_only: Option<bool>,
 ) -> CommandResult<SearchResult> {
     let cancel = Arc::new(AtomicBool::new(false));
     searches
@@ -70,6 +72,8 @@ pub async fn search(
         case_sensitive,
         whole_word,
         dir,
+        path_filter,
+        changed_only: changed_only.unwrap_or(false),
     };
     let c = Arc::clone(&core);
     blocking(move || c.search(&c.authorize(&worktree)?, &query, &cancel)).await

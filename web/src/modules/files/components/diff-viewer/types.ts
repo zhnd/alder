@@ -52,6 +52,8 @@ export type Props = {
   placeholder?: ReactNode;
   /** Line comments; without them the diff takes none. */
   comments?: DiffComments;
+  /** Allow in-place editing of the working-tree (new) side of this diff. */
+  editable?: boolean;
 };
 
 /** One stop per change block, like VS Code's "Go to Next Difference". */

@@ -11,9 +11,9 @@ import { MatchHit } from "../match-hit";
 import type { ResultsProps } from "./types";
 import { useService } from "./use-service";
 
-/** Hits grouped by file, as a virtual list: a search can return 5 000 matches. */
+/** Hits grouped by file, as a virtual list: a search can return 5 000 matches. F4 / ⇧F4 steps through matches. */
 export function Results({ data, stale, onOpen }: ResultsProps) {
-  const { rows, toggle, allCollapsed, toggleAll, scroller, virtual } = useService(data);
+  const { rows, activeKey, openMatch, toggle, allCollapsed, toggleAll, scroller, virtual } = useService(data, onOpen);
 
   if (data.files.length === 0) return <PaneMessage>没有结果</PaneMessage>;
 
@@ -50,7 +50,7 @@ export function Results({ data, stale, onOpen }: ResultsProps) {
                 {row.kind === "file" ? (
                   <FileHit file={row.file} open={row.open} onToggle={toggle} />
                 ) : (
-                  <MatchHit path={row.path} match={row.match} onOpen={onOpen} />
+                  <MatchHit path={row.path} match={row.match} active={row.key === activeKey} onOpen={openMatch} />
                 )}
               </li>
             );

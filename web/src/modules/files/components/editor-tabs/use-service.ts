@@ -1,10 +1,30 @@
+import { toast } from "sonner";
+
+import { api } from "@/api";
 import { useTabStrip } from "@/lib/use-tab-strip";
 
+import { useRevealInExplorer } from "../../navigation";
 import type { Props } from "./types";
 
-export function useService({ tabs, active }: Props) {
+export function useService({ worktree, tabs, active, changed }: Props) {
   const strip = useTabStrip(active);
+  const revealInExplorer = useRevealInExplorer();
   const names = tabs.map((t) => t.path.split("/").pop()!);
   const dup = (name: string) => names.filter((n) => n === name).length > 1;
-  return { strip, names, dup };
+  const hasUnchanged = tabs.some((t) => !changed.has(t.path));
+
+  const copyText = (text: string, label: string) => {
+    void navigator.clipboard
+      .writeText(text)
+      .then(() => toast.success(label))
+      .catch((e) => toast.error("复制失败", { description: e instanceof Error ? e.message : String(e) }));
+  };
+
+  const revealFinder = (relPath: string) => {
+    api.reveal(worktree, relPath).catch((e) => toast.error("无法在 Finder 中显示", { description: e.message }));
+  };
+
+  const revealTree = (relPath: string) => revealInExplorer(relPath);
+
+  return { strip, names, dup, hasUnchanged, copyText, revealFinder, revealTree };
 }

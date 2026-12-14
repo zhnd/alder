@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/command";
 import { Kbd } from "@/components/ui/kbd";
 
+import { SYMBOL_BADGE } from "../../symbols";
 import { HighlightedPath } from "../highlighted-path";
 import { useService } from "./use-service";
 
@@ -26,6 +27,8 @@ export function QuickOpen() {
     mode,
     commandHits,
     runCommand,
+    symbolHits,
+    symbolLoading,
     commitId,
     onOpenCommit,
     currentPath,
@@ -42,6 +45,7 @@ export function QuickOpen() {
     hits,
     close,
     onInputKeyDown,
+    onInputFocus,
   } = useService();
 
   return (
@@ -59,7 +63,8 @@ export function QuickOpen() {
           value={input}
           onValueChange={setInput}
           onKeyDown={onInputKeyDown}
-          placeholder="按文件名查找　name:42 打开到行　:42 跳到行　> 命令　# 提交号"
+          onFocus={onInputFocus}
+          placeholder="按文件名查找　@ 符号　:42 跳到行　> 命令　# 提交号"
         />
         <CommandList className="max-h-[min(60vh,28rem)]">
           {mode === "command" ? (
@@ -70,10 +75,50 @@ export function QuickOpen() {
                 {commandHits.map((c) => (
                   <CommandItem key={c.id} value={c.id} onSelect={() => runCommand(c)} className="gap-2.5">
                     <ChevronRight className="size-3.5 text-muted-foreground" />
-                    {c.label}
-                    {c.keys && <Kbd className="ml-auto">{c.keys}</Kbd>}
+                    <span className="truncate">{c.label}</span>
+                    {c.keys && (
+                      <Kbd data-slot="command-shortcut" className="ml-auto shrink-0">
+                        {c.keys}
+                      </Kbd>
+                    )}
                   </CommandItem>
                 ))}
+              </CommandGroup>
+            )
+          ) : mode === "symbol" ? (
+            !currentPath ? (
+              <div className="py-6 text-center text-sm text-muted-foreground">请先打开一个文件再查找符号</div>
+            ) : symbolLoading ? (
+              <div className="py-6 text-center text-sm text-muted-foreground">正在解析文件符号…</div>
+            ) : symbolHits.length === 0 ? (
+              <div className="py-6 text-center text-sm text-muted-foreground">没有匹配的符号</div>
+            ) : (
+              <CommandGroup heading={`${currentPath.split("/").pop()} 中的符号（${symbolHits.length}）`}>
+                {symbolHits.map((s) => {
+                  const badge = SYMBOL_BADGE[s.kind];
+                  return (
+                    <CommandItem
+                      key={`${s.kind}:${s.name}:${s.line}`}
+                      value={`${s.name}:${s.line}`}
+                      onSelect={() => onOpen(currentPath, s.line)}
+                      className="gap-2.5"
+                    >
+                      <span
+                        title={badge.label}
+                        className="flex h-4 min-w-6 shrink-0 items-center justify-center rounded bg-chrome-active px-1 font-mono text-[10.5px] font-medium text-muted-foreground"
+                      >
+                        {badge.short}
+                      </span>
+                      <span className="min-w-0 flex-1 truncate font-mono text-[13px]">{s.name}</span>
+                      <span
+                        data-slot="command-shortcut"
+                        className="ml-auto shrink-0 font-mono text-[11.5px] text-muted-foreground tabular-nums"
+                      >
+                        :{s.line}
+                      </span>
+                    </CommandItem>
+                  );
+                })}
               </CommandGroup>
             )
           ) : mode === "commit" ? (
@@ -92,7 +137,9 @@ export function QuickOpen() {
               <CommandItem value="goto-line" onSelect={() => onOpen(currentPath!, line)}>
                 <CornerDownLeft className="text-muted-foreground" />
                 跳到第 {line} 行
-                <span className="ml-auto truncate font-mono text-xs text-muted-foreground">{currentPath}</span>
+                <span data-slot="command-shortcut" className="ml-auto truncate font-mono text-xs text-muted-foreground">
+                  {currentPath}
+                </span>
               </CommandItem>
             </CommandGroup>
           ) : !paths ? (
@@ -159,7 +206,11 @@ export function QuickOpen() {
             <Kbd>esc</Kbd>
             关闭
           </span>
-          <span className="ml-auto">{paths && `${paths.paths.length.toLocaleString()} 个文件`}</span>
+          <span className="ml-auto">
+            {mode === "symbol"
+              ? `${symbolHits.length.toLocaleString()} 个符号`
+              : paths && `${paths.paths.length.toLocaleString()} 个文件`}
+          </span>
         </div>
       </Command>
     </CommandDialog>

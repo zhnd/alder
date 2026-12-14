@@ -2,22 +2,23 @@ import type { SelectedLineRange } from "@pierre/diffs/react";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { api, type FileContent, keys } from "@/api";
+import { api, type FileContent, keys, queries } from "@/api";
 import { useCodeThemeType } from "@/lib/highlight";
 import { useCodeLineHeight, usePreferences } from "@/lib/state/preferences";
 import { useOpenFileComment, useSourceComments } from "@/modules/changes/use-review-comments";
 import { useIsGit } from "@/modules/workbench/worktree";
 
-import { useGoToDefinition } from "../../definition";
+import { useFindReferences, useGoToDefinition } from "../../definition";
 import { unrenderable } from "../../libs";
 import { useFindShortcut, type ViewerHandle } from "../../viewer";
-import { blameText } from "./libs";
+import { blameText, gutterDiffCss, gutterDiffStops } from "./libs";
 import type { Props } from "./types";
 import { useEditing } from "./use-editing";
 
 export function useService({ worktree, path, lines = null, onSelectLines, source }: Props) {
   const handle = useRef<ViewerHandle | null>(null);
   const goToDefinition = useGoToDefinition(worktree);
+  const findReferences = useFindReferences(worktree);
   // blame and "source / changes" only make sense for the working copy of a repository
   const git = useIsGit();
   const blame = usePreferences((s) => s.blame);
@@ -29,6 +30,43 @@ export function useService({ worktree, path, lines = null, onSelectLines, source
     queryKey: source?.queryKey ?? keys.file(worktree, path),
     queryFn: (): Promise<FileContent | null> => (source ? source.load() : api.file(worktree, path)),
   });
+
+  // Git gutter diff indicators for working-tree files that have changes against HEAD
+  const changesQ = useQuery({ ...queries.changes(worktree), enabled: !source && git });
+  const fileChange = !source && git ? changesQ.data?.find((c) => c.path === path && c.kind !== "deleted") : undefined;
+  const diffQ = useQuery({
+    queryKey: keys.diff(worktree, path),
+    queryFn: () => api.diff(worktree, path, fileChange?.old_path ?? null),
+    enabled: !!fileChange,
+  });
+  const gutterCss = useMemo(() => gutterDiffCss(diffQ.data?.changes?.exact), [diffQ.data?.changes?.exact]);
+  const diffStops = useMemo(() => gutterDiffStops(diffQ.data?.changes?.exact), [diffQ.data?.changes?.exact]);
+  const stopIdx = useRef(-1);
+
+  // F7 / Shift+F7: step through Git diff hunks directly inside Files source view
+  useEffect(() => {
+    stopIdx.current = -1;
+    if (diffStops.length === 0) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "F7" || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (document.querySelector('[role="dialog"]')) return;
+      e.preventDefault();
+      const dir = e.shiftKey ? -1 : 1;
+      const next =
+        stopIdx.current < 0
+          ? dir === 1
+            ? 0
+            : diffStops.length - 1
+          : (stopIdx.current + dir + diffStops.length) % diffStops.length;
+      stopIdx.current = next;
+      const lineNumber = diffStops[next];
+      onSelectLines?.({ start: lineNumber, end: lineNumber });
+      handle.current?.scrollTo({ type: "line", id: path, lineNumber, align: "center" });
+      handle.current?.setSelectedLines({ id: path, range: { start: lineNumber, end: lineNumber } });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [diffStops, path, onSelectLines]);
 
   const fileContent = q.data?.kind === "text" ? q.data.content : null;
   const canComment = !source && fileContent !== null;
@@ -95,6 +133,8 @@ export function useService({ worktree, path, lines = null, onSelectLines, source
     themeType,
     handle,
     goToDefinition,
+    findReferences,
+    gutterCss,
     onLineEnter,
     onLineLeave,
     wrap,

@@ -1,8 +1,9 @@
 "use client";
 
 import type { DiffLineAnnotation, FileDiffMetadata } from "@pierre/diffs";
-import { CodeView, type CodeViewAnnotationArgs } from "@pierre/diffs/react";
-import { ArrowDown, ArrowUp, Info, Pilcrow } from "lucide-react";
+import { Editor as CodeEditor } from "@pierre/diffs/edit";
+import { CodeView, type CodeViewAnnotationArgs, EditProvider } from "@pierre/diffs/react";
+import { ArrowDown, ArrowUp, Info, Pencil, Pilcrow } from "lucide-react";
 
 import { Segmented } from "@/components/segmented";
 import { Button } from "@/components/ui/button";
@@ -30,6 +31,16 @@ export function DiffViewer(props: Props) {
     handle,
     setScroller,
     goToDefinition,
+    findReferences,
+    canEdit,
+    isEditing,
+    dirty,
+    changedOnDisk,
+    toggleEdit,
+    save,
+    overwrite,
+    discardEdit,
+    onItemEditChange,
     style,
     setStyle,
     wrap,
@@ -120,6 +131,55 @@ export function DiffViewer(props: Props) {
             </IconAction>
           </span>
         )}
+        {changedOnDisk ? (
+          <span className="flex items-center gap-0.5 text-[12.5px]">
+            <span className="px-1 text-caution" title="你编辑期间，文件在磁盘上被改过（可能是 agent）">
+              磁盘上已变更
+            </span>
+            <button
+              type="button"
+              onClick={overwrite}
+              className="h-6 rounded-md px-1.5 text-muted-foreground hover:bg-chrome-hover hover:text-foreground"
+            >
+              覆盖
+            </button>
+            <button
+              type="button"
+              onClick={discardEdit}
+              className="h-6 rounded-md px-1.5 text-muted-foreground hover:bg-chrome-hover hover:text-foreground"
+            >
+              放弃修改
+            </button>
+          </span>
+        ) : isEditing && dirty ? (
+          <button
+            type="button"
+            onClick={save}
+            className="flex h-6 items-center gap-1 rounded-md px-1.5 text-[12.5px] text-signal hover:bg-chrome-hover"
+            title="保存（⌘S）"
+          >
+            未保存
+          </button>
+        ) : (
+          !isEditing &&
+          dirty && (
+            <span
+              className="px-1 text-[12px] text-caution"
+              title="此文件在代码视图有未保存草稿，当前 Diff 显示的是磁盘内容"
+            >
+              有未保存草稿
+            </span>
+          )
+        )}
+        {canEdit && (
+          <IconAction
+            label={isEditing ? "完成编辑（自动保存未存修改）" : "在 diff 右侧直接编辑工作区文件"}
+            pressed={isEditing}
+            onClick={toggleEdit}
+          >
+            <Pencil className="size-3.5" />
+          </IconAction>
+        )}
         {(!reviewMode || ignoreWhitespace) && (
           <IconAction label="忽略空白（git diff -w）" pressed={ignoreWhitespace} onClick={toggleIgnoreWhitespace}>
             <Pilcrow className="size-3.5" />
@@ -182,41 +242,44 @@ export function DiffViewer(props: Props) {
           comments={comments}
         />
       ) : (
-        <CodeView
-          ref={handle}
-          containerRef={setScroller}
-          // CodeView's root is its own (virtualized) scroll container
-          className="min-h-0 flex-1 overflow-auto outline-none focus-visible:outline-none"
-          items={items}
-          // every item of this view is a diff, so each annotation comes with its file diff
-          renderAnnotation={
-            comments
-              ? (...[annotation, data]: CodeViewAnnotationArgs<undefined>) =>
-                  comments.render(annotation as DiffLineAnnotation, data as FileDiffMetadata)
-              : undefined
-          }
-          options={{
-            ...codeOptions,
-            themeType,
-            // keep the virtualizer's row height in sync with the CSS line height
-            itemMetrics: { lineHeight },
-            diffStyle: style === "unified" ? "unified" : "split",
-            // comments: a "+" beside the hovered line's number; drag it over lines to comment on several
-            enableGutterUtility: !!comments,
-            onGutterUtilityClick,
-            overflow: wrap ? "wrap" : "scroll",
-            disableFileHeader: true,
-            lineHoverHighlight: "both",
-            // VS Code diff editor: word-level highlights, gutter bars, unchanged
-            // regions collapsed behind "N 行未修改" separators that expand
-            lineDiffType: inline,
-            diffIndicators: indicators,
-            hunkSeparators: "line-info",
-            expansionLineCount: 20,
-            enableLineSelection: true,
-            onTokenClick: tokenClickOption(path, goToDefinition),
-          }}
-        />
+        <EditProvider createEditor={(type, options, key) => new CodeEditor(type, options, key)}>
+          <CodeView
+            ref={handle}
+            containerRef={setScroller}
+            // CodeView's root is its own (virtualized) scroll container
+            className="min-h-0 flex-1 overflow-auto outline-none focus-visible:outline-none"
+            items={items}
+            onItemEditChange={isEditing ? onItemEditChange : undefined}
+            // every item of this view is a diff, so each annotation comes with its file diff
+            renderAnnotation={
+              comments
+                ? (...[annotation, data]: CodeViewAnnotationArgs<undefined>) =>
+                    comments.render(annotation as DiffLineAnnotation, data as FileDiffMetadata)
+                : undefined
+            }
+            options={{
+              ...codeOptions,
+              themeType,
+              // keep the virtualizer's row height in sync with the CSS line height
+              itemMetrics: { lineHeight },
+              diffStyle: style === "unified" ? "unified" : "split",
+              // comments: a "+" beside the hovered line's number; drag it over lines to comment on several
+              enableGutterUtility: !!comments,
+              onGutterUtilityClick,
+              overflow: wrap ? "wrap" : "scroll",
+              disableFileHeader: true,
+              lineHoverHighlight: "both",
+              // VS Code diff editor: word-level highlights, gutter bars, unchanged
+              // regions collapsed behind "N 行未修改" separators that expand
+              lineDiffType: inline,
+              diffIndicators: indicators,
+              hunkSeparators: "line-info",
+              expansionLineCount: 20,
+              enableLineSelection: true,
+              onTokenClick: tokenClickOption(path, goToDefinition, findReferences),
+            }}
+          />
+        </EditProvider>
       )}
     </>
   );
