@@ -79,9 +79,11 @@ export const useEditorStore = create<EditorStore>()(
             return patch;
           }),
         pin: (worktree, path) =>
-          update(worktree, (e) => ({
-            tabs: e.tabs.map((t) => (t.path === path && t.preview ? { ...t, preview: false } : t)),
-          })),
+          update(worktree, (e) =>
+            e.tabs.some((t) => t.path === path && t.preview)
+              ? { tabs: e.tabs.map((t) => (t.path === path && t.preview ? { ...t, preview: false } : t)) }
+              : {},
+          ),
         close: (worktree, path) =>
           update(worktree, (e) =>
             e.tabs.some((t) => t.path === path)

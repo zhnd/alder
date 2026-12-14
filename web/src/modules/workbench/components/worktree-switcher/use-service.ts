@@ -10,6 +10,7 @@ import { useWorktreeTabs } from "../../worktree-tabs-store";
 import type { WorktreeSwitcherProps } from "./types";
 
 const NONE: string[] = [];
+const EMPTY_MAP: Record<string, never> = {};
 
 export function useService({ project, worktree, onWorktree }: WorktreeSwitcherProps) {
   const [open, setOpenState] = useState(false);
@@ -30,9 +31,10 @@ export function useService({ project, worktree, onWorktree }: WorktreeSwitcherPr
   const opened = openPaths.flatMap((path) => list.find((w) => w.path === path) ?? []);
   const others = list.filter((w) => !openPaths.includes(w.path));
 
-  // what the reader left in each worktree, from the browser's own stores (no git call per worktree)
-  const comments = useCommentsStore((s) => s.byWorktree);
-  const reviewed = useReviewedStore((s) => s.byWorktree);
+  // what the reader left in each worktree, from the browser's own stores (no git call per worktree);
+  // only subscribe while the popover is open so comments/reviews do not re-render a closed switcher
+  const comments = useCommentsStore((s) => (open ? s.byWorktree : EMPTY_MAP));
+  const reviewed = useReviewedStore((s) => (open ? s.byWorktree : EMPTY_MAP));
   const pending = (path: string) => ({
     comments: comments[path]?.comments.filter(isActiveComment).length ?? 0,
     stale: reviewed[path]?.stale?.length ?? 0,

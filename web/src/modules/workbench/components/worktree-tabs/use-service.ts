@@ -34,15 +34,18 @@ export function useService({ project }: WorktreeTabsProps) {
       ...queries.changes(worktree ?? ""),
       enabled: !!worktree && !missing.includes(worktree),
     }).data?.length ?? 0;
-  // zero-cost local awareness across inactive worktree tabs (no git calls)
-  const commentsByWorktree = useCommentsStore((s) => s.byWorktree);
-  const reviewedByWorktree = useReviewedStore((s) => s.byWorktree);
-
   const byPath = new Map(worktrees.data?.filter((w) => !w.bare).map((w) => [w.path, w]));
   // the shown worktree always has a tab, even just after another window closed it
   const paths = worktree && !open.includes(worktree) ? [...open, worktree] : open;
+  // zero-cost local awareness across inactive worktree tabs: subscribe only to counts for open tabs
+  const commentCounts = useCommentsStore((s) =>
+    paths.map((p) => s.byWorktree[p]?.comments.filter(isActiveComment).length ?? 0).join(","),
+  );
+  const staleCounts = useReviewedStore((s) => paths.map((p) => s.byWorktree[p]?.stale?.length ?? 0).join(","));
+  const commentList = commentCounts ? commentCounts.split(",").map(Number) : [];
+  const staleList = staleCounts ? staleCounts.split(",").map(Number) : [];
   // a tab whose worktree is gone stays until closed; it says so when shown
-  const tabs = paths.map((path) => {
+  const tabs = paths.map((path, i) => {
     const info = byPath.get(path) ?? null;
     return {
       path,
@@ -50,8 +53,8 @@ export function useService({ project }: WorktreeTabsProps) {
       main: info?.is_main ?? false,
       locked: info?.locked ?? false,
       gone: missing.includes(path),
-      comments: commentsByWorktree[path]?.comments.filter(isActiveComment).length ?? 0,
-      stale: reviewedByWorktree[path]?.stale?.length ?? 0,
+      comments: commentList[i] ?? 0,
+      stale: staleList[i] ?? 0,
     };
   });
 
