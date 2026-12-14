@@ -102,3 +102,30 @@ test("DiffViewer stays editable across consecutive saves without tearing down ed
     "second DiffViewer save failed",
   );
 });
+
+test("ViewerHeader and GraphView headers do not horizontally overflow with long paths", async () => {
+  const longPath = "packages/very-long-workspace-folder/src/components/deeply-nested-feature-name-for-overflow.ts";
+  app = await startApp({ files: { [longPath]: "export const v = 1;\n" }, open: longPath });
+  const { browser } = app;
+  await browser.$('nav[aria-label="文件路径"]').waitForDisplayed({ timeout: 30_000 });
+
+  const viewerOverflow = await browser.execute(() => {
+    const nav = document.querySelector<HTMLElement>('nav[aria-label="文件路径"]');
+    const header = nav?.parentElement?.parentElement;
+    if (!header) return null;
+    return header.scrollWidth - header.clientWidth;
+  });
+  assert.ok(viewerOverflow !== null && viewerOverflow <= 1, `ViewerHeader overflowed by ${viewerOverflow}px`);
+
+  await browser.$('a[aria-label="提交图与文件历史"]').click();
+  await browser.$('div[role="listbox"][aria-label="提交"]').waitForDisplayed({ timeout: 30_000 });
+  const graphOverflow = await browser.execute(() => {
+    const btn = document.querySelector<HTMLElement>(
+      'button[aria-label="隐藏提交详情"], button[aria-label="显示提交详情"]',
+    );
+    const header = btn?.closest("div.border-b");
+    if (!header) return null;
+    return header.scrollWidth - header.clientWidth;
+  });
+  assert.ok(graphOverflow !== null && graphOverflow <= 1, `GraphView header overflowed by ${graphOverflow}px`);
+});

@@ -62,42 +62,49 @@ export function ViewerHeader(props: Props) {
     copy,
   } = useService(props);
   return (
-    <div className={cn("flex shrink-0 items-center gap-1 border-b border-border/70 px-3", primary ? "h-11" : "h-10")}>
+    <div
+      className={cn(
+        "@container flex min-w-0 shrink-0 items-center gap-1 overflow-hidden border-b border-border/70 px-3",
+        primary ? "h-11" : "h-10",
+      )}
+    >
       {leading && (
         <>
           {leading}
           <span className="mx-1 h-3.5 w-px shrink-0 bg-border/70" aria-hidden />
         </>
       )}
-      <nav aria-label="文件路径" className="flex min-w-0 items-center overflow-hidden text-[13px]">
-        {parts.map((part, i) => {
-          const last = i === parts.length - 1;
-          const current = parts.slice(0, i + 1).join("/");
-          return (
-            <span
-              key={current}
-              className={cn(
-                "flex items-center",
-                last ? "max-w-[18rem] shrink-0 sm:max-w-[26rem]" : "min-w-0 shrink truncate",
-              )}
-            >
-              <Crumb
-                worktree={worktree}
-                dir={parts.slice(0, i).join("/")}
-                label={part}
-                current={current}
-                last={last}
-                onReveal={reveal}
-                onOpen={(p) => openFile(p)}
-              />
-              {!last && <ChevronRight className="size-3 shrink-0 text-muted-foreground/60" />}
-            </span>
-          );
-        })}
-      </nav>
-      <IconAction label={copyLabel} onClick={copy}>
-        {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-      </IconAction>
+      <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
+        <nav aria-label="文件路径" className="flex min-w-0 items-center overflow-hidden text-[13px]">
+          {parts.map((part, i) => {
+            const last = i === parts.length - 1;
+            const current = parts.slice(0, i + 1).join("/");
+            return (
+              <span
+                key={current}
+                className={cn(
+                  "flex min-w-0 items-center",
+                  last ? "max-w-[18rem] shrink sm:max-w-[26rem]" : "shrink truncate",
+                )}
+              >
+                <Crumb
+                  worktree={worktree}
+                  dir={parts.slice(0, i).join("/")}
+                  label={part}
+                  current={current}
+                  last={last}
+                  onReveal={reveal}
+                  onOpen={(p) => openFile(p)}
+                />
+                {!last && <ChevronRight className="size-3 shrink-0 text-muted-foreground/60" />}
+              </span>
+            );
+          })}
+        </nav>
+        <IconAction label={copyLabel} onClick={copy}>
+          {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+        </IconAction>
+      </div>
       <div className="ml-auto flex shrink-0 items-center gap-1.5">
         {children}
         {lines && git && (
@@ -107,8 +114,8 @@ export function ViewerHeader(props: Props) {
             className="flex h-6 items-center gap-1 rounded-md px-1.5 text-[12.5px] text-muted-foreground hover:bg-chrome-hover hover:text-foreground"
             title="哪些提交改过这几行（git log -L）"
           >
-            <History className="size-3.5" />
-            选中行的历史
+            <History className="size-3.5 shrink-0" />
+            <span className="hidden @[640px]:inline">选中行的历史</span>
           </button>
         )}
         {!hideBlame && git && (
