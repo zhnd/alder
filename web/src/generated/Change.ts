@@ -28,4 +28,9 @@ index_oid: string | null,
  * `.gitattributes`' `linguist-generated`: `true` when set, `false` when
  * explicitly unset, `null` when not given (the UI then guesses by name).
  */
-generated: boolean | null, };
+generated: boolean | null, 
+/**
+ * Last modification time on disk (Unix epoch ms) for sorting by recent edits;
+ * `None` for deleted files or when the change list is too large to stat.
+ */
+mtime_ms: number | null, };

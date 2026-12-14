@@ -1,15 +1,15 @@
-import type { DiffLineAnnotation, FileDiffMetadata, SelectedLineRange } from "@pierre/diffs";
-import { useMemo } from "react";
+import type { DiffLineAnnotation, FileDiffMetadata, LineAnnotation, SelectedLineRange } from "@pierre/diffs";
+import { useEffect, useMemo } from "react";
 
 import { useCommentDraft } from "./comment-draft-store";
-import { type ReviewComment, useComments } from "./comments-store";
-import { linesOf } from "./libs";
+import { isActiveComment, type ReviewComment, useComments, useCommentsStore } from "./comments-store";
+import { linesOf, linesOfText, locate, splitLines } from "./libs";
 
 /**
  * Where a file's comments sit in its diff, and adding one: a thread under the
  * last line of each commented range (and of the open draft). What a thread
  * shows, it reads itself (`components/comment-thread`), so typing in it never
- * redraws the diff.
+ * redraws the diff. Resolved and file-level comments stay out of line threads.
  */
 const NONE: ReviewComment[] = [];
 
@@ -17,13 +17,14 @@ export function useReviewComments(worktree: string, path: string, outdated: Revi
   const all = useComments(worktree);
   const draft = useCommentDraft((s) => s.draft);
   const openDraft = useCommentDraft((s) => s.open);
-  const mine = draft && draft.worktree === worktree && draft.path === path ? draft : null;
+  const mine = draft && draft.worktree === worktree && draft.path === path && draft.end > 0 ? draft : null;
 
   const annotations = useMemo(() => {
     const at = new Map<string, DiffLineAnnotation>();
     const apart = new Set(outdated.map((c) => c.id));
     for (const c of all)
-      if (c.path === path && !apart.has(c.id)) at.set(`${c.side}:${c.end}`, { side: c.side, lineNumber: c.end });
+      if (c.path === path && c.end > 0 && isActiveComment(c) && !apart.has(c.id))
+        at.set(`${c.side}:${c.end}`, { side: c.side, lineNumber: c.end });
     if (mine) at.set(`${mine.side}:${mine.end}`, { side: mine.side, lineNumber: mine.end });
     return [...at.values()];
   }, [all, path, mine, outdated]);
@@ -39,4 +40,65 @@ export function useReviewComments(worktree: string, path: string, outdated: Revi
   };
 
   return { annotations, signature, onAdd };
+}
+
+/**
+ * Source-view inline comments for any working-tree file (modified or unmodified)
+ * in the Files view: anchors moved lines, separates outdated comments, and
+ * supplies `LineAnnotation[]` + gutter `+` handler for `CodeView`.
+ */
+export function useSourceComments(worktree: string, path: string, content: string | null) {
+  const all = useComments(worktree);
+  const move = useCommentsStore((s) => s.move);
+  const draft = useCommentDraft((s) => s.draft);
+  const openDraft = useCommentDraft((s) => s.open);
+  const mine =
+    draft && draft.worktree === worktree && draft.path === path && draft.side === "additions" && draft.end > 0
+      ? draft
+      : null;
+
+  const { moves, outdated } = useMemo(() => {
+    const moves: { id: string; start: number; end: number }[] = [];
+    const outdated: ReviewComment[] = [];
+    if (content === null) return { moves, outdated };
+    const lines = splitLines(content);
+    for (const c of all) {
+      if (c.path !== path || c.side !== "additions" || c.start === 0 || !isActiveComment(c)) continue;
+      const quoted = splitLines(c.code);
+      const at = locate(lines, quoted, c.start);
+      if (at === null) outdated.push(c);
+      else if (at !== c.start) moves.push({ id: c.id, start: at, end: at + quoted.length - 1 });
+    }
+    return { moves, outdated };
+  }, [all, path, content]);
+
+  useEffect(() => {
+    if (moves.length > 0) move(worktree, moves);
+  }, [moves, move, worktree]);
+
+  const annotations = useMemo(() => {
+    const at = new Map<number, LineAnnotation>();
+    const apart = new Set(outdated.map((c) => c.id));
+    for (const c of all)
+      if (c.path === path && c.side === "additions" && c.end > 0 && isActiveComment(c) && !apart.has(c.id))
+        at.set(c.end, { lineNumber: c.end });
+    if (mine) at.set(mine.end, { lineNumber: mine.end });
+    return [...at.values()];
+  }, [all, path, mine, outdated]);
+
+  const signature = annotations.map((a) => String(a.lineNumber)).join(",");
+
+  const onAdd = (range: SelectedLineRange) => {
+    if (content === null) return;
+    const [start, last] = range.start <= range.end ? [range.start, range.end] : [range.end, range.start];
+    openDraft({ worktree, path, side: "additions", start, end: last, code: linesOfText(content, start, last) });
+  };
+
+  return { annotations, signature, outdated, onAdd };
+}
+
+/** Open a file-level comment draft (`start = 0, end = 0`) for a specific path. */
+export function useOpenFileComment(worktree: string) {
+  const openDraft = useCommentDraft((s) => s.open);
+  return (path: string) => openDraft({ worktree, path, side: "additions", start: 0, end: 0, code: "" });
 }

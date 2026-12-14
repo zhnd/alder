@@ -26,7 +26,7 @@ export function useService() {
   const resume = useLivePause((s) => s.resume);
   const pausedLabel =
     pending > 0 ? `已暂停 · ${pending} 个文件有新改动` : pendingOther ? "已暂停 · 有新的 git 变动" : "已暂停更新";
-  const showCommentsInBar = !!worktree && git && pathname !== "/changes";
+  const showCommentsInBar = !!worktree && pathname !== "/changes";
   return {
     project,
     worktree,

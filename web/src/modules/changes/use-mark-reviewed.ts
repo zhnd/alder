@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 
-import { api, keys } from "@/api";
+import { api, type Change, keys } from "@/api";
 
 import { useReviewedStore } from "./reviewed-store";
 
@@ -34,5 +34,45 @@ export function useMarkReviewed(worktree: string) {
         .catch(() => api.dropSnapshot(worktree, path));
     },
     [qc, mark, worktree],
+  );
+}
+
+/**
+ * Mark many changed files reviewed or not in one store write (folder or group
+ * batch action), saving or dropping their review snapshots in the background.
+ */
+export function useMarkReviewedMany(worktree: string) {
+  const qc = useQueryClient();
+  const markMany = useReviewedStore((s) => s.markMany);
+  return useCallback(
+    (changes: Change[], reviewed: boolean) => {
+      if (changes.length === 0) return;
+      markMany(
+        worktree,
+        changes.map((c) => c.path),
+        reviewed,
+      );
+      if (!reviewed) {
+        for (const c of changes) void api.dropSnapshot(worktree, c.path);
+        return;
+      }
+      // Cap eager snapshot fetches for huge bulk marks so a 500-file folder never floods IPC
+      const batch = changes.slice(0, 60);
+      for (const c of batch) {
+        qc.fetchQuery({
+          queryKey: keys.diff(worktree, c.path),
+          queryFn: () => api.diff(worktree, c.path, c.old_path),
+        })
+          .then((d) =>
+            !d.new
+              ? api.saveSnapshot(worktree, c.path, null)
+              : d.new.kind === "text"
+                ? api.saveSnapshot(worktree, c.path, d.new.content)
+                : api.dropSnapshot(worktree, c.path),
+          )
+          .catch(() => api.dropSnapshot(worktree, c.path));
+      }
+    },
+    [qc, markMany, worktree],
   );
 }

@@ -1,16 +1,21 @@
 import { useCommentDraft } from "../../comment-draft-store";
-import { useComments, useCommentsStore } from "../../comments-store";
-import { stillReads } from "../../libs";
+import { isActiveComment, useComments, useCommentsStore } from "../../comments-store";
+import { stillReads, stillReadsText } from "../../libs";
 import type { CommentThreadProps } from "./types";
 
-export function useService({ worktree, path, side, line, fileDiff }: CommentThreadProps) {
+export function useService({ worktree, path, side, line, fileDiff, fileContent }: CommentThreadProps) {
   const all = useComments(worktree);
   const draft = useCommentDraft((s) => s.draft);
   const closeDraft = useCommentDraft((s) => s.close);
   const add = useCommentsStore((s) => s.add);
 
-  // comments whose lines changed are outdated: the review lists them apart (`use-comment-anchors.ts`)
-  const here = all.filter((c) => c.path === path && c.side === side && c.end === line && stillReads(fileDiff, side, c));
+  // comments whose lines changed are outdated: the viewer lists them apart; resolved comments stay out of inline threads
+  const here = all.filter((c) => {
+    if (c.path !== path || c.side !== side || c.end !== line || !isActiveComment(c)) return false;
+    if (fileDiff) return stillReads(fileDiff, side, c);
+    if (fileContent !== undefined) return stillReadsText(fileContent, c);
+    return true;
+  });
   const writing =
     draft && draft.worktree === worktree && draft.path === path && draft.side === side && draft.end === line
       ? draft
@@ -19,7 +24,7 @@ export function useService({ worktree, path, side, line, fileDiff }: CommentThre
   const saveDraft = (text: string) => {
     if (!writing) return;
     const { worktree: _, ...where } = writing;
-    add(worktree, { ...where, id: crypto.randomUUID(), text, createdAt: Date.now() });
+    add(worktree, { ...where, id: crypto.randomUUID(), text, createdAt: Date.now(), status: "pending" });
     closeDraft();
   };
   const draftLines = writing

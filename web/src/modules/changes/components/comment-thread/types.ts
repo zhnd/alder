@@ -6,5 +6,8 @@ export type CommentThreadProps = {
   side: "additions" | "deletions";
   /** The line the thread sits under: the last line of its comments' ranges. */
   line: number;
-  fileDiff: FileDiffMetadata;
+  /** Provided when rendered inside a DiffViewer. */
+  fileDiff?: FileDiffMetadata;
+  /** Provided when rendered inside a plain source CodeViewer. */
+  fileContent?: string;
 };

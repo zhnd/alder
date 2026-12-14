@@ -70,6 +70,12 @@ fn main() {
         .register_asynchronous_uri_scheme_protocol(raw::SCHEME, raw::handle)
         .setup(|app| {
             init_logging(app);
+            // Keep E2E test runs completely out of the user's Dock and foreground focus on macOS
+            // unless `E2E_SHOW_WINDOW=1` is set for visual debugging.
+            #[cfg(all(feature = "e2e", target_os = "macos"))]
+            if std::env::var_os("E2E_SHOW_WINDOW").is_none() {
+                app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            }
             // a development build keeps its own state, apart from the installed app's
             let mut data = app.path().app_data_dir()?;
             if cfg!(debug_assertions) {
@@ -160,6 +166,7 @@ fn main() {
             commands::git::git_blame,
             commands::system::reveal,
             commands::system::fonts,
+            commands::system::quit_app,
             state::state_load,
             state::state_get,
             state::state_set,

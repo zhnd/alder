@@ -2,7 +2,7 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { api, queries } from "@/api";
-import { useCommentsStore } from "@/modules/changes/comments-store";
+import { isActiveComment, useCommentsStore } from "@/modules/changes/comments-store";
 import { useReviewedStore } from "@/modules/changes/reviewed-store";
 
 import { useProjectEntry } from "../../projects-store";
@@ -34,7 +34,7 @@ export function useService({ project, worktree, onWorktree }: WorktreeSwitcherPr
   const comments = useCommentsStore((s) => s.byWorktree);
   const reviewed = useReviewedStore((s) => s.byWorktree);
   const pending = (path: string) => ({
-    comments: comments[path]?.comments.length ?? 0,
+    comments: comments[path]?.comments.filter(isActiveComment).length ?? 0,
     stale: reviewed[path]?.stale?.length ?? 0,
   });
 

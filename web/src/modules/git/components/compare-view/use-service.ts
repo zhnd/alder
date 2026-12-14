@@ -5,7 +5,7 @@ import { type PanelImperativeHandle, useDefaultLayout } from "react-resizable-pa
 import { api, keys, queries } from "@/api";
 import { useNavigate } from "@/lib/state/location";
 import { layoutStorage } from "@/lib/state/preferences";
-import { useComments } from "@/modules/changes/comments-store";
+import { isActiveComment, useComments } from "@/modules/changes/comments-store";
 import { useReviewedPaths, useStalePaths } from "@/modules/changes/reviewed-store";
 import { useOpenWorktree } from "@/modules/workbench/worktree";
 
@@ -47,7 +47,7 @@ export function useService() {
   const stale = useMemo(() => new Set(staleList), [staleList]);
   const commentCounts = useMemo(() => {
     const m = new Map<string, number>();
-    for (const c of comments) m.set(c.path, (m.get(c.path) ?? 0) + 1);
+    for (const c of comments) if (c.path && isActiveComment(c)) m.set(c.path, (m.get(c.path) ?? 0) + 1);
     return m;
   }, [comments]);
 

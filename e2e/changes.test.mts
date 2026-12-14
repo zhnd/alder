@@ -2,9 +2,11 @@
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { utimesSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, test } from "node:test";
 
-import { startApp, type TestApp } from "./app.mts";
+import { startApp, type TestApp, typeInTextarea } from "./app.mts";
 
 let app: TestApp | undefined;
 afterEach(async () => {
@@ -97,4 +99,181 @@ test("groups fold on their own, in the list and the tree", async () => {
   await browser.$('button[title="src"]').click();
   await browser.waitUntil(async () => (await names()).length === 1, { timeoutMsg: "the folder did not close" });
   assert.deepEqual(await names(), ["Mb.txt"]);
+});
+
+test("sort by recent modification orders newest files and folders first", async () => {
+  app = await startApp({ files: { "alpha/old.txt": "1\n", "zeta/new.txt": "1\n" }, open: "alpha/old.txt" });
+  const { browser, repo, write } = app;
+  write("alpha/old.txt", "2\n");
+  write("zeta/new.txt", "2\n");
+  // Set deterministic mtimes: zeta/new.txt strictly newer than alpha/old.txt
+  const nowSec = Math.floor(Date.now() / 1000);
+  utimesSync(join(repo, "alpha/old.txt"), nowSec - 120, nowSec - 120);
+  utimesSync(join(repo, "zeta/new.txt"), nowSec, nowSec);
+
+  await browser.$('a[aria-label="改动"]').click();
+  const rowNames = async () => (await browser.$$('button[role="option"]').map((b) => b.getText())).map((t) => t.trim());
+  await browser.waitUntil(async () => (await rowNames()).length === 2, { timeoutMsg: "changes rows did not load" });
+  // Default path sort: alpha before zeta
+  assert.ok((await rowNames())[0].includes("old.txt"));
+
+  // Toggle to recent-edit sort
+  await browser.$('button[aria-label="按最近修改排序"]').click();
+  await browser.waitUntil(async () => (await rowNames())[0].includes("new.txt"), {
+    timeoutMsg: "recent sort did not put newer file first",
+  });
+
+  // Switch to tree view: zeta folder should also appear above alpha folder
+  await browser.$('button[aria-label="按目录树显示"]').click();
+  await browser.$('button[title="zeta"]').waitForDisplayed();
+  const topOrder = await browser.execute(() => {
+    const z = document.querySelector('button[title="zeta"]')?.getBoundingClientRect().top ?? 0;
+    const a = document.querySelector('button[title="alpha"]')?.getBoundingClientRect().top ?? 0;
+    return z < a;
+  });
+  assert.equal(topOrder, true, "zeta folder should be sorted above alpha folder in recent mode");
+});
+
+/** Trigger a native-style right-click `contextmenu` event (wdio-webdriver's `button: "right"` does not synthesize it in WKWebView). */
+async function rightClick(browser: WebdriverIO.Browser, selector: string) {
+  await browser.execute((sel: string) => {
+    const el = document.querySelector<HTMLElement>(sel);
+    if (!el) throw new Error(`rightClick: missing ${sel}`);
+    const r = el.getBoundingClientRect();
+    el.dispatchEvent(
+      new MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+        view: window,
+        button: 2,
+        clientX: r.left + 8,
+        clientY: r.top + 8,
+      }),
+    );
+  }, selector);
+}
+
+/** Select a Radix menuitem by visible text (`div*=...` would match outer portal wrapper divs). */
+const menuItem = (browser: WebdriverIO.Browser, text: string) =>
+  browser.$(`//*[@role="menuitem" and contains(., ${JSON.stringify(text)})]`);
+
+test("folder batch review and right-click context menu work in Changes sidebar", async () => {
+  app = await startApp({
+    files: { "dir/a.txt": "1\n", "dir/b.txt": "1\n", "other.txt": "1\n" },
+    open: "other.txt",
+  });
+  const { browser, write } = app;
+  write("dir/a.txt", "2\n");
+  write("dir/b.txt", "2\n");
+  write("other.txt", "2\n");
+
+  await browser.$('a[aria-label="改动"]').click();
+  await browser.$('button[aria-label="按目录树显示"]').click();
+  await browser.$('button[title="dir"]').waitForDisplayed();
+
+  // Right-click directory row to batch-mark every file in dir as reviewed
+  await rightClick(browser, 'button[title="dir"]');
+  const batchItem = menuItem(browser, "将此目录下 2 个文件全部标为已阅");
+  await batchItem.waitForDisplayed();
+  await batchItem.click();
+  await browser
+    .$('span[title="已审阅 2 / 3 个文件"]')
+    .waitForDisplayed({ timeoutMsg: "reviewed counter did not update to 2/3" });
+
+  // Clicking the folder's checkmark button toggles all files in dir back to unreviewed
+  await browser.$('button[aria-label="取消目录 dir 下全部已审阅"]').click();
+  await browser
+    .$('span[title="已审阅 2 / 3 个文件"]')
+    .waitForDisplayed({ reverse: true, timeoutMsg: "folder unmark did not clear reviewed counter" });
+
+  // Right-click file row to open its source in Files view
+  await rightClick(browser, 'button[role="option"][title="other.txt"]');
+  const openSrc = menuItem(browser, "打开源文件");
+  await openSrc.waitForDisplayed();
+  await openSrc.click();
+  await browser.$('[role="tab"]*=other.txt').waitForDisplayed({ timeoutMsg: "did not navigate to Files view" });
+});
+
+test("comments lifecycle: file comment, general note, copy to sent, and resolve", async () => {
+  app = await startApp({ files: { "a.txt": "hello\n" }, open: "a.txt" });
+  const { browser, write } = app;
+  write("a.txt", "hello world\n");
+
+  await browser.$('a[aria-label="改动"]').click();
+  // Wait for the /changes view to finish transitioning (Files view also has the file-comment button)
+  await browser.$("button=标为已阅").waitForDisplayed();
+  await browser.$('button[aria-label="添加文件整体意见"]').waitForDisplayed();
+
+  // Add a file-level comment on a.txt
+  await browser.$('button[aria-label="添加文件整体意见"]').click();
+  await typeInTextarea(browser, 'textarea[aria-label="评论内容"]', "Check edge cases");
+  await browser.$("button=评论").click();
+  await browser.$("p=Check edge cases").waitForDisplayed();
+
+  // Open CommentsPanel and wait for Radix Popper positioning to settle on-screen
+  const trigger = browser.$('button[aria-label="1 条评论"]');
+  await trigger.waitForDisplayed();
+  await trigger.click();
+  await browser.waitUntil(
+    () =>
+      browser.execute(() => {
+        const el = document.querySelector<HTMLElement>('[data-slot="popover-content"]');
+        if (!el) return false;
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 && r.top > 0;
+      }),
+    { timeout: 5_000, timeoutMsg: "CommentsPanel popover did not position on screen" },
+  );
+  const addGeneralBtn = browser.$("button*=全局意见");
+  await addGeneralBtn.waitForDisplayed();
+  await addGeneralBtn.click();
+  await typeInTextarea(browser, 'textarea[aria-label="评论内容"]', "Add tests");
+  await browser.$("button=添加").click();
+  await browser.$("span=Add tests").waitForDisplayed();
+
+  // Intercept clipboard writeText so headless/covered WKWebView verifies exact exported prompt
+  await browser.execute(() => {
+    (window as unknown as { __copied?: string }).__copied = "";
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async (text: string) => {
+          (window as unknown as { __copied?: string }).__copied = text;
+        },
+      },
+    });
+  });
+
+  await browser.$("button=@引用").click();
+  await browser.$("button=复制为提示词，发给 agent").click();
+
+  // Comments move from Pending -> Sent (awaiting verification), not deleted
+  const sentTrigger = browser.$('button[aria-label="2 条待验"]');
+  await sentTrigger.waitForDisplayed({
+    timeoutMsg: "comments did not transition to sent/awaiting verification",
+  });
+  const copied = await browser.execute(() => (window as unknown as { __copied?: string }).__copied ?? "");
+  assert.equal(copied, "- [General]: Add tests\n- @a.txt: Check edge cases\n");
+
+  // File comment card now displays the "待验证" badge
+  await browser.$("span=待验证").waitForDisplayed();
+
+  // Open CommentsPanel (auto-selects 待验 tab) and resolve all
+  await sentTrigger.click();
+  await browser.waitUntil(
+    () =>
+      browser.execute(() => {
+        const el = document.querySelector<HTMLElement>('[data-slot="popover-content"]');
+        if (!el) return false;
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 && r.top > 0;
+      }),
+    { timeout: 5_000, timeoutMsg: "Sent CommentsPanel popover did not position on screen" },
+  );
+  await browser.$("button*=全部标为已解决").click();
+  await browser.$('button[aria-label="2 已解决"]').waitForDisplayed({
+    timeoutMsg: "comments did not transition to resolved",
+  });
+  // Active file comment banner hides resolved comments from code view
+  await browser.$("p=Check edge cases").waitForDisplayed({ reverse: true });
 });

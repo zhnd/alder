@@ -1,12 +1,17 @@
 "use client";
 
 import { Editor as CodeEditor } from "@pierre/diffs/edit";
-import { CodeView, EditProvider } from "@pierre/diffs/react";
+import { CodeView, type CodeViewAnnotationArgs, EditProvider } from "@pierre/diffs/react";
+import { MessageSquarePlus, MessageSquareWarning } from "lucide-react";
 
 import { codeOptions } from "@/lib/highlight";
+import { CommentCard } from "@/modules/changes/components/comment-card";
+import { CommentThread } from "@/modules/changes/components/comment-thread";
+import { FileCommentsBanner } from "@/modules/changes/components/file-comments-banner";
 
 import { formatSize, tokenClickOption } from "../../libs";
 import { BlameGutter } from "../blame-gutter";
+import { IconAction } from "../icon-action";
 import { ViewerHeader } from "../viewer-header";
 import { Loading, Unviewable } from "../viewer-states";
 import { CODE_CSS } from "./constants";
@@ -40,6 +45,11 @@ export function CodeViewer(props: Props) {
     save,
     overwrite,
     discard,
+    canComment,
+    fileContent,
+    outdatedComments,
+    onGutterUtilityClick,
+    onAddFileComment,
   } = useService(props);
 
   return (
@@ -88,6 +98,11 @@ export function CodeViewer(props: Props) {
             </button>
           )
         )}
+        {canComment && (
+          <IconAction label="添加文件整体意见" onClick={onAddFileComment}>
+            <MessageSquarePlus className="size-3.5" />
+          </IconAction>
+        )}
         {q.data && (
           <span className="mr-1 text-[11.5px] text-muted-foreground tabular-nums">
             {lines
@@ -100,6 +115,23 @@ export function CodeViewer(props: Props) {
           </span>
         )}
       </ViewerHeader>
+      {canComment && <FileCommentsBanner worktree={worktree} path={path} />}
+      {canComment && outdatedComments.length > 0 && (
+        <details
+          className="group shrink-0 border-b border-border/70 px-4 py-1 text-[12.5px] text-muted-foreground"
+          open
+        >
+          <summary className="flex h-6 cursor-pointer list-none items-center gap-2 select-none hover:text-foreground">
+            <MessageSquareWarning className="size-3.5 shrink-0 text-caution" />
+            {outdatedComments.length} 条评论已过时：评论的代码被改掉了，找不到原样
+          </summary>
+          <div className="flex max-h-56 flex-col gap-2 overflow-y-auto pt-1 pb-2">
+            {outdatedComments.map((c) => (
+              <CommentCard key={c.id} worktree={worktree} comment={c} outdated />
+            ))}
+          </div>
+        </details>
+      )}
       {q.error ? (
         <Unviewable title="读取失败" detail={q.error.message} />
       ) : q.data === undefined ? (
@@ -119,6 +151,19 @@ export function CodeViewer(props: Props) {
               className="min-h-0 min-w-0 flex-1 overflow-auto outline-none focus-visible:outline-none"
               items={items}
               onItemEditChange={onItemEditChange}
+              renderAnnotation={
+                canComment
+                  ? (...[annotation]: CodeViewAnnotationArgs<undefined>) => (
+                      <CommentThread
+                        worktree={worktree}
+                        path={path}
+                        side="additions"
+                        line={annotation.lineNumber}
+                        fileContent={fileContent ?? undefined}
+                      />
+                    )
+                  : undefined
+              }
               options={{
                 ...codeOptions,
                 unsafeCSS: CODE_CSS,
@@ -129,6 +174,8 @@ export function CodeViewer(props: Props) {
                 overflow: wrap && !blameOn ? "wrap" : "scroll",
                 disableFileHeader: true,
                 lineHoverHighlight: "both",
+                enableGutterUtility: canComment,
+                onGutterUtilityClick,
                 // VS Code: click a line number to select it, shift-click to extend
                 enableLineSelection: true,
                 onLineSelected,

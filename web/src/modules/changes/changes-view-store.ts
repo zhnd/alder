@@ -5,11 +5,15 @@ import type { ChangeGroup } from "./types";
 
 export type ChangeStatusFilter = "all" | "unreviewed" | "stale" | "commented";
 
+export type ChangeSortOrder = "path" | "recent";
+
 type ViewState = {
   /** Path filter of the side bar. */
   filter: string;
   /** Status filter chip ("all" | "unreviewed" | "stale" | "commented"). */
   statusFilter: ChangeStatusFilter;
+  /** File ordering: alphabetical path or most recently modified first. */
+  sortOrder: ChangeSortOrder;
   /** Folders closed in the tree, by group and path (`groupKey`). */
   closed: string[];
   /** Groups closed in the side bar. */
@@ -23,6 +27,7 @@ type ViewState = {
 const INITIAL: ViewState = {
   filter: "",
   statusFilter: "all",
+  sortOrder: "path",
   closed: [],
   closedGroups: [],
   unfolded: [],
@@ -33,6 +38,7 @@ type ChangesViewStore = {
   byWorktree: Record<string, ViewState>;
   setFilter: (worktree: string, filter: string) => void;
   setStatusFilter: (worktree: string, statusFilter: ChangeStatusFilter) => void;
+  setSortOrder: (worktree: string, sortOrder: ChangeSortOrder) => void;
   toggleDir: (worktree: string, group: ChangeGroup, path: string) => void;
   toggleGroup: (worktree: string, group: ChangeGroup) => void;
   /** Open the group and the folders that hold a file, so the side bar can show it. */
@@ -59,6 +65,8 @@ export const useChangesView = create<ChangesViewStore>()((set, get) => {
     setFilter: (worktree, filter) => update(worktree, (v) => (v.filter === filter ? null : { ...v, filter })),
     setStatusFilter: (worktree, statusFilter) =>
       update(worktree, (v) => (v.statusFilter === statusFilter ? null : { ...v, statusFilter })),
+    setSortOrder: (worktree, sortOrder) =>
+      update(worktree, (v) => (v.sortOrder === sortOrder ? null : { ...v, sortOrder })),
     toggleDir: (worktree, group, path) => {
       const key = groupKey(group, path);
       update(worktree, (v) => ({

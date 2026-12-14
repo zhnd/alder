@@ -1,19 +1,21 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect } from "react";
 import { create } from "zustand";
-import { askUser } from "@/lib/dialog";
+import { persist } from "zustand/middleware";
 
+import { askUser } from "@/lib/dialog";
 import { usePreferences } from "@/lib/state/preferences";
+import { sharedStorage } from "@/lib/state/storage";
 
 import { isUnder, movedPath } from "./libs";
 
 /** One draft per worktree file. */
 export const draftKey = (worktree: string, path: string) => `${worktree}\n${path}`;
 
-/** A file with unsaved edits. */
+/** A file with unsaved edits, persisted across restarts (Hot Exit). */
 export type Draft = {
-  /** The edited text once its editor is gone (another file shown, tab dropped); `null` while the mounted editor holds it. */
-  text: string | null;
+  /** Latest edited text (kept updated on debounce, unmount, and before quit). */
+  text: string;
   /** The file as it read when the edits started: a save checks the disk still reads so. */
   base: string;
 };
@@ -27,14 +29,20 @@ type ActiveEditor = {
 
 type DraftStore = {
   drafts: Record<string, Draft>;
+  /** Keys whose live edits are currently held by a mounted editor in this window (not persisted). */
+  mounted: Record<string, true>;
   /** A file whose editor takes the focus once it shows (a new file, to type in at once). */
   focusNext: string | null;
   /** The mounted editor: saves its file (⌘S, the menu's "保存", auto-save) and reads its text. */
   active: ActiveEditor | null;
   /** The first edit since the file read as `base`. */
-  markDirty: (key: string, base: string) => void;
-  /** Keep the editor's text when the editor goes away; `null` once an editor shows it again. */
-  stash: (key: string, text: string | null) => void;
+  markDirty: (key: string, base: string, text: string) => void;
+  /** Persist updated editor text into an existing draft. */
+  updateText: (key: string, text: string) => void;
+  /** Track whether a mounted editor currently owns this draft. */
+  setMounted: (key: string, isMounted: boolean) => void;
+  /** Flush the mounted active editor's live text into `drafts` (before quit/unload). */
+  flushActive: () => void;
   /** Written as `text`: gone when nothing was typed since, else the new starting point. */
   saved: (key: string, text: string, typedSince: boolean) => void;
   /** Discarded. */
@@ -46,63 +54,110 @@ type DraftStore = {
   dropPaths: (worktree: string, paths: string[]) => void;
 };
 
+const shared = sharedStorage("drafts");
+
 /**
- * Unsaved edits, in memory only: they are lost when the window closes (it
- * asks first). Saving writes the file; the change stream then refreshes the
- * views like any other change.
+ * Unsaved edits, persisted via `state/drafts.json` (VS Code Hot Exit style) so
+ * quitting with ⌘Q, restarting for an update, or a crash never loses edits.
+ * Closing a tab or a window still asks first.
  */
-export const useDraftStore = create<DraftStore>()((set, get) => {
-  const without = (key: string) => {
-    const { [key]: _, ...rest } = get().drafts;
-    return rest;
-  };
-  return {
-    drafts: {},
-    focusNext: null,
-    active: null,
-    markDirty: (key, base) => {
-      if (!(key in get().drafts)) set({ drafts: { ...get().drafts, [key]: { text: null, base } } });
+export const useDraftStore = create<DraftStore>()(
+  persist(
+    (set, get) => {
+      const without = <T>(rec: Record<string, T>, key: string) => {
+        const { [key]: _, ...rest } = rec;
+        return rest;
+      };
+      return {
+        drafts: {},
+        mounted: {},
+        focusNext: null,
+        active: null,
+        markDirty: (key, base, text) => {
+          const prev = get().drafts[key];
+          if (!prev) {
+            set({
+              drafts: { ...get().drafts, [key]: { text, base } },
+              mounted: { ...get().mounted, [key]: true },
+            });
+          } else if (!get().mounted[key]) {
+            set({ mounted: { ...get().mounted, [key]: true } });
+          }
+        },
+        updateText: (key, text) => {
+          const draft = get().drafts[key];
+          if (draft && draft.text !== text) set({ drafts: { ...get().drafts, [key]: { ...draft, text } } });
+        },
+        setMounted: (key, isMounted) => {
+          const has = !!get().mounted[key];
+          if (has === isMounted) return;
+          set({ mounted: isMounted ? { ...get().mounted, [key]: true } : without(get().mounted, key) });
+        },
+        flushActive: () => {
+          const { active, drafts } = get();
+          if (!active) return;
+          const draft = drafts[active.key];
+          if (!draft) return;
+          const text = active.getText();
+          if (text !== draft.text) set({ drafts: { ...drafts, [active.key]: { ...draft, text } } });
+        },
+        saved: (key, text, typedSince) => {
+          const draft = get().drafts[key];
+          if (!draft) return;
+          set({
+            drafts: typedSince ? { ...get().drafts, [key]: { ...draft, base: text } } : without(get().drafts, key),
+            mounted: typedSince ? get().mounted : without(get().mounted, key),
+          });
+        },
+        clear: (key) => {
+          if (key in get().drafts || key in get().mounted) {
+            set({ drafts: without(get().drafts, key), mounted: without(get().mounted, key) });
+          }
+        },
+        setActive: (active) => set({ active }),
+        movePath: (worktree, from, to) => {
+          const prefix = draftKey(worktree, "");
+          const { drafts, mounted, active } = get();
+          let changed = false;
+          const next: Record<string, Draft> = {};
+          const nextMounted: Record<string, true> = {};
+          for (const [key, draft] of Object.entries(drafts)) {
+            const path = key.slice(prefix.length);
+            if (!key.startsWith(prefix) || !isUnder(path, from)) {
+              next[key] = draft;
+              if (mounted[key]) nextMounted[key] = true;
+              continue;
+            }
+            changed = true;
+            // the mounted editor's edits: keep their live text, the editor for the new path shows it
+            const text = active?.key === key ? active.getText() : draft.text;
+            next[draftKey(worktree, movedPath(path, from, to))] = { ...draft, text };
+          }
+          if (changed) set({ drafts: next, mounted: nextMounted });
+        },
+        dropPaths: (worktree, paths) => {
+          const prefix = draftKey(worktree, "");
+          const gone = (key: string) =>
+            key.startsWith(prefix) && paths.some((p) => isUnder(key.slice(prefix.length), p));
+          const { drafts, mounted } = get();
+          if (!Object.keys(drafts).some(gone)) return;
+          set({
+            drafts: Object.fromEntries(Object.entries(drafts).filter(([key]) => !gone(key))),
+            mounted: Object.fromEntries(Object.entries(mounted).filter(([key]) => !gone(key))),
+          });
+        },
+      };
     },
-    stash: (key, text) => {
-      const draft = get().drafts[key];
-      if (draft) set({ drafts: { ...get().drafts, [key]: { ...draft, text } } });
+    {
+      name: "drafts",
+      version: 1,
+      storage: shared.storage,
+      partialize: (s) => ({ drafts: s.drafts }),
     },
-    saved: (key, text, typedSince) => {
-      const draft = get().drafts[key];
-      if (!draft) return;
-      set({ drafts: typedSince ? { ...get().drafts, [key]: { ...draft, base: text } } : without(key) });
-    },
-    clear: (key) => {
-      if (key in get().drafts) set({ drafts: without(key) });
-    },
-    setActive: (active) => set({ active }),
-    movePath: (worktree, from, to) => {
-      const prefix = draftKey(worktree, "");
-      const { drafts, active } = get();
-      let changed = false;
-      const next: Record<string, Draft> = {};
-      for (const [key, draft] of Object.entries(drafts)) {
-        const path = key.slice(prefix.length);
-        if (!key.startsWith(prefix) || !isUnder(path, from)) {
-          next[key] = draft;
-          continue;
-        }
-        changed = true;
-        // the mounted editor's edits: keep their text, the editor for the new path shows it
-        const text = draft.text ?? (active?.key === key ? active.getText() : null);
-        next[draftKey(worktree, movedPath(path, from, to))] = { ...draft, text };
-      }
-      if (changed) set({ drafts: next });
-    },
-    dropPaths: (worktree, paths) => {
-      const prefix = draftKey(worktree, "");
-      const gone = (key: string) => key.startsWith(prefix) && paths.some((p) => isUnder(key.slice(prefix.length), p));
-      const drafts = get().drafts;
-      if (!Object.keys(drafts).some(gone)) return;
-      set({ drafts: Object.fromEntries(Object.entries(drafts).filter(([key]) => !gone(key))) });
-    },
-  };
-});
+  ),
+);
+
+shared.listen(useDraftStore);
 
 /** Whether a worktree file has unsaved edits. */
 export const useIsDirty = (worktree: string | null, path: string) =>
@@ -135,13 +190,16 @@ export async function confirmDiscard(worktree: string, paths: string[]): Promise
 
 /**
  * Closing the window with unsaved edits asks first; with auto-save on, the
- * shown file is saved first. (Quitting the app with ⌘Q does not ask: the
- * drafts are lost.)
+ * shown file is saved first. Also flushes active editor text on `pagehide` so
+ * unexpected reloads never lose recent keystrokes.
  */
 export function useGuardWindowClose() {
   useEffect(() => {
+    const onHide = () => useDraftStore.getState().flushActive();
+    window.addEventListener("pagehide", onHide);
     const win = getCurrentWindow();
     const stop = win.onCloseRequested(async (event) => {
+      useDraftStore.getState().flushActive();
       if (!Object.keys(useDraftStore.getState().drafts).length) return;
       event.preventDefault();
       const { active } = useDraftStore.getState();
@@ -156,9 +214,12 @@ export function useGuardWindowClose() {
           cancelLabel: "取消",
         }));
       if (!ok) return;
-      useDraftStore.setState({ drafts: {} });
+      useDraftStore.setState({ drafts: {}, mounted: {} });
       void win.close();
     });
-    return () => void stop.then((unlisten) => unlisten());
+    return () => {
+      window.removeEventListener("pagehide", onHide);
+      void stop.then((unlisten) => unlisten());
+    };
   }, []);
 }

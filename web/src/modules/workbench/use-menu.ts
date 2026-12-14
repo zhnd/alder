@@ -5,7 +5,9 @@ import { usePathname } from "next/navigation";
 import { useEffect, useEffectEvent } from "react";
 
 import { api } from "@/api";
+import { askUser } from "@/lib/dialog";
 import { useLocationStore, useNavigate } from "@/lib/state/location";
+import { usePreferences } from "@/lib/state/preferences";
 import { confirmDiscard, useDraftStore } from "@/modules/files/draft-store";
 import { useEditorStore } from "@/modules/files/editor-store";
 import { useQuickOpenStore } from "@/modules/files/quick-open-store";
@@ -68,8 +70,31 @@ export function useMenu() {
     void getCurrentWindow().close();
   };
 
+  const quitApp = async () => {
+    const store = useDraftStore.getState();
+    store.flushActive();
+    if (store.active && usePreferences.getState().autoSave !== "off") {
+      await store.active.save(true);
+    }
+    useDraftStore.getState().flushActive();
+    const count = Object.keys(useDraftStore.getState().drafts).length;
+    if (count > 0) {
+      const ok = await askUser(`有 ${count} 个文件的修改尚未保存。退出时会自动暂存草稿，下次打开 Alder 时恢复。`, {
+        title: "退出 Alder？",
+        kind: "warning",
+        okLabel: "退出（保留草稿）",
+        cancelLabel: "取消",
+      });
+      if (!ok) return;
+    }
+    // Let any final persist write reach state_set before flushing & exiting
+    await new Promise((r) => window.setTimeout(r, 30));
+    void api.quitApp();
+  };
+
   const run = useEffectEvent((id: string) => {
-    if (id === "settings") useSettingsStore.getState().show();
+    if (id === "quit") void quitApp();
+    else if (id === "settings") useSettingsStore.getState().show();
     else if (id === "open-project") adder.actions.find((a) => a.key === "pick" && !a.disabled)?.run();
     else if (id === "close-tab") void closeCurrent();
     else if (id === "save") useDraftStore.getState().active?.save();

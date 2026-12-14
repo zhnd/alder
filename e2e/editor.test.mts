@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 
-import { eventually, startApp, type TestApp, typeInCode } from "./app.mts";
+import { eventually, startApp, type TestApp, typeInCode, typeInTextarea } from "./app.mts";
 
 let app: TestApp | undefined;
 afterEach(async () => {
@@ -91,4 +91,42 @@ test("closing a tab with edits asks first", async () => {
   await answer(true);
   await close.click();
   await browser.$('[role="tab"]*=a.txt').waitForDisplayed({ reverse: true });
+});
+
+test("unsaved edits persist across app restart (Hot Exit)", async () => {
+  const instance = await start();
+  const { browser, read } = instance;
+  await typeInCode(browser, "HOT");
+  await browser.$("button=未保存").waitForDisplayed();
+  // Wait for 500ms draft debounce + 300ms atomic state flush to reach state/drafts.json
+  await sleep(1_200);
+  assert.equal(read("a.txt"), "hello\n");
+
+  const nextBrowser = await instance.restart();
+  await nextBrowser.$("button=未保存").waitForDisplayed({ timeout: 30_000 });
+  const line1 = nextBrowser.$(">>>[data-line='1']");
+  await line1.waitForDisplayed({ timeout: 30_000 });
+  await nextBrowser.waitUntil(async () => (await line1.getText()).includes("HOT"), {
+    timeout: 10_000,
+    timeoutMsg: "Hot Exit draft text was not restored after restart",
+  });
+  assert.equal(read("a.txt"), "hello\n");
+});
+
+test("unmodified file in Files view supports file-level comments without losing unsaved edits", async () => {
+  const { browser } = await start();
+  await typeInCode(browser, "KEEP");
+  await browser.$("button=未保存").waitForDisplayed();
+
+  await browser.$('button[aria-label="添加文件整体意见"]').click();
+  await typeInTextarea(browser, 'textarea[aria-label="评论内容"]', "Need unit tests for this module");
+  await browser.$("button=评论").click();
+
+  await browser.$("p=Need unit tests for this module").waitForDisplayed();
+  await browser.$("span=1 条文件整体意见").waitForDisplayed();
+  // Editing state must remain intact
+  await browser.$("button=未保存").waitForDisplayed();
+  assert.ok((await browser.$(">>>[data-line='1']").getText()).includes("KEEP"));
+  // Global TitleBar surfaces the pending comment pill
+  await browser.$('button[aria-label="1 条评论"]').waitForDisplayed();
 });

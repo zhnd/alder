@@ -20,6 +20,9 @@ export type DiffStyle = "split" | "fluid" | "unified";
 /** When an edited file saves itself: never, when the editor or the window loses it, or a second after typing stops. */
 export type AutoSave = "off" | "focus" | "delay";
 
+/** Format used when exporting review comments as a prompt for a coding agent. */
+export type PromptFormat = "zh" | "en" | "compact";
+
 /** The layouts in the order the Changes view's M key steps through them. */
 export const DIFF_STYLES: readonly DiffStyle[] = ["split", "fluid", "unified"];
 
@@ -48,6 +51,8 @@ export type Preferences = {
   timeFormat: TimeFormat;
   /** Auto-save of edited files (VS Code's files.autoSave); never over a file changed on disk meanwhile. */
   autoSave: AutoSave;
+  /** Prompt format for copying review comments to a coding agent. */
+  promptFormat: PromptFormat;
 } & FontSettings &
   DiffOptions;
 
@@ -75,6 +80,7 @@ export const usePreferences = create<PreferencesStore>()(
       editor: "vscode",
       timeFormat: "relative",
       autoSave: "off",
+      promptFormat: "zh",
       ...FONT_DEFAULTS,
       ...DIFF_DEFAULTS,
       // every `set` is a storage write: only call it when the value changed

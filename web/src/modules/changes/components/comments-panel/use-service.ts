@@ -1,88 +1,235 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { type Change, keys } from "@/api";
+import { type PromptFormat, usePreferences } from "@/lib/state/preferences";
 import { useDiffNav } from "@/modules/files/diff-nav-store";
+import { useOpenFile } from "@/modules/files/navigation";
 import { useOpenWorktree } from "@/modules/workbench/worktree";
 
 import { commentsPrompt, sortComments } from "../../comment-prompt";
-import { type ReviewComment, useComments, useCommentsStore } from "../../comments-store";
+import {
+  type CommentStatus,
+  commentStatus,
+  type ReviewComment,
+  useComments,
+  useCommentsStore,
+} from "../../comments-store";
 import { useReview } from "../../navigation";
 
 export function useService() {
   const worktree = useOpenWorktree();
+  const qc = useQueryClient();
   const comments = useComments(worktree);
+  const add = useCommentsStore((s) => s.add);
+  const markSent = useCommentsStore((s) => s.markSent);
+  const setStatus = useCommentsStore((s) => s.setStatus);
+  const setStatusMany = useCommentsStore((s) => s.setStatusMany);
+  const restoreStatuses = useCommentsStore((s) => s.restoreStatuses);
+  const remove = useCommentsStore((s) => s.remove);
   const clearAction = useCommentsStore((s) => s.clear);
-  const removeMany = useCommentsStore((s) => s.removeMany);
-  // comments left out of the next copy; all go by default
+  const clearStatus = useCommentsStore((s) => s.clearStatus);
+  const restore = useCommentsStore((s) => s.restore);
+
+  const promptFormat = usePreferences((s) => s.promptFormat);
+  const setPreference = usePreferences((s) => s.set);
+  const setPromptFormat = (fmt: PromptFormat) => setPreference("promptFormat", fmt);
+
+  const review = useReview();
+  const openFile = useOpenFile();
+
+  const [open, setOpen] = useState(false);
+  const [tab, setTab] = useState<CommentStatus>("pending");
+  const [writingGeneral, setWritingGeneral] = useState(false);
+  // comments left out of the next copy; all pending go by default
   const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set());
-  const chosen = comments.filter((c) => !skipped.has(c.id));
+
+  const pending = sortComments(comments.filter((c) => commentStatus(c) === "pending"));
+  const sent = sortComments(comments.filter((c) => commentStatus(c) === "sent"));
+  const resolved = sortComments(comments.filter((c) => commentStatus(c) === "resolved"));
+
+  // Auto-pick a non-empty tab when opening if current tab has nothing
+  const activeTab: CommentStatus =
+    tab === "pending" && pending.length === 0 && !writingGeneral
+      ? sent.length > 0
+        ? "sent"
+        : resolved.length > 0
+          ? "resolved"
+          : "pending"
+      : tab === "sent" && sent.length === 0
+        ? pending.length > 0
+          ? "pending"
+          : resolved.length > 0
+            ? "resolved"
+            : "pending"
+        : tab === "resolved" && resolved.length === 0
+          ? pending.length > 0
+            ? "pending"
+            : sent.length > 0
+              ? "sent"
+              : "pending"
+          : tab;
+
+  const list = activeTab === "pending" ? pending : activeTab === "sent" ? sent : resolved;
+  const chosen = pending.filter((c) => !skipped.has(c.id));
+
   const toggle = (id: string) => {
     const next = new Set(skipped);
     if (!next.delete(id)) next.add(id);
     setSkipped(next);
   };
-  const restore = useCommentsStore((s) => s.restore);
-  const review = useReview();
-  const [open, setOpen] = useState(false);
 
-  const sorted = sortComments(comments);
-  const files = [...new Set(sorted.map((c) => c.path))].map((path) => ({
+  const groups = [...new Set(list.map((c) => c.path))].map((path) => ({
     path,
-    comments: sorted.filter((c) => c.path === path),
+    comments: list.filter((c) => c.path === path),
   }));
 
-  /** Clear them all; the toast can put them back. */
-  const clear = () => {
-    const was = comments;
-    clearAction(worktree);
-    toast(`已删除 ${was.length} 条评论`, { action: { label: "撤销", onClick: () => restore(worktree, was) } });
+  const saveGeneral = (text: string) => {
+    add(worktree, {
+      id: crypto.randomUUID(),
+      path: "",
+      side: "additions",
+      start: 0,
+      end: 0,
+      text,
+      code: "",
+      createdAt: Date.now(),
+      status: "pending",
+    });
+    setWritingGeneral(false);
+    setTab("pending");
   };
 
-  const copy = async () => {
+  /** Copy selected pending comments as a prompt and move them to "sent" (awaiting verification). */
+  const copyPending = async () => {
     if (chosen.length === 0) return;
-    const text = commentsPrompt(worktree, chosen);
+    const text = commentsPrompt(worktree, chosen, promptFormat);
     try {
       await navigator.clipboard.writeText(text);
     } catch (e) {
-      // the clipboard needs a secure page: 127.0.0.1 or https, not plain http over the network
       toast.error("无法写入剪贴板", { description: e instanceof Error ? e.message : String(e) });
       return;
     }
-    // copied means sent: remove them, with a way back in case the paste went nowhere; the skipped ones stay
-    const sent = chosen;
-    removeMany(
+    const prev = chosen.map((c) => ({ id: c.id, status: c.status, sentAt: c.sentAt }));
+    markSent(
       worktree,
-      sent.map((c) => c.id),
+      chosen.map((c) => c.id),
     );
     setOpen(false);
-    toast.success(`已复制 ${sent.length} 条评论，粘贴给 agent 即可`, {
-      description: sent.length === comments.length ? "评论已清空" : `未勾选的 ${comments.length - sent.length} 条留着`,
-      action: { label: "撤销", onClick: () => restore(worktree, sent) },
+    toast.success(`已复制 ${chosen.length} 条评论，粘贴给 agent 即可`, {
+      description: "已移入「待验证」，agent 改完后可逐条核验",
+      action: { label: "撤销", onClick: () => restoreStatuses(worktree, prev) },
     });
   };
 
+  /** Re-copy all sent comments (e.g. to follow up with the agent). */
+  const copySent = async () => {
+    if (sent.length === 0) return;
+    const text = commentsPrompt(worktree, sent, promptFormat);
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success(`已重新复制 ${sent.length} 条待验证评论`);
+    } catch (e) {
+      toast.error("无法写入剪贴板", { description: e instanceof Error ? e.message : String(e) });
+    }
+  };
+
+  const copySingle = async (c: ReviewComment) => {
+    try {
+      await navigator.clipboard.writeText(commentsPrompt(worktree, [c], promptFormat));
+      toast.success("已复制此条评论");
+    } catch (e) {
+      toast.error("无法写入剪贴板", { description: e instanceof Error ? e.message : String(e) });
+    }
+  };
+
+  const resolveAllSent = () => {
+    if (sent.length === 0) return;
+    const prev = sent.map((c) => ({ id: c.id, status: c.status, sentAt: c.sentAt }));
+    setStatusMany(
+      worktree,
+      sent.map((c) => c.id),
+      "resolved",
+    );
+    toast.success(`已将 ${sent.length} 条评论标为已解决`, {
+      action: { label: "撤销", onClick: () => restoreStatuses(worktree, prev) },
+    });
+  };
+
+  const clearResolved = () => {
+    if (resolved.length === 0) return;
+    const was = resolved;
+    clearStatus(worktree, "resolved");
+    toast(`已清空 ${was.length} 条已解决评论`, {
+      action: { label: "撤销", onClick: () => restore(worktree, was) },
+    });
+  };
+
+  const clearAll = () => {
+    if (comments.length === 0) return;
+    const was = comments;
+    clearAction(worktree);
+    toast(`已删除全部 ${was.length} 条评论`, {
+      action: { label: "撤销", onClick: () => restore(worktree, was) },
+    });
+  };
+
+  const isChangedFile = (path: string) => {
+    const cached = qc.getQueryData<Change[]>(keys.changes(worktree));
+    return cached?.some((c) => c.path === path) ?? false;
+  };
+
   const showFile = (path: string) => {
+    if (!path) return;
     setOpen(false);
-    review(path);
+    if (isChangedFile(path)) review(path);
+    else openFile(path);
   };
 
   const showComment = (comment: ReviewComment) => {
+    if (!comment.path) return;
     setOpen(false);
-    useDiffNav.getState().jumpTo(comment.path, comment.start, comment.side);
-    // a file with staged and unstaged changes shows the working tree's lines in "changes", HEAD's in "staged"
-    review(comment.path, comment.side === "additions" ? "changes" : "staged");
+    if (isChangedFile(comment.path)) {
+      if (comment.start > 0) useDiffNav.getState().jumpTo(comment.path, comment.start, comment.side);
+      review(comment.path, comment.side === "additions" ? "changes" : "staged");
+    } else {
+      openFile(comment.path, comment.start > 0 ? comment.start : null);
+    }
+  };
+
+  const onOpenChange = (next: boolean) => {
+    setOpen(next);
+    if (!next) setWritingGeneral(false);
   };
 
   return {
-    count: comments.length,
+    total: comments.length,
+    pendingCount: pending.length,
+    sentCount: sent.length,
+    resolvedCount: resolved.length,
+    activeTab,
+    setTab,
     chosen: chosen.length,
     skipped,
     toggle,
-    files,
+    groups,
     open,
-    setOpen,
-    copy,
-    clear,
+    onOpenChange,
+    writingGeneral,
+    setWritingGeneral,
+    saveGeneral,
+    promptFormat,
+    setPromptFormat,
+    copyPending,
+    copySent,
+    copySingle,
+    resolveAllSent,
+    clearResolved,
+    clearAll,
+    markResolved: (id: string) => setStatus(worktree, id, "resolved"),
+    reopenPending: (id: string) => setStatus(worktree, id, "pending"),
+    removeOne: (id: string) => remove(worktree, id),
     showFile,
     showComment,
   };

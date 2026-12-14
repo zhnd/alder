@@ -20,6 +20,12 @@ const PLATFORM_SCRIPT: &str = concat!(
 /// How long a new window waits, hidden, for its page to show it.
 const SHOW_AFTER: Duration = Duration::from_secs(3);
 
+/// Whether this process is running an automated E2E test in silent background
+/// mode (hidden window, no focus stealing). Pass `E2E_SHOW_WINDOW=1` to view.
+fn e2e_headless() -> bool {
+    cfg!(feature = "e2e") && std::env::var_os("E2E_SHOW_WINDOW").is_none()
+}
+
 /// Open a new window on the start page. Each window has its own view (its
 /// location); everything saved is shared.
 ///
@@ -35,12 +41,21 @@ pub fn open<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWindow<R>> {
     } else {
         format!("window-{}", NEXT.fetch_add(1, Ordering::Relaxed))
     };
+    let headless = e2e_headless();
+    let init_script = if headless {
+        format!("{PLATFORM_SCRIPT}window.__alderE2EHeadless = true;")
+    } else {
+        PLATFORM_SCRIPT.to_owned()
+    };
     let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
         .title("Alder")
         .inner_size(1440.0, 900.0)
         .min_inner_size(720.0, 480.0)
+        // Always start hidden; in headless E2E mode the window stays hidden
+        // forever with Accessory policy so it never appears or steals focus/cursor.
         .visible(false)
-        .initialization_script(PLATFORM_SCRIPT);
+        .focused(!headless)
+        .initialization_script(&init_script);
     // the page draws the title bar, around the window buttons (globals.css `.title-bar`)
     #[cfg(target_os = "macos")]
     let builder = builder
@@ -48,14 +63,16 @@ pub fn open<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWindow<R>> {
         .hidden_title(true)
         .traffic_light_position(tauri::LogicalPosition::new(16.0, 22.0));
     let window = builder.build()?;
-    let late = window.clone();
-    tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(SHOW_AFTER).await;
-        if !late.is_visible().unwrap_or(true) {
-            tracing::warn!(window = late.label(), "the page did not show its window");
-            let _ = late.show();
-        }
-    });
+    if !headless {
+        let late = window.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(SHOW_AFTER).await;
+            if !late.is_visible().unwrap_or(true) {
+                tracing::warn!(window = late.label(), "the page did not show its window");
+                let _ = late.show();
+            }
+        });
+    }
     Ok(window)
 }
 
@@ -82,6 +99,7 @@ pub fn focus<R: Runtime>(app: &AppHandle<R>) {
 pub const NEW_WINDOW: &str = "new-window";
 pub const CLOSE_WINDOW: &str = "close-window";
 pub const CHECK_UPDATE: &str = "check-update";
+pub const QUIT_APP: &str = "quit";
 
 /// Menu items the page carries out, in the window that has the focus: the
 /// app sends their id as the `menu` event (`web/src/modules/workbench/use-menu.ts`).
@@ -119,7 +137,7 @@ pub fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             &PredefinedMenuItem::hide_others(app, Some("隐藏其他"))?,
             &PredefinedMenuItem::show_all(app, Some("全部显示"))?,
             &sep()?,
-            &PredefinedMenuItem::quit(app, Some("退出 Alder"))?,
+            &MenuItem::with_id(app, QUIT_APP, "退出 Alder", true, Some("CmdOrCtrl+Q"))?,
         ],
     )?;
     let file = Submenu::with_items(
@@ -204,6 +222,25 @@ pub fn on_menu<R: Runtime>(app: &AppHandle<R>, id: &str) {
         }
         CHECK_UPDATE => {
             tauri::async_runtime::spawn(crate::updates::check(app.clone(), true));
+        }
+        QUIT_APP => {
+            let target_win = app
+                .webview_windows()
+                .into_values()
+                .find(|w| w.is_focused().unwrap_or(false))
+                .or_else(|| app.webview_windows().into_values().next());
+            match target_win {
+                Some(w) => {
+                    let target = EventTarget::webview_window(w.label());
+                    if let Err(e) = app.emit_to(target, MENU_EVENT, QUIT_APP) {
+                        tracing::error!("sending quit to window: {e}");
+                        app.exit(0);
+                    }
+                }
+                None => {
+                    app.exit(0);
+                }
+            }
         }
         id if PAGE_ITEMS.contains(&id) => {
             let focused = app

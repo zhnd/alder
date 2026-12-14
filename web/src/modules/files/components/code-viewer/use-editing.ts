@@ -1,3 +1,4 @@
+import type { LineAnnotation } from "@pierre/diffs";
 import type { EditorChangeEvent, EditorType } from "@pierre/diffs/edit";
 import type { CodeViewFileItem } from "@pierre/diffs/react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -32,6 +33,8 @@ export function useEditing(
   working: boolean,
   handle: RefObject<ViewerHandle | null>,
   scroller: HTMLElement | null,
+  annotations?: LineAnnotation[],
+  annotationSig = "",
 ) {
   const key = draftKey(worktree, path);
   const qc = useQueryClient();
@@ -39,19 +42,26 @@ export function useEditing(
   const editable = working && data?.kind === "text" && !data.lossy;
   const [item, setItem] = useState<CodeViewFileItem | null>(null);
   const shown = useRef<CodeViewFileItem | null>(null);
+  const versionSeq = useRef(0);
+  const annotationsRef = useRef(annotations);
+  annotationsRef.current = annotations;
+  const lastSig = useRef(annotationSig);
   /** The disk text the shown item was read from: where the next edits start. */
   const loaded = useRef("");
   const editor = useRef<Editable | null>(null);
   const timer = useRef<number | undefined>(undefined);
+  const draftSyncTimer = useRef<number | undefined>(undefined);
   const saving = useRef<Promise<unknown> | null>(null);
 
   const show = useCallback(
-    (contents: string, version: number) => {
+    (contents: string, contentKey: number) => {
+      const version = ++versionSeq.current;
       const next: CodeViewFileItem = {
         id: path,
         type: "file",
-        // new cacheKey per version, so the worker never serves stale tokens
-        file: { name: path, contents, cacheKey: `${worktree}:${path}:${version}` },
+        // new cacheKey per content revision, so the worker never serves stale tokens
+        file: { name: path, contents, cacheKey: `${worktree}:${path}:${contentKey}` },
+        annotations: annotationsRef.current,
         version,
         edit: editable,
       };
@@ -61,18 +71,40 @@ export function useEditing(
     [worktree, path, editable],
   );
 
+  // Sync inline comment threads into the CodeView item without losing any unsaved editor edits
+  useEffect(() => {
+    if (lastSig.current === annotationSig) return;
+    lastSig.current = annotationSig;
+    const cur = shown.current;
+    if (!cur) return;
+    const live = handle.current?.getEditor(path)?.getText() ?? cur.file.contents;
+    const version = ++versionSeq.current;
+    const next: CodeViewFileItem = {
+      ...cur,
+      file:
+        live === cur.file.contents
+          ? cur.file
+          : { ...cur.file, contents: live, cacheKey: `${worktree}:${path}:${version}` },
+      annotations: annotationsRef.current,
+      version,
+    };
+    shown.current = next;
+    setItem(next);
+  }, [annotationSig, worktree, path, handle]);
+
   useEffect(() => {
     if (data?.kind !== "text") {
       shown.current = null;
       setItem(null);
       return;
     }
-    const draft = useDraftStore.getState().drafts[key];
-    // edits live in this editor: they win over what the disk says now
-    if (shown.current && draft && draft.text === null) return;
+    const store = useDraftStore.getState();
+    const draft = store.drafts[key];
+    // edits live in this mounted editor: they win over what the disk says now
+    if (shown.current && draft && store.mounted[key]) return;
     // the editor already shows this text (our own save, read back)
     if (shown.current && handle.current?.getEditor(path)?.getText() === data.content) return;
-    if (draft?.text != null) useDraftStore.getState().stash(key, null);
+    if (draft) store.setMounted(key, true);
     loaded.current = data.content;
     show(draft?.text ?? data.content, dataUpdatedAt);
   }, [data, dataUpdatedAt, key, path, handle, show]);
@@ -108,6 +140,7 @@ export function useEditing(
   /** Drop the edits and show the file as it is on disk. */
   const discard = () => {
     window.clearTimeout(timer.current);
+    window.clearTimeout(draftSyncTimer.current);
     useDraftStore.getState().clear(key);
     if (data?.kind !== "text") return;
     loaded.current = data.content;
@@ -123,8 +156,16 @@ export function useEditing(
       getText: () => handle.current?.getEditor(path)?.getText() ?? "",
     };
     useDraftStore.getState().setActive(active);
+    const focusLine = (lineNumber: number) => {
+      const ed = handle.current?.getEditor(path);
+      if (!ed) return false;
+      ed.focus({ lineNumber });
+      return true;
+    };
+    if (window.__alderE2EHeadless) window.__alderFocusEditor = focusLine;
     return () => {
       if (useDraftStore.getState().active === active) useDraftStore.getState().setActive(null);
+      if (window.__alderFocusEditor === focusLine) delete window.__alderFocusEditor;
     };
   }, [editable, key, path, handle, save]);
 
@@ -158,16 +199,18 @@ export function useEditing(
     return () => window.clearTimeout(timer);
   }, [item, key, path, handle, scroller]);
 
-  // leaving with unsaved edits: keep their text for next time, and save it if auto-save is on
+  // leaving with unsaved edits: flush latest text into the persisted draft, and auto-save if enabled
   useEffect(
     () => () => {
       window.clearTimeout(timer.current);
+      window.clearTimeout(draftSyncTimer.current);
       const store = useDraftStore.getState();
       const ed = editor.current ?? handle.current?.getEditor(path);
       const draft = store.drafts[key];
-      if (!ed || !draft || draft.text !== null) return;
+      store.setMounted(key, false);
+      if (!ed || !draft) return;
       const text = ed.getText();
-      store.stash(key, text);
+      store.updateText(key, text);
       if (usePreferences.getState().autoSave === "off") return;
       void saveDraft(qc, worktree, path, text, draft.base, {
         auto: true,
@@ -188,10 +231,14 @@ export function useEditing(
     const text = event.file.contents;
     if (text.length === clean.length && text === clean) {
       window.clearTimeout(timer.current);
+      window.clearTimeout(draftSyncTimer.current);
       store.clear(key);
       return;
     }
-    store.markDirty(key, loaded.current);
+    store.markDirty(key, loaded.current, text);
+    // Debounce persisting keystrokes to state/drafts.json so typing stays lag-free while Hot Exit stays fresh
+    window.clearTimeout(draftSyncTimer.current);
+    draftSyncTimer.current = window.setTimeout(() => useDraftStore.getState().updateText(key, text), 500);
     // an edited file keeps its tab (not replaced as the preview tab)
     useEditorStore.getState().pin(worktree, path);
     if (usePreferences.getState().autoSave === "delay") {

@@ -7,6 +7,7 @@ import { usePreferences } from "@/lib/state/preferences";
 import { useHydrated } from "@/lib/state/storage";
 import { useCommentsStore } from "@/modules/changes/comments-store";
 import { useReviewedStore } from "@/modules/changes/reviewed-store";
+import { useDraftStore } from "@/modules/files/draft-store";
 import { useEditorStore } from "@/modules/files/editor-store";
 import { useGitViewStore } from "@/modules/git/git-view-store";
 import { useSearchStore } from "@/modules/search/search-store";
@@ -43,6 +44,7 @@ export function useService() {
   const projects = useHydrated(useProjects);
   const session = useHydrated(useSession);
   const editor = useHydrated(useEditorStore);
+  const drafts = useHydrated(useDraftStore);
   const reviewed = useHydrated(useReviewedStore);
   const comments = useHydrated(useCommentsStore);
   const gitView = useHydrated(useGitViewStore);
@@ -55,6 +57,7 @@ export function useService() {
     projects &&
     session &&
     editor &&
+    drafts &&
     reviewed &&
     comments &&
     gitView &&

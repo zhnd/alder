@@ -1,8 +1,9 @@
 "use client";
 
-import { Pencil, Trash2 } from "lucide-react";
+import { Check, Copy, Pencil, RotateCcw, Trash2 } from "lucide-react";
 
 import { TimeLabel } from "@/components/time-label";
+import { cn } from "@/lib/utils";
 
 import { CommentEditor } from "../comment-editor";
 import type { CommentCardProps } from "./types";
@@ -11,15 +12,44 @@ import { useService } from "./use-service";
 const ACTION =
   "flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-chrome-hover hover:text-foreground";
 
-/** One saved comment under its lines: what it says, and edit or delete. */
+/** One saved comment under its lines (or at file/worktree level): status, copy, resolve, edit, delete. */
 export function CommentCard(props: CommentCardProps) {
   const { comment, outdated } = props;
-  const { editing, startEditing, cancelEditing, save, remove, lines, parts } = useService(props);
+  const {
+    editing,
+    status,
+    startEditing,
+    cancelEditing,
+    save,
+    remove,
+    copySingle,
+    toggleResolved,
+    lines,
+    parts,
+    hasCode,
+  } = useService(props);
   return (
-    <div className="group/comment rounded-md border bg-island px-3 py-2 font-sans">
+    <div
+      className={cn(
+        "group/comment rounded-md border bg-island px-3 py-2 font-sans",
+        status === "sent" && "border-caution/35",
+        status === "resolved" && "opacity-70",
+      )}
+    >
       <div className="flex items-center gap-2 text-[11.5px] text-muted-foreground">
-        <span>{comment.side === "deletions" ? `旧代码${lines}` : lines}</span>
+        <span>{hasCode && comment.side === "deletions" ? `旧代码${lines}` : lines}</span>
         <TimeLabel sec={Math.floor(comment.createdAt / 1000)} />
+        {status === "sent" && (
+          <span
+            className="rounded bg-caution-soft px-1.5 py-0.5 text-[10.5px] font-medium text-caution"
+            title="已复制发给 agent，待核验修改结果"
+          >
+            待验证
+          </span>
+        )}
+        {status === "resolved" && (
+          <span className="rounded bg-git-add/12 px-1.5 py-0.5 text-[10.5px] font-medium text-git-add">已解决</span>
+        )}
         {outdated && (
           <span className="text-caution" title="写评论之后，这几行代码被改掉了，在文件里找不到原样">
             已过时
@@ -27,6 +57,24 @@ export function CommentCard(props: CommentCardProps) {
         )}
         {!editing && (
           <span className="ml-auto flex opacity-0 transition-opacity group-hover/comment:opacity-100 focus-within:opacity-100">
+            <button
+              type="button"
+              aria-label="复制此条评论"
+              title="复制此条评论"
+              onClick={() => void copySingle()}
+              className={ACTION}
+            >
+              <Copy className="size-3.5" />
+            </button>
+            <button
+              type="button"
+              aria-label={status === "resolved" ? "重新打开评论" : "标记为已解决"}
+              title={status === "resolved" ? "重新打开为待发" : "标记为已解决"}
+              onClick={toggleResolved}
+              className={cn(ACTION, status !== "resolved" && "hover:text-git-add")}
+            >
+              {status === "resolved" ? <RotateCcw className="size-3.5" /> : <Check className="size-3.5" />}
+            </button>
             <button type="button" aria-label="编辑评论" title="编辑" onClick={startEditing} className={ACTION}>
               <Pencil className="size-3.5" />
             </button>
@@ -36,7 +84,7 @@ export function CommentCard(props: CommentCardProps) {
           </span>
         )}
       </div>
-      {outdated && (
+      {outdated && hasCode && (
         <pre className="mt-1.5 max-h-24 overflow-hidden rounded bg-chrome-hover px-2 py-1 font-mono text-[11.5px] leading-snug text-muted-foreground">
           {comment.code.replace(/\n$/, "")}
         </pre>
@@ -45,7 +93,7 @@ export function CommentCard(props: CommentCardProps) {
         <div className="mt-1.5">
           <CommentEditor
             initial={comment.text}
-            code={comment.code}
+            code={hasCode ? comment.code : undefined}
             submitLabel="保存"
             onSave={save}
             onCancel={cancelEditing}

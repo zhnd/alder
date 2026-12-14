@@ -10,6 +10,7 @@ import { MARK } from "./constants";
 import type { ChangeRowProps } from "./types";
 
 export const ChangeRow = memo(function ChangeRow({
+  menuKey,
   change: c,
   group,
   kind,
@@ -27,6 +28,7 @@ export const ChangeRow = memo(function ChangeRow({
   const slash = c.path.lastIndexOf("/");
   return (
     <div
+      data-menu-key={menuKey}
       className={cn(
         "group flex h-7 w-full items-center rounded-md pr-1 hover:bg-chrome-hover",
         selected && "bg-signal-soft hover:bg-signal-soft",

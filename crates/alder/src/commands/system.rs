@@ -4,11 +4,12 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 
 use serde::Serialize;
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 use tauri_plugin_opener::OpenerExt;
 
 use super::Core;
 use crate::error::{CommandError, CommandResult, blocking};
+use crate::state::StateFiles;
 
 /// Select a worktree's file in Finder (the OS file manager).
 #[tauri::command(rename_all = "snake_case")]
@@ -34,6 +35,13 @@ pub struct FontFamily {
     name: String,
     /// Every glyph is as wide as the others: offered for code first.
     mono: bool,
+}
+
+/// Flush any pending state files (including hot-exit drafts) and exit the app.
+#[tauri::command]
+pub fn quit_app(app: AppHandle) {
+    app.state::<Arc<StateFiles>>().flush();
+    app.exit(0);
 }
 
 /// The installed font families, by name. Read once per run (a few hundred

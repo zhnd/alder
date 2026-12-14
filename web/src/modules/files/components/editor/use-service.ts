@@ -2,6 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 
 import { queries } from "@/api";
 import { useNavigate } from "@/lib/state/location";
+import { useCommentAnchors } from "@/modules/changes/use-comment-anchors";
+import { useOpenFileComment, useReviewComments } from "@/modules/changes/use-review-comments";
 import { useOpenWorktree } from "@/modules/workbench/worktree";
 
 import { confirmDiscard, useDraftStore } from "../../draft-store";
@@ -69,6 +71,9 @@ export function useService() {
   };
 
   const selectLines = (r: LineRange | null) => navigate({ line: lineParam(r) });
+  const outdated = useCommentAnchors(worktree, showDiff && path ? path : "", showDiff ? oldPath : null);
+  const diffComments = useReviewComments(worktree, path ?? "", outdated);
+  const openFileComment = useOpenFileComment(worktree);
 
   return {
     worktree,
@@ -90,5 +95,8 @@ export function useService() {
     closeAll,
     selectLines,
     dirty,
+    diffComments,
+    outdated,
+    onAddFileComment: () => path && openFileComment(path),
   };
 }

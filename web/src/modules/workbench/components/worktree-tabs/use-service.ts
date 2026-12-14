@@ -3,7 +3,7 @@ import { useEffect } from "react";
 
 import { queries } from "@/api";
 import { useTabStrip } from "@/lib/use-tab-strip";
-import { useCommentsStore } from "@/modules/changes/comments-store";
+import { isActiveComment, useCommentsStore } from "@/modules/changes/comments-store";
 import { useReviewedStore } from "@/modules/changes/reviewed-store";
 
 import { worktreeLabel } from "../../libs";
@@ -50,7 +50,7 @@ export function useService({ project }: WorktreeTabsProps) {
       main: info?.is_main ?? false,
       locked: info?.locked ?? false,
       gone: missing.includes(path),
-      comments: commentsByWorktree[path]?.comments.length ?? 0,
+      comments: commentsByWorktree[path]?.comments.filter(isActiveComment).length ?? 0,
       stale: reviewedByWorktree[path]?.stale?.length ?? 0,
     };
   });
