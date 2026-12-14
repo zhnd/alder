@@ -8,32 +8,127 @@ use serde::Serialize;
 use super::*;
 use crate::{Result, gitcli};
 
+/// Above this many matched refs, fall back to a single prefix scan rather than
+/// passing thousands of ref names on the command line.
+const MAX_FILTERED_REF_ARGS: usize = 512;
+/// Cap local branch listings so repositories with thousands of branches stay responsive.
+const MAX_LOCAL_BRANCHES: usize = 500;
+/// Cap contributor log walks so 100k+ commit monorepos stay fast.
+const MAX_CONTRIBUTOR_COMMITS: usize = 20_000;
+
 /// Branches and tags matching `q` (11k refs in real repos: filtered here).
 pub fn refs(root: &Path, q: &str, limit: usize) -> Result<Vec<RefLabel>> {
-    let out = gitcli::run_string(
+    let limit = limit.clamp(1, 200);
+    let q = q.to_lowercase();
+    let mut hits: Vec<RefLabel> = Vec::with_capacity(limit);
+
+    if q.is_empty() {
+        // Query buckets in display order (local -> remote -> tag) with `--count` so
+        // repositories with 10k+ tags never pay to open tag objects when branches fill the page.
+        for (prefix, extra) in [
+            ("refs/heads", 0usize),
+            ("refs/remotes", 16),
+            ("refs/tags", 0),
+        ] {
+            if hits.len() >= limit {
+                break;
+            }
+            let need = limit - hits.len();
+            let count_arg = format!("--count={}", need + extra);
+            let out = gitcli::run_string(
+                root,
+                &[
+                    "for-each-ref",
+                    "--sort=-committerdate",
+                    &count_arg,
+                    "--format=%(refname)",
+                    prefix,
+                ],
+            )?;
+            for label in out.lines().filter_map(classify_ref) {
+                hits.push(label);
+                if hits.len() >= limit {
+                    break;
+                }
+            }
+        }
+        return Ok(hits);
+    }
+
+    // Non-empty query: scan ref names without sorting (reads packed-refs only, zero
+    // object opens), filter by `q`, then sort/limit only the matched refs per bucket.
+    let raw = gitcli::run_string(
         root,
         &[
             "for-each-ref",
-            "--sort=-committerdate",
             "--format=%(refname)",
             "refs/heads",
             "refs/remotes",
             "refs/tags",
         ],
     )?;
-    let q = q.to_lowercase();
-    let mut hits: Vec<RefLabel> = out
-        .lines()
-        .filter_map(classify_ref)
-        .filter(|r| q.is_empty() || r.name.to_lowercase().contains(&q))
-        .collect();
-    // local branches first, then remote, then tags; recency kept within each
-    hits.sort_by_key(|r| match r.kind {
-        RefKind::Branch | RefKind::Head => 0,
-        RefKind::Remote => 1,
-        _ => 2,
-    });
-    hits.truncate(limit.clamp(1, 200));
+    let (mut heads, mut remotes, mut tags) = (Vec::new(), Vec::new(), Vec::new());
+    for line in raw.lines() {
+        let Some(label) = classify_ref(line) else {
+            continue;
+        };
+        if !label.name.to_lowercase().contains(&q) {
+            continue;
+        }
+        match label.kind {
+            RefKind::Branch | RefKind::Head => heads.push(line.to_string()),
+            RefKind::Remote => remotes.push(line.to_string()),
+            _ => tags.push(line.to_string()),
+        }
+    }
+
+    for (prefix, bucket) in [
+        ("refs/heads", heads),
+        ("refs/remotes", remotes),
+        ("refs/tags", tags),
+    ] {
+        if hits.len() >= limit || bucket.is_empty() {
+            continue;
+        }
+        let need = limit - hits.len();
+        if bucket.len() <= MAX_FILTERED_REF_ARGS {
+            let count_arg = format!("--count={need}");
+            let mut args = vec![
+                "for-each-ref",
+                "--sort=-committerdate",
+                &count_arg,
+                "--format=%(refname)",
+            ];
+            args.extend(bucket.iter().map(String::as_str));
+            let out = gitcli::run_string(root, &args)?;
+            for label in out.lines().filter_map(classify_ref) {
+                hits.push(label);
+                if hits.len() >= limit {
+                    break;
+                }
+            }
+        } else {
+            let out = gitcli::run_string(
+                root,
+                &[
+                    "for-each-ref",
+                    "--sort=-committerdate",
+                    "--format=%(refname)",
+                    prefix,
+                ],
+            )?;
+            for label in out
+                .lines()
+                .filter_map(classify_ref)
+                .filter(|r| r.name.to_lowercase().contains(&q))
+            {
+                hits.push(label);
+                if hits.len() >= limit {
+                    break;
+                }
+            }
+        }
+    }
     Ok(hits)
 }
 
@@ -134,11 +229,13 @@ fn parse_branches(out: &str) -> Vec<BranchInfo> {
 
 /// Local branches, most recently committed first (with ahead / behind upstream).
 pub fn branches(root: &Path) -> Result<Vec<BranchInfo>> {
+    let count_arg = format!("--count={MAX_LOCAL_BRANCHES}");
     let out = gitcli::run_string(
         root,
         &[
             "for-each-ref",
             "--sort=-committerdate",
+            &count_arg,
             BRANCH_FMT,
             "refs/heads",
         ],
@@ -148,6 +245,62 @@ pub fn branches(root: &Path) -> Result<Vec<BranchInfo>> {
 
 /// Remote branches matching `q`, most recent first (thousands in real repos).
 pub fn remote_branches(root: &Path, q: &str, limit: usize) -> Result<(Vec<BranchInfo>, usize)> {
+    let limit = limit.clamp(1, 500);
+    let q = q.to_lowercase();
+    // List ref names first (zero object opens) to compute total and narrow matches.
+    let names = gitcli::run_string(
+        root,
+        &["for-each-ref", "--format=%(refname)", "refs/remotes"],
+    )?;
+    let mut matched = Vec::new();
+    let mut skipped_head = 0usize;
+    for full in names.lines() {
+        let Some(short) = full.strip_prefix("refs/remotes/") else {
+            continue;
+        };
+        if short.ends_with("/HEAD") || !short.contains('/') {
+            skipped_head += 1;
+            continue;
+        }
+        if q.is_empty() || short.to_lowercase().contains(&q) {
+            matched.push(full.to_string());
+        }
+    }
+    let total = matched.len();
+    if total == 0 {
+        return Ok((Vec::new(), 0));
+    }
+    if q.is_empty() {
+        let count_arg = format!("--count={}", limit + skipped_head);
+        let out = gitcli::run_string(
+            root,
+            &[
+                "for-each-ref",
+                "--sort=-committerdate",
+                &count_arg,
+                BRANCH_FMT,
+                "refs/remotes",
+            ],
+        )?;
+        let page: Vec<BranchInfo> = parse_branches(&out)
+            .into_iter()
+            .filter(|b| !b.name.ends_with("/HEAD") && b.name.contains('/'))
+            .take(limit)
+            .collect();
+        return Ok((page, total));
+    }
+    if matched.len() <= MAX_FILTERED_REF_ARGS {
+        let count_arg = format!("--count={limit}");
+        let mut args = vec![
+            "for-each-ref",
+            "--sort=-committerdate",
+            &count_arg,
+            BRANCH_FMT,
+        ];
+        args.extend(matched.iter().map(String::as_str));
+        let out = gitcli::run_string(root, &args)?;
+        return Ok((parse_branches(&out), total));
+    }
     let out = gitcli::run_string(
         root,
         &[
@@ -157,14 +310,13 @@ pub fn remote_branches(root: &Path, q: &str, limit: usize) -> Result<(Vec<Branch
             "refs/remotes",
         ],
     )?;
-    let q = q.to_lowercase();
-    let all: Vec<BranchInfo> = parse_branches(&out)
+    let page: Vec<BranchInfo> = parse_branches(&out)
         .into_iter()
         .filter(|b| !b.name.ends_with("/HEAD") && b.name.contains('/'))
-        .filter(|b| q.is_empty() || b.name.to_lowercase().contains(&q))
+        .filter(|b| b.name.to_lowercase().contains(&q))
+        .take(limit)
         .collect();
-    let total = all.len();
-    Ok((all.into_iter().take(limit.clamp(1, 500)).collect(), total))
+    Ok((page, total))
 }
 
 #[derive(Debug, Serialize, ts_rs::TS)]
@@ -178,19 +330,10 @@ pub struct TagInfo {
     pub annotated: bool,
 }
 
-pub fn tags(root: &Path, q: &str, limit: usize) -> Result<(Vec<TagInfo>, usize)> {
-    let out = gitcli::run_string(
-        root,
-        &[
-            "for-each-ref",
-            "--sort=-creatordate",
-            "--format=%(refname:short)%1f%(objectname)%1f%(*objectname)%1f%(creatordate:unix)%1f%(contents:subject)",
-            "refs/tags",
-        ],
-    )?;
-    let q = q.to_lowercase();
-    let all: Vec<TagInfo> = out
-        .lines()
+const TAG_FMT: &str = "--format=%(refname:short)%1f%(objectname)%1f%(*objectname)%1f%(creatordate:unix)%1f%(contents:subject)";
+
+fn parse_tags(out: &str) -> Vec<TagInfo> {
+    out.lines()
         .filter_map(|l| {
             let f: Vec<&str> = l.split('\x1f').collect();
             if f.len() < 5 {
@@ -205,10 +348,58 @@ pub fn tags(root: &Path, q: &str, limit: usize) -> Result<(Vec<TagInfo>, usize)>
                 annotated,
             })
         })
-        .filter(|t| q.is_empty() || t.name.to_lowercase().contains(&q))
+        .collect()
+}
+
+pub fn tags(root: &Path, q: &str, limit: usize) -> Result<(Vec<TagInfo>, usize)> {
+    let limit = limit.clamp(1, 500);
+    let q = q.to_lowercase();
+    let names = gitcli::run_string(root, &["for-each-ref", "--format=%(refname)", "refs/tags"])?;
+    let matched: Vec<String> = names
+        .lines()
+        .filter(|full| {
+            let Some(short) = full.strip_prefix("refs/tags/") else {
+                return false;
+            };
+            q.is_empty() || short.to_lowercase().contains(&q)
+        })
+        .map(str::to_string)
         .collect();
-    let total = all.len();
-    Ok((all.into_iter().take(limit.clamp(1, 500)).collect(), total))
+    let total = matched.len();
+    if total == 0 {
+        return Ok((Vec::new(), 0));
+    }
+    if q.is_empty() {
+        let count_arg = format!("--count={limit}");
+        let out = gitcli::run_string(
+            root,
+            &[
+                "for-each-ref",
+                "--sort=-creatordate",
+                &count_arg,
+                TAG_FMT,
+                "refs/tags",
+            ],
+        )?;
+        return Ok((parse_tags(&out), total));
+    }
+    if matched.len() <= MAX_FILTERED_REF_ARGS {
+        let count_arg = format!("--count={limit}");
+        let mut args = vec!["for-each-ref", "--sort=-creatordate", &count_arg, TAG_FMT];
+        args.extend(matched.iter().map(String::as_str));
+        let out = gitcli::run_string(root, &args)?;
+        return Ok((parse_tags(&out), total));
+    }
+    let out = gitcli::run_string(
+        root,
+        &["for-each-ref", "--sort=-creatordate", TAG_FMT, "refs/tags"],
+    )?;
+    let page: Vec<TagInfo> = parse_tags(&out)
+        .into_iter()
+        .filter(|t| t.name.to_lowercase().contains(&q))
+        .take(limit)
+        .collect();
+    Ok((page, total))
 }
 
 #[derive(Debug, Serialize, ts_rs::TS)]
@@ -251,7 +442,13 @@ pub struct Contributor {
 /// Authors of the current branch's history (mailmap applied), most commits first.
 pub fn contributors(root: &Path, days: Option<u32>) -> Result<Vec<Contributor>> {
     let since = days.map(|d| format!("--since={d}.days"));
-    let mut args = vec!["log", "--use-mailmap", "--format=%aN%x1f%aE%x1f%at"];
+    let max_count = format!("--max-count={MAX_CONTRIBUTOR_COMMITS}");
+    let mut args = vec![
+        "log",
+        "--use-mailmap",
+        &max_count,
+        "--format=%aN%x1f%aE%x1f%at",
+    ];
     if let Some(s) = since.as_deref() {
         args.push(s);
     }
@@ -307,4 +504,67 @@ pub fn upstream_status(root: &Path) -> Option<UpstreamStatus> {
         ahead,
         behind,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::process::Command;
+
+    fn git(root: &Path, args: &[&str]) {
+        let out = Command::new("git")
+            .args([
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(args)
+            .current_dir(root)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    #[test]
+    fn refs_and_tags_support_empty_and_filtered_queries() {
+        let root = std::env::temp_dir().join(format!("alder-repo-refs-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        git(&root, &["init", "-q", "-b", "main"]);
+        fs::write(root.join("a.txt"), "1\n").unwrap();
+        git(&root, &["add", "."]);
+        git(&root, &["commit", "-qm", "init"]);
+        git(&root, &["branch", "feat/login"]);
+        git(&root, &["tag", "v1.0.0"]);
+        git(&root, &["tag", "-a", "v2.0.0", "-m", "release 2"]);
+
+        let all_refs = refs(&root, "", 10).unwrap();
+        assert_eq!(all_refs.len(), 4);
+        assert!(matches!(all_refs[0].kind, RefKind::Branch));
+        assert!(matches!(all_refs[1].kind, RefKind::Branch));
+        assert!(matches!(all_refs[2].kind, RefKind::Tag));
+
+        let filtered = refs(&root, "login", 10).unwrap();
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].name, "feat/login");
+
+        let (all_tags, total) = tags(&root, "", 1).unwrap();
+        assert_eq!(total, 2);
+        assert_eq!(all_tags.len(), 1);
+
+        let (v2_tags, v2_total) = tags(&root, "v2", 10).unwrap();
+        assert_eq!(v2_total, 1);
+        assert_eq!(v2_tags[0].name, "v2.0.0");
+        assert!(v2_tags[0].annotated);
+
+        let _ = fs::remove_dir_all(&root);
+    }
 }

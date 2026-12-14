@@ -1,11 +1,12 @@
 //! Line blame (`git blame --porcelain`), merged into ranges.
 
 use std::collections::HashMap;
+use std::io::Read;
 use std::path::Path;
 
 use serde::Serialize;
 
-use crate::{Result, gitcli, paths};
+use crate::{Error, Result, fs, gitcli, paths};
 
 #[derive(Debug, Serialize, ts_rs::TS)]
 #[ts(export)]
@@ -28,6 +29,25 @@ pub struct Blame {
 /// Blame of the working-tree file (uncommitted lines included).
 pub fn blame(root: &Path, path: &str) -> Result<Blame> {
     let clean = paths::normalize_rel(root, path)?;
+    let abs = paths::resolve_existing(root, &clean)?;
+    let meta = std::fs::metadata(&abs)?;
+    if !meta.is_file() {
+        return Err(Error::BadRequest(format!("not a file: {clean}")));
+    }
+    if meta.len() > fs::MAX_TEXT_BYTES {
+        return Err(Error::BadRequest(format!(
+            "file is too large to blame: {} bytes (limit {})",
+            meta.len(),
+            fs::MAX_TEXT_BYTES
+        )));
+    }
+    let mut head = [0u8; 8 * 1024];
+    let n = std::fs::File::open(&abs)?.read(&mut head)?;
+    if head[..n].contains(&0) {
+        return Err(Error::BadRequest(format!(
+            "binary file cannot be blamed: {clean}"
+        )));
+    }
     let out = gitcli::run_string(root, &["blame", "--porcelain", "-w", "--", &clean])?;
     Ok(parse_blame(&out))
 }
@@ -103,5 +123,16 @@ mod tests {
         assert_eq!(b.ranges, vec![(1, 2, sha.clone()), (3, 1, other.clone())]);
         assert_eq!(b.commits[&sha].author, "Ann");
         assert_eq!(b.commits[&other].summary, "second");
+    }
+
+    #[test]
+    fn blame_rejects_binary_files() {
+        let dir = std::env::temp_dir().join(format!("alder-blame-bin-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let root = dir.canonicalize().unwrap();
+        std::fs::write(root.join("bin.dat"), b"abc\0def").unwrap();
+        assert!(matches!(blame(&root, "bin.dat"), Err(Error::BadRequest(_))));
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

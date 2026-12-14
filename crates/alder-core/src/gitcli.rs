@@ -4,7 +4,7 @@
 //! `status` (fsmonitor + untracked cache) and `worktree list`. Object reads go
 //! through gix instead, to avoid a process spawn per file.
 
-use std::io::Write;
+use std::io::{Read, Write};
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 use std::path::Path;
@@ -41,6 +41,47 @@ pub fn run(cwd: &Path, args: &[&str]) -> Result<Vec<u8>> {
         }));
     }
     Ok(out.stdout)
+}
+
+/// Like [`run`], but stops reading stdout once `max_bytes` is exceeded,
+/// terminating the child process rather than buffering unbounded output.
+/// Returns `(bytes, truncated)`.
+pub fn run_capped(cwd: &Path, args: &[&str], max_bytes: usize) -> Result<(Vec<u8>, bool)> {
+    let mut child = git_command(cwd, args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let stdout = child.stdout.take().expect("stdout is piped");
+    let mut stderr = child.stderr.take().expect("stderr is piped");
+    let err_reader = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = stderr.read_to_end(&mut buf);
+        buf
+    });
+    let mut buf = Vec::new();
+    let read_res = stdout
+        .take(max_bytes.saturating_add(1) as u64)
+        .read_to_end(&mut buf);
+    if buf.len() > max_bytes {
+        buf.truncate(max_bytes);
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = err_reader.join();
+        return Ok((buf, true));
+    }
+    read_res?;
+    let status = child.wait()?;
+    let stderr_bytes = err_reader.join().unwrap_or_default();
+    if !status.success() {
+        let msg = String::from_utf8_lossy(&stderr_bytes).trim().to_string();
+        return Err(Error::Git(if msg.is_empty() {
+            format!("git {} failed ({})", args.join(" "), status)
+        } else {
+            msg
+        }));
+    }
+    Ok((buf, false))
 }
 
 /// `run` with `input` on stdin, written from another thread so that a large

@@ -346,10 +346,25 @@ fn search_one_file(
             }
             let text = text.trim_end_matches(['\n', '\r']);
             let mut spans = Vec::new();
-            let _ = matcher.find_iter(text.as_bytes(), |m| {
-                spans.push((m.start(), m.end()));
-                true
-            });
+            if exceeds_char_limit(text, MAX_LINE_CHARS) {
+                // Minified mega-lines can be up to 2 MB: find only the first match and
+                // collect spans inside the clipped 300-char display window.
+                if let Ok(Some(first)) = matcher.find(text.as_bytes()) {
+                    let (start, end) = window_bounds(text, first.start());
+                    let _ = matcher.find_iter_at(text.as_bytes(), start, |m| {
+                        if m.start() >= end {
+                            return false;
+                        }
+                        spans.push((m.start(), m.end()));
+                        true
+                    });
+                }
+            } else {
+                let _ = matcher.find_iter(text.as_bytes(), |m| {
+                    spans.push((m.start(), m.end()));
+                    true
+                });
+            }
             matches.push(clip_line(line, text, &spans));
             Ok(true)
         }),
@@ -357,19 +372,35 @@ fn search_one_file(
     matches
 }
 
+fn exceeds_char_limit(text: &str, max_chars: usize) -> bool {
+    if text.len() <= max_chars {
+        return false;
+    }
+    if text.len() > max_chars * 4 {
+        return true;
+    }
+    text.chars().nth(max_chars).is_some()
+}
+
+fn window_bounds(text: &str, first_byte: usize) -> (usize, usize) {
+    let start = floor_char(text, first_byte.saturating_sub(MAX_LINE_CHARS / 3));
+    let mut end = floor_char(text, (start + MAX_LINE_CHARS * 2).min(text.len()));
+    // keep it to MAX_LINE_CHARS characters
+    if let Some((i, _)) = text[start..end].char_indices().nth(MAX_LINE_CHARS) {
+        end = start + i;
+    }
+    (start, end)
+}
+
 /// Cut very long lines to a window around the first match and convert byte
 /// spans to UTF-16 offsets within the returned text.
 fn clip_line(line: u64, text: &str, spans: &[(usize, usize)]) -> LineMatch {
-    let (mut start, mut end) = (0, text.len());
-    if text.chars().count() > MAX_LINE_CHARS {
+    let (start, end) = if exceeds_char_limit(text, MAX_LINE_CHARS) {
         let first = spans.first().map_or(0, |s| s.0);
-        start = floor_char(text, first.saturating_sub(MAX_LINE_CHARS / 3));
-        end = floor_char(text, (start + MAX_LINE_CHARS * 2).min(text.len()));
-        // keep it to MAX_LINE_CHARS characters
-        if let Some((i, _)) = text[start..end].char_indices().nth(MAX_LINE_CHARS) {
-            end = start + i;
-        }
-    }
+        window_bounds(text, first)
+    } else {
+        (0, text.len())
+    };
     let window = &text[start..end];
     let utf16 = |byte: usize| -> u32 {
         let b = byte.clamp(start, end) - start;
@@ -478,5 +509,34 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         assert_eq!(res.files.len(), 1);
         assert_eq!(res.files[0].path, "a.ts");
+    }
+
+    #[test]
+    fn minified_line_clips_within_display_window() {
+        let dir = std::env::temp_dir().join(format!("alder-search-min-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let root = std::fs::canonicalize(&dir).unwrap();
+        // ~200 KB single minified line with thousands of matches
+        let minified = "foo=1;".repeat(35_000);
+        std::fs::write(root.join("bundle.min.js"), &minified).unwrap();
+        let q = SearchQuery {
+            q: "foo".into(),
+            regex: false,
+            case_sensitive: false,
+            whole_word: false,
+            dir: None,
+            path_filter: None,
+            changed_only: false,
+        };
+        let cancel = AtomicBool::new(false);
+        let res = search(&root, &q, &cancel).unwrap();
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(res.files.len(), 1);
+        let m = &res.files[0].matches[0];
+        assert!(m.text.chars().count() <= MAX_LINE_CHARS + 1);
+        assert!(!m.ranges.is_empty());
+        assert!(m.ranges.len() <= MAX_LINE_CHARS / 3);
+        assert_eq!(m.ranges[0], [0, 3]);
     }
 }
