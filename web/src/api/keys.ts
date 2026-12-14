@@ -21,7 +21,7 @@ export const keys = {
   repo: (worktree: string) => ["repo", worktree] as const,
   lineHistory: (worktree: string, path: string, start: number, end: number) =>
     ["lineHistory", worktree, path, start, end] as const,
-  branches: (worktree: string) => ["branches", worktree] as const,
+  branches: (worktree: string, q: string) => ["branches", worktree, q] as const,
   remoteBranches: (worktree: string, q: string) => ["remoteBranches", worktree, q] as const,
   tags: (worktree: string, q: string) => ["tags", worktree, q] as const,
   stashes: (worktree: string) => ["stashes", worktree] as const,

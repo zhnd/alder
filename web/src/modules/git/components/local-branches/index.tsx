@@ -11,13 +11,13 @@ import type { Props } from "./types";
 import { useService } from "./use-service";
 
 export function LocalBranches(props: Props) {
-  const { q, filter, actions } = props;
-  const { r, limit, all, list, gone, showMore } = useService(props);
+  const { filter, actions } = props;
+  const { r, limit, total, list, gone, showMore } = useService(props);
   return (
     <section>
       <SectionHeader
         filter={filter}
-        count={r.data ? (q ? `${list.length}/${all.length}` : all.length) : undefined}
+        count={r.data ? total : undefined}
         extra={gone > 0 ? <span title="这些分支的远程分支已经删除">{gone} 个上游已删</span> : undefined}
       />
       {r.error ? (
@@ -36,6 +36,11 @@ export function LocalBranches(props: Props) {
               <BranchRow key={b.name} b={b} actions={actions} />
             ))}
             {list.length > limit && <MoreButton left={list.length - limit} onClick={showMore} />}
+            {list.length <= limit && total > list.length && (
+              <PaneMessage>
+                只显示最近更新的 {list.length} 个（共 {total} 个），用上面的筛选框找其他分支
+              </PaneMessage>
+            )}
             {list.length === 0 && <PaneMessage>没有匹配的分支</PaneMessage>}
           </ul>
         </ListContextMenu>
