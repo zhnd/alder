@@ -27,8 +27,9 @@ export function useService() {
     onOpenChange(false);
     openFile(path, line);
   };
-  const paths = useQuery(queries.paths(worktree));
-  const changes = useQuery(queries.changes(worktree));
+  // Only fetch/subscribe to the full 1M-path index while Quick Open is actually open
+  const paths = useQuery({ ...queries.paths(worktree), enabled: open });
+  const changes = useQuery({ ...queries.changes(worktree), enabled: open });
   const recent = useEditorStore((s) => s.byWorktree[worktree]?.recent ?? EMPTY_RECENT);
   const [input, setInput] = useState("");
   const deferred = useDeferredValue(input);

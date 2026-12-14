@@ -114,7 +114,9 @@ export const useDraftStore = create<DraftStore>()(
             set({ drafts: without(get().drafts, key), mounted: without(get().mounted, key) });
           }
         },
-        setActive: (active) => set({ active }),
+        setActive: (active) => {
+          if (get().active !== active) set({ active });
+        },
         movePath: (worktree, from, to) => {
           const prefix = draftKey(worktree, "");
           const { drafts, mounted, active } = get();

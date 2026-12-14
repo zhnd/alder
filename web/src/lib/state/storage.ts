@@ -23,6 +23,7 @@ const loadAll = () => {
 };
 const loaded = new Set<string>();
 const revs = new Map<string, number>();
+const lastValue = new Map<string, string>();
 const pendingWrites = new Map<string, number>();
 const deferredRehydrate = new Set<string>();
 const rehydrators = new Map<string, () => void>();
@@ -33,22 +34,38 @@ const appStorage: StateStorage = {
     if (!loaded.has(name)) {
       loaded.add(name);
       const entry = all[name];
-      if (entry) revs.set(name, entry.rev);
+      if (entry) {
+        revs.set(name, entry.rev);
+        lastValue.set(name, entry.value);
+      }
       return entry?.value ?? null;
     }
     // read again (another window saved it or a concurrent write merged): what the app holds now
     const entry = await call<StateEntry | null>("state_get", { name });
-    if (entry) revs.set(name, entry.rev);
-    else revs.delete(name);
+    if (entry) {
+      revs.set(name, entry.rev);
+      lastValue.set(name, entry.value);
+    } else {
+      revs.delete(name);
+      lastValue.delete(name);
+    }
     return entry?.value ?? null;
   },
   setItem: async (name, value) => {
+    // Skip no-op persists triggered by non-persisted fields (excluded by partialize)
+    if (lastValue.get(name) === value) return;
+    const prevValue = lastValue.get(name);
+    lastValue.set(name, value);
     const base_rev = revs.get(name) ?? null;
     pendingWrites.set(name, (pendingWrites.get(name) ?? 0) + 1);
     let res: StateSetResult | null = null;
     try {
       res = await call<StateSetResult>("state_set", { name, value, base_rev });
       if (res.merged) deferredRehydrate.add(name);
+    } catch (err) {
+      if (prevValue === undefined) lastValue.delete(name);
+      else lastValue.set(name, prevValue);
+      throw err;
     } finally {
       const left = (pendingWrites.get(name) ?? 1) - 1;
       if (left <= 0) pendingWrites.delete(name);
@@ -62,6 +79,7 @@ const appStorage: StateStorage = {
   removeItem: async (name) => {
     await call<void>("state_remove", { name });
     revs.delete(name);
+    lastValue.delete(name);
   },
 };
 

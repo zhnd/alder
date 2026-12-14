@@ -38,14 +38,15 @@ export function useService() {
   const openFile = useOpenFile();
   const openDiff = useOpenDiff();
 
-  // files with unsaved edits, for the tabs' dot
-  const drafts = useDraftStore((s) => s.drafts);
+  // files with unsaved edits, for the tabs' dot: subscribe only to dirty path keys, not draft text
   const prefix = `${worktree}\n`;
-  const dirty = new Set(
-    Object.keys(drafts)
+  const dirtyKeys = useDraftStore((s) =>
+    Object.keys(s.drafts)
       .filter((k) => k.startsWith(prefix))
-      .map((k) => k.slice(prefix.length)),
+      .map((k) => k.slice(prefix.length))
+      .join("\0"),
   );
+  const dirty = new Set(dirtyKeys ? dirtyKeys.split("\0") : []);
 
   const closeTab = async (closing: string) => {
     if (!(await confirmDiscard(worktree, [closing]))) return;
