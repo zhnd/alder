@@ -32,4 +32,6 @@ export const systemApi = {
   restartToUpdate: () => call<void>("update_restart"),
   /** Flush pending state files and exit the application cleanly. */
   quitApp: () => call<void>("quit_app"),
+  /** Match the running app's Dock / taskbar icon to the resolved light or dark theme. */
+  setAppIcon: (dark: boolean) => call<void>("set_app_icon", { dark }),
 };

@@ -174,6 +174,7 @@ fn main() {
             commands::system::reveal,
             commands::system::fonts,
             commands::system::quit_app,
+            commands::system::set_app_icon,
             state::state_load,
             state::state_get,
             state::state_set,

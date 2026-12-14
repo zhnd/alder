@@ -29,8 +29,13 @@ execFileSync(join(root, "node_modules/.bin/tauri"), ["icon", png, "--output", jo
   stdio: "inherit",
 });
 await rm(scratch, { recursive: true });
-// the CLI also makes mobile and Microsoft Store icons, which no bundle here uses
 const icons = join(root, "crates/alder/icons");
+// Light variant embedded by the Rust app for runtime Dock / window icon switching.
+await sharp(join(web, "assets/icons/icon-light.svg"), { density: (72 * size * 2) / 512 })
+  .resize(512, 512)
+  .png()
+  .toFile(join(icons, "icon-light.png"));
+// the CLI also makes mobile and Microsoft Store icons, which no bundle here uses
 for (const name of await readdir(icons)) {
   if (
     name === "android" ||
