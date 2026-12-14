@@ -43,9 +43,9 @@ export function BasePicker(props: Props) {
               <CommandGroup heading="常用">
                 {suggestions.map((s) => (
                   <CommandItem key={s} value={`s:${s}`} onSelect={() => pick(s)} className="font-mono text-[13px]">
-                    <Cloud className="size-3.5" />
-                    {s}
-                    {s === value && <Check className="ml-auto size-3.5" />}
+                    <Cloud className="size-3.5 shrink-0" />
+                    <span className="min-w-0 truncate">{s}</span>
+                    {s === value && <Check className="ml-auto size-3.5 shrink-0" />}
                   </CommandItem>
                 ))}
               </CommandGroup>
@@ -61,8 +61,8 @@ export function BasePicker(props: Props) {
                     className="font-mono text-[13px]"
                   >
                     {icon(r)}
-                    <span className="truncate">{r.name}</span>
-                    {r.name === value && <Check className="ml-auto size-3.5" />}
+                    <span className="min-w-0 truncate">{r.name}</span>
+                    {r.name === value && <Check className="ml-auto size-3.5 shrink-0" />}
                   </CommandItem>
                 ))}
               </CommandGroup>

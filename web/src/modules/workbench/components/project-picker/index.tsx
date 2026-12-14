@@ -32,10 +32,10 @@ export function ProjectPicker() {
     <CommandItem key={p.id} value={`${p.name} ${p.path}`} onSelect={() => select(p.id)} className="group">
       <ProjectAvatar name={p.name} />
       <div className="flex min-w-0 flex-1 flex-col">
-        <span className="flex items-center gap-1.5">
-          <span className={cn(p.id === project && "font-semibold")}>{p.name}</span>
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span className={cn("min-w-0 truncate", p.id === project && "font-semibold")}>{p.name}</span>
           {p.error && (
-            <span className="text-[11.5px] text-destructive" title={p.error}>
+            <span className="shrink-0 text-[11.5px] text-destructive" title={p.error}>
               找不到
             </span>
           )}
