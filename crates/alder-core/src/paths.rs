@@ -38,14 +38,24 @@ pub fn resolve_existing(root: &Path, rel: &str) -> Result<PathBuf> {
     resolve(root, rel)?.ok_or_else(|| Error::NotFound(rel.to_string()))
 }
 
+/// Whether any component of `rel` is `.git` (ASCII case-insensitive for macOS/Windows).
+pub fn has_git_component(rel: &Path) -> bool {
+    rel.components().any(|c| {
+        c.as_os_str()
+            .to_str()
+            .is_some_and(|s| s.eq_ignore_ascii_case(".git"))
+    })
+}
+
 /// A path to create, rename or delete: the entry itself, not what a final
 /// symlink points to. Its parent folder must exist and resolve inside `root`;
-/// the path must name something below the root and nothing in `.git`.
-/// The entry itself may or may not exist.
+/// the path must name something below the root and nothing in `.git` (even via
+/// symlinks or case-insensitive `.GIT` spellings). The entry itself may or may
+/// not exist.
 pub fn resolve_entry(root: &Path, rel: &str) -> Result<PathBuf> {
     let joined = join(root, rel)?;
     let rel_path = joined.strip_prefix(root).unwrap_or(Path::new(""));
-    if rel_path.components().any(|c| c.as_os_str() == ".git") {
+    if has_git_component(rel_path) {
         return Err(Error::Forbidden(format!("not writable: {rel}")));
     }
     let Some(name) = rel_path.file_name() else {
@@ -57,6 +67,11 @@ pub fn resolve_entry(root: &Path, rel: &str) -> Result<PathBuf> {
     let parent = resolve_existing(root, &parent.to_string_lossy())?;
     if !parent.is_dir() {
         return Err(Error::BadRequest(format!("not in a folder: {rel}")));
+    }
+    // Re-check canonicalized parent in case a symlink in the worktree pointed into `.git`
+    let canonical_parent_rel = parent.strip_prefix(root).unwrap_or(&parent);
+    if has_git_component(canonical_parent_rel) {
+        return Err(Error::Forbidden(format!("not writable: {rel}")));
     }
     Ok(parent.join(name))
 }

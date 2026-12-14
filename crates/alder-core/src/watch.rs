@@ -193,11 +193,16 @@ impl WatchHub {
     /// Get the live watch for `root`, starting one if needed. The hub lock is
     /// never held while a watcher starts, so other commands never wait on it.
     /// `git_dir` is `None` for a plain folder, which has only its files to watch.
-    pub fn acquire(&self, root: &Path, git_dir: Option<&Path>) -> Result<Arc<Watch>> {
+    pub fn acquire(
+        &self,
+        root: &Path,
+        git_dir: Option<&Path>,
+        common_dir: Option<&Path>,
+    ) -> Result<Arc<Watch>> {
         if let Some(w) = self.get(root) {
             return Ok(w);
         }
-        let fresh = Arc::new(start(root, git_dir)?);
+        let fresh = Arc::new(start(root, git_dir, common_dir)?);
         let mut map = self.watches.lock();
         if let Some(w) = map.get(root).and_then(Weak::upgrade) {
             return Ok(w); // lost a race; `fresh` drops and stops its watcher
@@ -217,7 +222,7 @@ struct Hit {
     structural: bool,
 }
 
-fn start(root: &Path, git_dir: Option<&Path>) -> Result<Watch> {
+fn start(root: &Path, git_dir: Option<&Path>, common_dir: Option<&Path>) -> Result<Watch> {
     let started = Instant::now();
     let (tx, _) = broadcast::channel(CHANNEL_CAPACITY);
     let caches: Arc<Mutex<Caches>> = Arc::default();
@@ -227,6 +232,7 @@ fn start(root: &Path, git_dir: Option<&Path>) -> Result<Watch> {
     let mut ignores = IgnoreCache::new(root, git_dir);
     let root_c = root.to_path_buf();
     let git_dir_c = git_dir.map(Path::to_path_buf);
+    let common_dir_c = common_dir.map(Path::to_path_buf);
     let mut watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
         let Ok(ev) = res else { return };
         if matches!(ev.kind, EventKind::Access(_)) {
@@ -240,7 +246,11 @@ fn start(root: &Path, git_dir: Option<&Path>) -> Result<Watch> {
                 | EventKind::Any
         );
         for p in &ev.paths {
-            if let Some(inner) = git_dir_c.as_deref().and_then(|g| p.strip_prefix(g).ok()) {
+            if let Some(inner) = git_dir_c
+                .as_deref()
+                .and_then(|g| p.strip_prefix(g).ok())
+                .or_else(|| common_dir_c.as_deref().and_then(|c| p.strip_prefix(c).ok()))
+            {
                 if is_git_state(inner) {
                     let _ = hits_tx.send(Hit {
                         rel: None,
@@ -274,12 +284,21 @@ fn start(root: &Path, git_dir: Option<&Path>) -> Result<Watch> {
     watcher
         .watch(root, RecursiveMode::Recursive)
         .map_err(|e| Error::Io(std::io::Error::other(e)))?;
-    // A linked worktree's git dir lives in the main repo's .git/worktrees/<name>.
+    // A linked worktree's git dir lives in the main repo's .git/worktrees/<name>,
+    // while shared refs/tags/packed-refs live in common_dir (the main repo's .git).
     if let Some(git_dir) = git_dir
         && !git_dir.starts_with(root)
     {
         watcher
             .watch(git_dir, RecursiveMode::Recursive)
+            .map_err(|e| Error::Io(std::io::Error::other(e)))?;
+    }
+    if let Some(common_dir) = common_dir
+        && !common_dir.starts_with(root)
+        && git_dir.is_none_or(|g| !common_dir.starts_with(g))
+    {
+        watcher
+            .watch(common_dir, RecursiveMode::Recursive)
             .map_err(|e| Error::Io(std::io::Error::other(e)))?;
     }
 

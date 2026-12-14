@@ -37,11 +37,16 @@ impl Worktree {
     }
 }
 
+/// Whether `path` is a bare git repository directory (`HEAD` + `objects/` + `refs/`).
+fn is_bare_repo(path: &Path) -> bool {
+    path.join("HEAD").is_file() && path.join("objects").is_dir() && path.join("refs").is_dir()
+}
+
 /// Whether `path` is inside a git repository: a `.git` (a folder, or a file
-/// in a linked worktree or submodule) in it or in a folder above it, which is
-/// where git looks. A few `stat` calls, no process.
+/// in a linked worktree or submodule) in it or in a folder above it, or a bare
+/// git repository directory itself. A few `stat` calls, no process.
 pub fn in_repository(path: &Path) -> bool {
-    path.ancestors().any(|dir| dir.join(".git").exists())
+    is_bare_repo(path) || path.ancestors().any(|dir| dir.join(".git").exists())
 }
 
 pub fn list(repo: &Path) -> Result<Vec<Worktree>> {

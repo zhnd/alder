@@ -16,10 +16,18 @@ use super::Core;
 use crate::error::{CommandResult, blocking};
 
 /// Every subscription, by id, with the webview it delivers to.
+/// A per-webview generation counter closes the race where a webview reloads or
+/// closes while `watch()` is awaiting `blocking(...)`.
 #[derive(Default)]
 pub struct Watches {
     next: AtomicU64,
-    subs: Mutex<HashMap<u64, Subscription>>,
+    inner: Mutex<WatchesInner>,
+}
+
+#[derive(Default)]
+struct WatchesInner {
+    subs: HashMap<u64, Subscription>,
+    generations: HashMap<String, u64>,
 }
 
 struct Subscription {
@@ -28,10 +36,22 @@ struct Subscription {
 }
 
 impl Watches {
+    fn generation(&self, label: &str) -> u64 {
+        self.inner
+            .lock()
+            .generations
+            .get(label)
+            .copied()
+            .unwrap_or(0)
+    }
+
     /// End every subscription of a webview: it is loading a new page (its
     /// channels are gone with the old one) or it closed.
     pub fn drop_webview(&self, label: &str) {
-        self.subs.lock().retain(|_, s| {
+        let mut guard = self.inner.lock();
+        let entry = guard.generations.entry(label.to_owned()).or_insert(0);
+        *entry = entry.wrapping_add(1);
+        guard.subs.retain(|_, s| {
             let keep = s.webview != label;
             if !keep {
                 s.task.abort();
@@ -51,8 +71,15 @@ pub async fn watch(
     worktree: String,
     on_event: Channel<ChangeEvent>,
 ) -> CommandResult<u64> {
+    let label = webview.label().to_owned();
+    let generation = watches.generation(&label);
     let c = Arc::clone(&core);
     let watch = blocking(move || c.watch(&c.authorize(&worktree)?)).await?;
+    let mut guard = watches.inner.lock();
+    if guard.generations.get(&label).copied().unwrap_or(0) != generation {
+        // Webview reloaded or closed while watch() was starting: drop immediately instead of leaking
+        return Ok(0);
+    }
     let mut rx = watch.subscribe();
     let task = tauri::async_runtime::spawn(async move {
         let _alive = watch; // the subscription owns the watch: ending it stops watching
@@ -72,10 +99,10 @@ pub async fn watch(
         }
     });
     let id = watches.next.fetch_add(1, Ordering::Relaxed) + 1;
-    watches.subs.lock().insert(
+    guard.subs.insert(
         id,
         Subscription {
-            webview: webview.label().to_owned(),
+            webview: label,
             task,
         },
     );
@@ -84,7 +111,7 @@ pub async fn watch(
 
 #[tauri::command(rename_all = "snake_case")]
 pub fn unwatch(watches: State<'_, Watches>, id: u64) {
-    if let Some(s) = watches.subs.lock().remove(&id) {
+    if let Some(s) = watches.inner.lock().subs.remove(&id) {
         s.task.abort();
     }
 }
