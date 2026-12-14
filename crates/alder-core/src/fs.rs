@@ -143,14 +143,14 @@ pub(crate) fn read_path(path: &Path) -> Result<FileContent> {
 
 pub(crate) fn classify(bytes: Vec<u8>) -> FileContent {
     let size = bytes.len() as u64;
+    if bytes[..bytes.len().min(SNIFF_BYTES)].contains(&0) {
+        return FileContent::Binary { size };
+    }
     if size > MAX_TEXT_BYTES {
         return FileContent::TooLarge {
             size,
             limit: MAX_TEXT_BYTES,
         };
-    }
-    if bytes[..bytes.len().min(SNIFF_BYTES)].contains(&0) {
-        return FileContent::Binary { size };
     }
     let (content, lossy) = match String::from_utf8(bytes) {
         Ok(s) => (s, false), // zero-copy in the common case
@@ -175,7 +175,8 @@ pub fn write_file(root: &Path, rel: &str, content: &str, expected: Option<&str>)
     if in_git_dir(root, &path) {
         return Err(Error::Forbidden(format!("not writable: {rel}")));
     }
-    if !fs::metadata(&path)?.is_file() {
+    let meta = fs::metadata(&path)?;
+    if !meta.is_file() {
         return Err(Error::BadRequest(format!("not a file: {rel}")));
     }
     if content.len() as u64 > MAX_TEXT_BYTES {
@@ -185,7 +186,7 @@ pub fn write_file(root: &Path, rel: &str, content: &str, expected: Option<&str>)
         )));
     }
     if let Some(expected) = expected
-        && fs::read(&path)? != expected.as_bytes()
+        && (meta.len() != expected.len() as u64 || fs::read(&path)? != expected.as_bytes())
     {
         return Err(Error::Changed(rel.to_string()));
     }
@@ -496,5 +497,8 @@ mod tests {
             classify(vec![b'a', 0xff, b'b']),
             FileContent::Text { lossy: true, .. }
         ));
+        let mut big_bin = vec![b'x'; (MAX_TEXT_BYTES as usize) + 16];
+        big_bin[10] = 0;
+        assert!(matches!(classify(big_bin), FileContent::Binary { .. }));
     }
 }

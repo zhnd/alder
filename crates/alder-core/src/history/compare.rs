@@ -1,5 +1,6 @@
 //! The worktree (or its branch) against a base, counted from where they forked.
 
+use std::collections::HashMap;
 use std::path::Path;
 
 use serde::Serialize;
@@ -69,11 +70,12 @@ pub fn compare(root: &Path, base: &str, with_uncommitted: bool) -> Result<Compar
 
     let mut files = if with_uncommitted {
         // merge-base vs the working tree (tracked files), plus untracked ones
-        let raw = gitcli::run(
+        let combined = gitcli::run(
             root,
             &[
                 "diff",
                 "--raw",
+                "--numstat",
                 "-z",
                 "-M",
                 "--no-abbrev",
@@ -81,20 +83,36 @@ pub fn compare(root: &Path, base: &str, with_uncommitted: bool) -> Result<Compar
                 "--",
             ],
         )?;
-        let nums = gitcli::run(root, &["diff", "--numstat", "-z", "-M", &merge_base, "--"])?;
-        let mut files = parse_raw_numstat(&raw, &nums);
+        let mut files = parse_raw_numstat_combined(&combined);
+        let mut by_path: HashMap<String, usize> = files
+            .iter()
+            .enumerate()
+            .map(|(i, f)| (f.path.clone(), i))
+            .collect();
         let untracked = gitcli::run(root, &["ls-files", "--others", "--exclude-standard", "-z"])?;
         for p in untracked.split(|b| *b == 0).filter(|p| !p.is_empty()) {
-            files.push(CommitFile {
-                path: String::from_utf8_lossy(p).into_owned(),
-                old_path: None,
-                status: "A".into(),
-                additions: None,
-                deletions: None,
-                binary: false,
-                old_oid: ZERO_OID.into(),
-                new_oid: ZERO_OID.into(),
-            });
+            let path = String::from_utf8_lossy(p).into_owned();
+            if let Some(&idx) = by_path.get(&path) {
+                // Deleted in branch / staged deletion, then recreated untracked on disk:
+                // merge into one Modified entry (old_oid from merge-base, new_oid = ZERO_OID -> worktree).
+                files[idx].status = "M".into();
+                files[idx].new_oid = ZERO_OID.into();
+                files[idx].additions = None;
+                files[idx].deletions = None;
+                files[idx].binary = false;
+            } else {
+                by_path.insert(path.clone(), files.len());
+                files.push(CommitFile {
+                    path,
+                    old_path: None,
+                    status: "A".into(),
+                    additions: None,
+                    deletions: None,
+                    binary: false,
+                    old_oid: ZERO_OID.into(),
+                    new_oid: ZERO_OID.into(),
+                });
+            }
         }
         files
     } else {
@@ -239,6 +257,30 @@ mod tests {
         assert_eq!(f.own[0], tip);
         assert!(!f.own_truncated);
         assert!(fork_point(&root, "--bad").is_err());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn compare_deduplicates_deleted_then_recreated_untracked_file() {
+        let root = std::env::temp_dir().join(format!("alder-compare-dedup-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        git(&root, &["init", "-q", "-b", "main"]);
+        fs::write(root.join("a.txt"), "original\n").unwrap();
+        git(&root, &["add", "."]);
+        git(&root, &["commit", "-qm", "base"]);
+        git(&root, &["checkout", "-qb", "feat"]);
+        git(&root, &["rm", "-q", "a.txt"]);
+        git(&root, &["commit", "-qm", "delete a"]);
+        // Recreate as untracked file on disk
+        fs::write(root.join("a.txt"), "recreated\n").unwrap();
+
+        let cmp = compare(&root, "main", true).unwrap();
+        let hits: Vec<&CommitFile> = cmp.files.iter().filter(|f| f.path == "a.txt").collect();
+        assert_eq!(hits.len(), 1, "should not emit duplicate entries for a.txt");
+        assert_eq!(hits[0].status, "M");
+        assert_ne!(hits[0].old_oid, ZERO_OID);
+        assert_eq!(hits[0].new_oid, ZERO_OID);
         let _ = fs::remove_dir_all(&root);
     }
 }

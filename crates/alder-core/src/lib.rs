@@ -229,40 +229,36 @@ impl Alder {
     /// `path` as it was in revision `rev` (a commit id or ref): the read-only
     /// "open file at revision". `None` when the file did not exist there.
     pub fn file_at(&self, root: &Path, rev: &str, path: &str) -> Result<Option<fs::FileContent>> {
-        Ok(self.bytes_at(root, rev, path)?.map(fs::classify))
+        let Some((repo, id)) = self.object_id_at(root, rev, path)? else {
+            return Ok(None);
+        };
+        Ok(Some(read_blob_content(&repo, id)?))
     }
 
     /// `path`'s bytes in revision `rev`, for image previews (the raw route);
-    /// refused past [`fs::MAX_RAW_BYTES`] like a worktree file.
+    /// refused past [`fs::MAX_RAW_BYTES`] before decompressing the object.
     pub fn read_raw_at(&self, root: &Path, rev: &str, path: &str) -> Result<Vec<u8>> {
-        let bytes = self
-            .bytes_at(root, rev, path)?
+        let (repo, id) = self
+            .object_id_at(root, rev, path)?
             .ok_or_else(|| Error::NotFound(format!("{path} at {rev}")))?;
-        if bytes.len() as u64 > fs::MAX_RAW_BYTES {
-            return Err(Error::BadRequest(format!(
-                "too large to preview: {} bytes (limit {})",
-                bytes.len(),
-                fs::MAX_RAW_BYTES
-            )));
-        }
-        Ok(bytes)
+        read_blob_raw(&repo, id)
     }
 
     /// A blob's bytes by object id, for image previews of commits and
-    /// comparisons; refused past [`fs::MAX_RAW_BYTES`] like a worktree file.
+    /// comparisons; refused past [`fs::MAX_RAW_BYTES`] before decompressing.
     pub fn read_raw_blob(&self, root: &Path, oid: &str) -> Result<Vec<u8>> {
-        let bytes = self.blob_bytes(root, oid)?;
-        if bytes.len() as u64 > fs::MAX_RAW_BYTES {
-            return Err(Error::BadRequest(format!(
-                "too large to preview: {} bytes (limit {})",
-                bytes.len(),
-                fs::MAX_RAW_BYTES
-            )));
-        }
-        Ok(bytes)
+        let id = gix::ObjectId::from_hex(oid.as_bytes())
+            .map_err(|_| Error::BadRequest(format!("invalid object id: {oid}")))?;
+        let repo = self.repo(root)?;
+        read_blob_raw(&repo, id)
     }
 
-    fn bytes_at(&self, root: &Path, rev: &str, path: &str) -> Result<Option<Vec<u8>>> {
+    fn object_id_at(
+        &self,
+        root: &Path,
+        rev: &str,
+        path: &str,
+    ) -> Result<Option<(gix::Repository, gix::ObjectId)>> {
         let clean = paths::normalize_rel(root, path)?;
         let ok = !rev.is_empty()
             && !rev.starts_with('-')
@@ -274,38 +270,32 @@ impl Alder {
             return Err(Error::BadRequest(format!("invalid revision: {rev}")));
         }
         let repo = self.repo(root)?;
-        let commit = repo
-            .rev_parse_single(rev)
-            .map_err(|_| Error::NotFound(format!("revision {rev}")))?
-            .object()
-            .map_err(Error::git)?
-            .peel_to_commit()
-            .map_err(Error::git)?;
-        let tree = commit.tree().map_err(Error::git)?;
-        let Some(entry) = tree.lookup_entry_by_path(&clean).map_err(Error::git)? else {
-            return Ok(None);
+        let id = {
+            let commit = repo
+                .rev_parse_single(rev)
+                .map_err(|_| Error::NotFound(format!("revision {rev}")))?
+                .object()
+                .map_err(Error::git)?
+                .peel_to_commit()
+                .map_err(Error::git)?;
+            let tree = commit.tree().map_err(Error::git)?;
+            let Some(entry) = tree.lookup_entry_by_path(&clean).map_err(Error::git)? else {
+                return Ok(None);
+            };
+            if !(entry.mode().is_blob() || entry.mode().is_link()) {
+                return Ok(None);
+            }
+            entry.id().detach()
         };
-        if !(entry.mode().is_blob() || entry.mode().is_link()) {
-            return Ok(None);
-        }
-        let obj = entry.object().map_err(Error::git)?;
-        Ok(Some(obj.detach().data))
+        Ok(Some((repo, id)))
     }
 
     /// A blob by object id (for expanding context in commit diffs).
     pub fn blob(&self, root: &Path, oid: &str) -> Result<fs::FileContent> {
-        Ok(fs::classify(self.blob_bytes(root, oid)?))
-    }
-
-    fn blob_bytes(&self, root: &Path, oid: &str) -> Result<Vec<u8>> {
         let id = gix::ObjectId::from_hex(oid.as_bytes())
             .map_err(|_| Error::BadRequest(format!("invalid object id: {oid}")))?;
         let repo = self.repo(root)?;
-        let obj = repo.find_object(id).map_err(Error::git)?;
-        if obj.kind != gix::object::Kind::Blob {
-            return Err(Error::BadRequest(format!("not a blob: {oid}")));
-        }
-        Ok(obj.detach().data)
+        read_blob_content(&repo, id)
     }
 
     /// Content search; `cancel` is polled so an abandoned search stops early.
@@ -413,6 +403,45 @@ impl Alder {
         repos.insert(root.to_path_buf(), ts);
         Ok(local)
     }
+}
+
+/// Read a git blob as [`fs::FileContent`], checking its uncompressed header
+/// size before inflating the object so multi-hundred-MB blobs never allocate.
+pub(crate) fn read_blob_content(
+    repo: &gix::Repository,
+    id: gix::ObjectId,
+) -> Result<fs::FileContent> {
+    let header = repo.find_header(id).map_err(Error::git)?;
+    if header.kind() != gix::object::Kind::Blob {
+        return Err(Error::BadRequest(format!("not a blob: {id}")));
+    }
+    let size = header.size();
+    if size > fs::MAX_TEXT_BYTES {
+        return Ok(fs::FileContent::TooLarge {
+            size,
+            limit: fs::MAX_TEXT_BYTES,
+        });
+    }
+    let obj = repo.find_object(id).map_err(Error::git)?;
+    Ok(fs::classify(obj.detach().data))
+}
+
+/// Read raw bytes of a git blob for media previews, checking its header size
+/// against [`fs::MAX_RAW_BYTES`] before decompressing.
+fn read_blob_raw(repo: &gix::Repository, id: gix::ObjectId) -> Result<Vec<u8>> {
+    let header = repo.find_header(id).map_err(Error::git)?;
+    if header.kind() != gix::object::Kind::Blob {
+        return Err(Error::BadRequest(format!("not a blob: {id}")));
+    }
+    let size = header.size();
+    if size > fs::MAX_RAW_BYTES {
+        return Err(Error::BadRequest(format!(
+            "too large to preview: {size} bytes (limit {})",
+            fs::MAX_RAW_BYTES
+        )));
+    }
+    let obj = repo.find_object(id).map_err(Error::git)?;
+    Ok(obj.detach().data)
 }
 
 #[cfg(test)]

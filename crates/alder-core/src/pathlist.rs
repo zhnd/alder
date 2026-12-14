@@ -103,14 +103,33 @@ pub fn patch(root: &Path, last: &PathList, changed: &[String]) -> Result<PathLis
     if last.truncated {
         return list_all(root);
     }
-    let changed_at = |path: &str| changed.iter().any(|c| is_at_or_under(path, c));
+    let changed_roots = collapse_prefixes(changed);
+    if changed_roots.is_empty() {
+        return Ok(PathList::new(last.paths.clone(), false));
+    }
+    let changed_set: HashSet<&str> = changed_roots.iter().map(String::as_str).collect();
+    let changed_at = |path: &str| {
+        if changed_set.contains(path) {
+            return true;
+        }
+        let mut cur = path;
+        while let Some((parent, _)) = cur.rsplit_once('/') {
+            if changed_set.contains(parent) {
+                return true;
+            }
+            cur = parent;
+        }
+        false
+    };
     let mut kept: Vec<String> = last
         .paths
         .iter()
         .filter(|p| !changed_at(p.strip_suffix('/').unwrap_or(p)))
         .cloned()
         .collect();
-    let found = on_disk(root, changed);
+    let Some(found) = on_disk(root, &changed_roots, MAX_PATHS) else {
+        return list_all(root);
+    };
     // Folders that may have become empty or stopped being empty: an empty one
     // is listed as `dir/`, one holding anything is implied by its entries.
     let mut dirs: HashSet<String> = found
@@ -118,7 +137,7 @@ pub fn patch(root: &Path, last: &PathList, changed: &[String]) -> Result<PathLis
         .filter(|(_, is_dir)| *is_dir)
         .map(|(p, _)| p.clone())
         .collect();
-    for rel in changed {
+    for rel in &changed_roots {
         let mut dir = rel.as_str();
         while let Some((parent, _)) = dir.rsplit_once('/') {
             dir = parent;
@@ -165,6 +184,9 @@ pub fn patch(root: &Path, last: &PathList, changed: &[String]) -> Result<PathLis
     if kept.len() + added.len() > MAX_PATHS {
         return list_all(root);
     }
+    if added.is_empty() {
+        return Ok(PathList::new(kept, false));
+    }
     if added.len() > MAX_PATCH_INSERTS {
         // many new entries: one sort is cheaper than finding each one's place
         let mut entries: Vec<(String, bool)> = kept
@@ -179,29 +201,52 @@ pub fn patch(root: &Path, last: &PathList, changed: &[String]) -> Result<PathLis
     }
     let mut added: Vec<Entry> = added.into_iter().map(|(p, d)| Entry::new(p, d)).collect();
     added.sort_unstable_by(compare_entries);
-    let listed = |p: &String| match p.strip_suffix('/') {
-        Some(dir) => Entry::new(dir.to_string(), true),
-        None => Entry::new(p.clone(), false),
-    };
+    // Find every insertion index with O(K log N) lazy comparisons, then merge
+    // in a single O(N + K) pass instead of shifting `kept` on every insert.
+    let mut positions = Vec::with_capacity(added.len());
     let mut at = 0;
-    for e in added {
-        // the new entries are in order: each goes after the one before
-        at += kept[at..].partition_point(|p| compare_entries(&listed(p), &e) == Ordering::Less);
-        kept.insert(
-            at,
-            if e.is_dir {
-                format!("{}/", e.path)
-            } else {
-                e.path
-            },
-        );
-        at += 1;
+    for e in &added {
+        at += kept[at..].partition_point(|p| compare_path_to_entry(p, e) == Ordering::Less);
+        positions.push(at);
     }
-    Ok(PathList::new(kept, false))
+    let mut merged = Vec::with_capacity(kept.len() + added.len());
+    let mut kept_it = kept.into_iter();
+    let mut consumed = 0;
+    for (idx, e) in positions.into_iter().zip(added) {
+        if idx > consumed {
+            merged.extend(kept_it.by_ref().take(idx - consumed));
+            consumed = idx;
+        }
+        merged.push(if e.is_dir {
+            format!("{}/", e.path)
+        } else {
+            e.path
+        });
+    }
+    merged.extend(kept_it);
+    Ok(PathList::new(merged, false))
 }
 
 /// Past this many new entries [`patch`] sorts the whole list once.
 const MAX_PATCH_INSERTS: usize = 2_000;
+
+/// Normalize changed paths and drop any path already covered by an ancestor in the list.
+fn collapse_prefixes(changed: &[String]) -> Vec<String> {
+    let mut norm: Vec<&str> = changed
+        .iter()
+        .map(|s| s.trim_end_matches('/'))
+        .filter(|s| !s.is_empty())
+        .collect();
+    norm.sort_unstable();
+    let mut out: Vec<String> = Vec::with_capacity(norm.len());
+    for p in norm {
+        if out.last().is_some_and(|prev| is_at_or_under(p, prev)) {
+            continue;
+        }
+        out.push(p.to_string());
+    }
+    out
+}
 
 /// Whether `path` is `dir` or inside it (both root-relative).
 fn is_at_or_under(path: &str, dir: &str) -> bool {
@@ -210,8 +255,9 @@ fn is_at_or_under(path: &str, dir: &str) -> bool {
 }
 
 /// What [`list_all`] would list at and under each of `changed` now: files,
-/// and folders (marked `true`) whether or not they hold anything.
-fn on_disk(root: &Path, changed: &[String]) -> Vec<(String, bool)> {
+/// and folders (marked `true`) whether or not they hold anything. Returns
+/// `None` if walking exceeds `max_entries`, so the caller falls back to a full walk.
+fn on_disk(root: &Path, changed: &[String], max_entries: usize) -> Option<Vec<(String, bool)>> {
     let in_repo = worktree::in_repository(root);
     let mut found = Vec::new();
     for rel in changed {
@@ -222,6 +268,9 @@ fn on_disk(root: &Path, changed: &[String]) -> Vec<(String, bool)> {
         let Ok(meta) = abs.symlink_metadata() else {
             continue; // gone
         };
+        if found.len() >= max_entries {
+            return None;
+        }
         if !meta.is_dir() {
             found.push((rel.clone(), false));
             continue;
@@ -238,13 +287,16 @@ fn on_disk(root: &Path, changed: &[String]) -> Vec<(String, bool)> {
             if entry.depth() == 0 {
                 continue;
             }
+            if found.len() >= max_entries {
+                return None;
+            }
             let is_dir = entry.file_type().is_some_and(|t| t.is_dir());
             if let Some(rel) = paths::to_rel(root, entry.path()) {
                 found.push((rel, is_dir));
             }
         }
     }
-    found
+    Some(found)
 }
 
 struct FlushOnDrop<'a> {
@@ -425,6 +477,47 @@ fn compare_entries(a: &Entry, b: &Entry) -> Ordering {
         .then_with(|| b.is_dir.cmp(&a.is_dir))
 }
 
+/// Compare a stored path string (trailing `/` for empty dirs) against a parsed
+/// [`Entry`] without allocating `SegKey`s for shared prefix segments.
+fn compare_path_to_entry(path: &str, b: &Entry) -> Ordering {
+    let (raw_path, a_is_dir) = match path.strip_suffix('/') {
+        Some(dir) => (dir, true),
+        None => (path, false),
+    };
+    let mut a_segs = raw_path.split('/').peekable();
+    for d in 0..b.segs.len() {
+        let Some(ra) = a_segs.next() else {
+            return Ordering::Less;
+        };
+        let rb = b.raw(d);
+        if ra == rb {
+            continue;
+        }
+        let ka = if a_segs.peek().is_some() || a_is_dir {
+            1
+        } else {
+            0
+        };
+        let kb = b.kind_at(d);
+        if ka != kb {
+            return kb.cmp(&ka);
+        }
+        let lower = ra.to_lowercase();
+        let a_key = SegKey {
+            raw_start: 0,
+            raw_end: ra.len(),
+            tokens: natural_tokens(&lower),
+            lower,
+        };
+        return compare_segments(&a_key, &b.segs[d]).then_with(|| ra.cmp(rb));
+    }
+    if a_segs.peek().is_some() {
+        Ordering::Greater
+    } else {
+        b.is_dir.cmp(&a_is_dir)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -525,5 +618,46 @@ mod tests {
         w("logs/a.log");
         check(&["logs"]);
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn compare_path_to_entry_matches_compare_entries() {
+        let items = [
+            "empty/",
+            "src/",
+            "src/file2.rs",
+            "src/file10.rs",
+            "src/sub/a.rs",
+            "Src2/",
+            "a.rs",
+            "A.rs",
+            "README.md",
+        ];
+        let entries: Vec<Entry> = items
+            .iter()
+            .map(|p| match p.strip_suffix('/') {
+                Some(d) => Entry::new(d.to_string(), true),
+                None => Entry::new((*p).to_string(), false),
+            })
+            .collect();
+        for (i, p) in items.iter().enumerate() {
+            for (j, b) in entries.iter().enumerate() {
+                assert_eq!(
+                    compare_path_to_entry(p, b),
+                    compare_entries(&entries[i], b),
+                    "mismatch comparing {p} vs {}",
+                    items[j]
+                );
+            }
+        }
+        assert_eq!(
+            collapse_prefixes(&[
+                "src/a.rs".into(),
+                "src".into(),
+                "src/sub/b.rs".into(),
+                "src2/c.rs".into(),
+            ]),
+            vec!["src".to_string(), "src2/c.rs".to_string()]
+        );
     }
 }

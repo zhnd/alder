@@ -12,7 +12,7 @@ use std::path::Path;
 
 use serde::Serialize;
 
-use crate::fs::{FileContent, classify, read_path};
+use crate::fs::{FileContent, read_path};
 use crate::linediff::{LineChanges, line_changes};
 use crate::{Error, Result, gitcli, paths};
 
@@ -240,7 +240,7 @@ pub fn diff(
     old_rel: Option<&str>,
 ) -> Result<FileDiff> {
     let old_lookup = paths::normalize_rel(root, old_rel.unwrap_or(rel))?;
-    let old = head_blob(repo, &old_lookup)?.map(classify);
+    let old = head_file(repo, &old_lookup)?;
     Ok(FileDiff::new(
         rel.to_string(),
         old_rel.map(str::to_string),
@@ -274,7 +274,7 @@ pub fn worktree_file(root: &Path, rel: &str) -> Result<Option<FileContent>> {
     })
 }
 
-fn head_blob(repo: &gix::Repository, rel: &str) -> Result<Option<Vec<u8>>> {
+fn head_file(repo: &gix::Repository, rel: &str) -> Result<Option<FileContent>> {
     let Ok(commit) = repo.head_commit() else {
         return Ok(None); // unborn HEAD: everything is new
     };
@@ -285,8 +285,7 @@ fn head_blob(repo: &gix::Repository, rel: &str) -> Result<Option<Vec<u8>>> {
     if !(entry.mode().is_blob() || entry.mode().is_link()) {
         return Ok(None);
     }
-    let object = entry.object().map_err(Error::git)?;
-    Ok(Some(object.detach().data))
+    Ok(Some(crate::read_blob_content(repo, entry.id().detach())?))
 }
 
 fn parse_status_v2(out: &[u8]) -> Vec<Change> {
