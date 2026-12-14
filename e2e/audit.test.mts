@@ -62,10 +62,16 @@ test("modal dialog captures focus and blocks background review shortcuts", async
   // Pressing `r` while dialog is open must NOT mark the underlying Changes file reviewed
   await browser.keys("r");
   await browser.$('[data-slot="dialog-close"]').click();
-  await browser.$('[role="dialog"]').waitForDisplayed({ reverse: true });
+  await browser.$('[data-slot="dialog-content"]').waitForDisplayed({ reverse: true });
   await browser
     .$("button=标为已阅")
     .waitForDisplayed({ timeoutMsg: "pressing `r` inside SettingsDialog leaked to ChangeReview underneath" });
+
+  // By contrast, a non-modal Popover (which Radix also gives role="dialog") must NOT block review shortcuts
+  await browser.$('button[aria-label="备注"]').click();
+  await browser.$('[data-slot="popover-content"]').waitForDisplayed();
+  await browser.keys("r");
+  await browser.$("button=已审阅").waitForDisplayed({ timeoutMsg: "open Popover wrongly blocked review shortcut `r`" });
 });
 
 test("DiffViewer stays editable across consecutive saves without tearing down editorRef", async () => {

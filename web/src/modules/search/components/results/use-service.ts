@@ -1,7 +1,7 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-
 import type { SearchResult } from "@/api";
+import { hasModalDialog } from "@/lib/dialog";
 
 import { FILE_ROW, MATCH_ROW } from "./constants";
 import type { ResultRow } from "./types";
@@ -87,7 +87,7 @@ export function useService(data: SearchResult, onOpen: (path: string, line: numb
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "F4" || e.metaKey || e.ctrlKey || e.altKey) return;
-      if (document.querySelector('[role="dialog"]')) return;
+      if (hasModalDialog()) return;
       e.preventDefault();
       stepMatch(e.shiftKey ? -1 : 1);
     };

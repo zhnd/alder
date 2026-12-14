@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { api, type FileContent, keys } from "@/api";
+import { hasModalDialog } from "@/lib/dialog";
 import { diffFiles, diffSignature, lineDiffType } from "@/lib/diff-options";
 import { useCodeThemeType } from "@/lib/highlight";
 import { type Preferences, useCodeLineHeight, usePreferences } from "@/lib/state/preferences";
@@ -306,7 +307,7 @@ export function useService({ worktree, path, oldPath, source, dialog, comments, 
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "F7" || e.metaKey || e.ctrlKey || e.altKey) return;
       // Background DiffViewer must not step while a modal dialog (e.g. GitDetailDialog) is on top
-      if (!dialog && document.querySelector('[role="dialog"]')) return;
+      if (!dialog && hasModalDialog()) return;
       e.preventDefault();
       go(e.shiftKey ? -1 : 1);
     };

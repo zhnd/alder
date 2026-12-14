@@ -14,6 +14,18 @@ declare global {
 }
 
 /**
+ * Selector matching open modal dialogs (excluding Radix Popovers, which also
+ * render `role="dialog"` without `aria-modal` or `data-slot="dialog-content"`).
+ */
+export const MODAL_DIALOG_SELECTOR =
+  '[data-slot="dialog-content"], [role="dialog"][aria-modal="true"], [role="alertdialog"]';
+
+/** Whether a modal dialog is currently open on top of the workbench. */
+export function hasModalDialog(): boolean {
+  return document.querySelector(MODAL_DIALOG_SELECTOR) !== null;
+}
+
+/**
  * A native yes / no dialog. When an end-to-end test has set
  * `window.__alderE2E`, its next answer is used instead (no answer left: no)
  * and the message is recorded, so the test can check what was asked.
