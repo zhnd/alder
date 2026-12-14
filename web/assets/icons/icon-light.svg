@@ -10,7 +10,7 @@
     </linearGradient>
   </defs>
   <rect x="50" y="50" width="412" height="412" rx="92" fill="url(#tile-bg-light)" stroke="#16211B" stroke-opacity="0.08" stroke-width="4"/>
-  <g transform="translate(50 50) scale(4.12)">
+  <g transform="translate(10 10) scale(4.92)">
     <path d="M 33 21 L 45.53 21 Q 48.33 21 47.78 23.75 L 37.28 76.25 Q 36.73 79 33.93 79 L 33 79 Q 18.5 79 18.5 64.5 L 18.5 35.5 Q 18.5 21 33 21 Z" fill="#16211B"/>
     <path d="M 66.07 21 L 67 21 Q 81.5 21 81.5 35.5 L 81.5 64.5 Q 81.5 79 67 79 L 54.47 79 Q 51.67 79 52.22 76.25 L 62.72 23.75 Q 63.27 21 66.07 21 Z" fill="#16211B" fill-opacity="0.28"/>
     <path d="M 55.1 24.5 L 44.9 75.5" fill="none" stroke="#D95124" stroke-width="7.4" stroke-linecap="round"/>
