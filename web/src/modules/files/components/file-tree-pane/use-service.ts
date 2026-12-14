@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 import { type Change, queries } from "@/api";
 import { useNavigate } from "@/lib/state/location";
@@ -34,7 +34,13 @@ export function useService() {
   const paths = useQuery(queries.paths(worktree));
   const changes = useQuery(queries.changes(worktree));
   const actions = useExplorerActions(worktree, changes.data);
-  const fileCount = paths.data?.paths.filter((p) => !p.endsWith("/")).length;
+  const fileCount = useMemo(() => {
+    const list = paths.data?.paths;
+    if (!list) return undefined;
+    let count = 0;
+    for (let i = 0; i < list.length; i++) if (!list[i].endsWith("/")) count++;
+    return count;
+  }, [paths.data]);
   const [collapse, setCollapse] = useState(0);
   const collapseAll = () => setCollapse((n) => n + 1);
   const [create, setCreate] = useState<{ kind: "file" | "dir"; n: number } | null>(null);

@@ -198,15 +198,31 @@ export function useService() {
     api.reveal(worktree, relPath).catch((e) => toast.error("无法在 Finder 中显示", { description: e.message }));
   };
 
-  const revealTree = (relPath: string) => {
-    const slash = relPath.lastIndexOf("/");
-    revealInExplorer(slash > 0 ? relPath.slice(0, slash) : relPath);
-  };
+  const revealTree = (relPath: string) => revealInExplorer(relPath);
 
-  const isDirAllReviewed = (dir: ChangeDir) => {
-    const dirFiles = treeOrder(dir);
-    return dirFiles.length > 0 && dirFiles.every((f) => reviewed.has(f.path));
-  };
+  // Precompute directory reviewed status in a single O(N) post-order pass so scrolling never recurses per row
+  const reviewedDirs = useMemo(() => {
+    const set = new Set<ChangeDir>();
+    const walk = (dir: ChangeDir): { count: number; allReviewed: boolean } => {
+      let count = 0;
+      let allReviewed = true;
+      for (const child of dir.dirs.values()) {
+        const sub = walk(child);
+        count += sub.count;
+        if (!sub.allReviewed) allReviewed = false;
+      }
+      for (const file of dir.files) {
+        count += 1;
+        if (!reviewed.has(file.path)) allReviewed = false;
+      }
+      if (count > 0 && allReviewed) set.add(dir);
+      return { count, allReviewed };
+    };
+    for (const g of groups) if (g.tree) walk(g.tree);
+    return set;
+  }, [groups, reviewed]);
+
+  const isDirAllReviewed = (dir: ChangeDir) => reviewedDirs.has(dir);
 
   return {
     worktree,

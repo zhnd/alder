@@ -85,18 +85,24 @@ export function useService({ worktree, list, changes, selected, reveal, collapse
   // built once: `useRef(new Set(...))` would build (and drop) a set of every path on each render
   const [initialPaths] = useState(() => new Set(list.paths));
   const known = useRef(initialPaths);
+  const lastPaths = useRef(list.paths);
   useEffect(() => {
+    if (list.paths === lastPaths.current) return;
+    lastPaths.current = list.paths;
     const next = new Set(list.paths);
     const added: string[] = [];
     const removed: string[] = [];
     for (const p of known.current) if (!next.has(p)) removed.push(p);
     for (const p of next) if (!known.current.has(p)) added.push(p);
     known.current = next;
+    if (added.length === 0 && removed.length === 0) return;
+    const addedDirs = new Set<string>();
+    for (const a of added) for (const d of ancestors(a)) addedDirs.add(`${d}/`);
     const ops: FileTreeBatchOperation[] = [];
     for (const p of removed) {
       if (!model.getItem(p)) continue;
       // an empty folder (`dir/`) that only got contents stays
-      if (p.endsWith("/") && added.some((a) => a.startsWith(p))) continue;
+      if (p.endsWith("/") && addedDirs.has(p)) continue;
       ops.push({ type: "remove", path: p, recursive: true });
     }
     for (const p of added) if (!model.getItem(p)) ops.push({ type: "add", path: p });
