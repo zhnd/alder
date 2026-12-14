@@ -147,8 +147,13 @@ pub async fn git_repo(core: Core<'_>, worktree: String) -> CommandResult<RepoInf
 pub async fn git_branches(
     core: Core<'_>,
     worktree: String,
-) -> CommandResult<Vec<history::BranchInfo>> {
-    with_root(core, worktree, move |_, root| history::branches(root)).await
+    q: String,
+) -> CommandResult<Listing<history::BranchInfo>> {
+    with_root(core, worktree, move |_, root| {
+        let (items, total) = history::branches(root, &q, 500)?;
+        Ok(Listing { items, total })
+    })
+    .await
 }
 
 #[derive(Serialize, ts_rs::TS)]

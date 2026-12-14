@@ -11,8 +11,6 @@ use crate::{Result, gitcli};
 /// Above this many matched refs, fall back to a single prefix scan rather than
 /// passing thousands of ref names on the command line.
 const MAX_FILTERED_REF_ARGS: usize = 512;
-/// Cap local branch listings so repositories with thousands of branches stay responsive.
-const MAX_LOCAL_BRANCHES: usize = 500;
 /// Cap contributor log walks so 100k+ commit monorepos stay fast.
 const MAX_CONTRIBUTOR_COMMITS: usize = 20_000;
 
@@ -227,20 +225,87 @@ fn parse_branches(out: &str) -> Vec<BranchInfo> {
         .collect()
 }
 
-/// Local branches, most recently committed first (with ahead / behind upstream).
-pub fn branches(root: &Path) -> Result<Vec<BranchInfo>> {
-    let count_arg = format!("--count={MAX_LOCAL_BRANCHES}");
-    let out = gitcli::run_string(
-        root,
-        &[
+/// Local branches matching `q`, most recently committed first (with ahead /
+/// behind upstream), capped at `limit` with the total match count returned.
+/// The currently checked-out branch is always pinned into the result when it
+/// matches `q`, even if it is older than the top `limit` branches.
+pub fn branches(root: &Path, q: &str, limit: usize) -> Result<(Vec<BranchInfo>, usize)> {
+    let limit = limit.clamp(1, 500);
+    let q = q.to_lowercase();
+    let names = gitcli::run_string(root, &["for-each-ref", "--format=%(refname)", "refs/heads"])?;
+    let matched: Vec<String> = names
+        .lines()
+        .filter(|full| {
+            let Some(short) = full.strip_prefix("refs/heads/") else {
+                return false;
+            };
+            q.is_empty() || short.to_lowercase().contains(&q)
+        })
+        .map(str::to_string)
+        .collect();
+    let total = matched.len();
+    if total == 0 {
+        return Ok((Vec::new(), 0));
+    }
+
+    let mut page = if q.is_empty() {
+        let count_arg = format!("--count={limit}");
+        let out = gitcli::run_string(
+            root,
+            &[
+                "for-each-ref",
+                "--sort=-committerdate",
+                &count_arg,
+                BRANCH_FMT,
+                "refs/heads",
+            ],
+        )?;
+        parse_branches(&out)
+    } else if matched.len() <= MAX_FILTERED_REF_ARGS {
+        let count_arg = format!("--count={limit}");
+        let mut args = vec![
             "for-each-ref",
             "--sort=-committerdate",
             &count_arg,
             BRANCH_FMT,
-            "refs/heads",
-        ],
-    )?;
-    Ok(parse_branches(&out))
+        ];
+        args.extend(matched.iter().map(String::as_str));
+        let out = gitcli::run_string(root, &args)?;
+        parse_branches(&out)
+    } else {
+        let out = gitcli::run_string(
+            root,
+            &[
+                "for-each-ref",
+                "--sort=-committerdate",
+                BRANCH_FMT,
+                "refs/heads",
+            ],
+        )?;
+        parse_branches(&out)
+            .into_iter()
+            .filter(|b| b.name.to_lowercase().contains(&q))
+            .take(limit)
+            .collect()
+    };
+
+    // Ensure the checked-out HEAD branch is never dropped by `--count` when it matches `q`.
+    if let Some(pos) = page.iter().position(|b| b.current) {
+        if pos > 0 {
+            let cur = page.remove(pos);
+            page.insert(0, cur);
+        }
+    } else if let Ok(head_ref) = gitcli::run_string(root, &["symbolic-ref", "-q", "HEAD"])
+        && let Some(short) = head_ref.strip_prefix("refs/heads/")
+        && (q.is_empty() || short.to_lowercase().contains(&q))
+        && let Ok(out) = gitcli::run_string(root, &["for-each-ref", BRANCH_FMT, &head_ref])
+        && let Some(cur) = parse_branches(&out).into_iter().next()
+    {
+        page.insert(0, cur);
+        page.truncate(limit);
+    }
+
+    Ok((page, total))
 }
 
 /// Remote branches matching `q`, most recent first (thousands in real repos).
@@ -564,6 +629,60 @@ mod tests {
         assert_eq!(v2_total, 1);
         assert_eq!(v2_tags[0].name, "v2.0.0");
         assert!(v2_tags[0].annotated);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn local_branches_return_total_support_search_and_pin_head() {
+        let root =
+            std::env::temp_dir().join(format!("alder-local-branches-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        git(&root, &["init", "-q", "-b", "old-main"]);
+        fs::write(root.join("a.txt"), "1\n").unwrap();
+        git(&root, &["add", "."]);
+        let commit_at = |msg: &str, ts: &str| {
+            let st = Command::new("git")
+                .args([
+                    "-c",
+                    "user.name=t",
+                    "-c",
+                    "user.email=t@t",
+                    "-c",
+                    "commit.gpgsign=false",
+                    "commit",
+                    "--allow-empty",
+                    "-qm",
+                    msg,
+                ])
+                .env("GIT_AUTHOR_DATE", ts)
+                .env("GIT_COMMITTER_DATE", ts)
+                .current_dir(&root)
+                .status()
+                .unwrap();
+            assert!(st.success());
+        };
+        commit_at("oldest", "1700000000 +0000");
+        git(&root, &["checkout", "-qb", "newer-1"]);
+        commit_at("newer 1", "1700000100 +0000");
+        git(&root, &["checkout", "-qb", "newer-2"]);
+        commit_at("newer 2", "1700000200 +0000");
+        // Check out the oldest branch so it falls outside `--count=2` by committerdate
+        git(&root, &["checkout", "-q", "old-main"]);
+
+        let (page, total) = branches(&root, "", 2).unwrap();
+        assert_eq!(total, 3);
+        assert_eq!(page.len(), 2);
+        assert_eq!(page[0].name, "old-main");
+        assert!(page[0].current);
+        assert_eq!(page[1].name, "newer-2");
+
+        // Searching finds branches outside the top page
+        let (found, found_total) = branches(&root, "newer-1", 10).unwrap();
+        assert_eq!(found_total, 1);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].name, "newer-1");
 
         let _ = fs::remove_dir_all(&root);
     }
