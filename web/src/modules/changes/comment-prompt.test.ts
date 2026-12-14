@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { commentsPrompt, sortComments } from "./comment-prompt";
+import { commentsPrompt, groupCommentsByRound, sortComments } from "./comment-prompt";
 import type { ReviewComment } from "./comments-store.ts";
 
 function makeComment(overrides: Partial<ReviewComment> = {}): ReviewComment {
@@ -88,4 +88,26 @@ test("commentsPrompt supports general notes, file-level comments, English, and c
 
   const compact = commentsPrompt("/repo", comments, "compact");
   assert.equal(compact, "- [General]: Add unit tests\n- @src/a.ts: Split module\n- @src/a.ts#L4-L6: Rename foo\n");
+});
+
+test("groupCommentsByRound orders newest rounds first and counts addressed items", () => {
+  const list = [
+    makeComment({ id: "r1a", path: "a.ts", status: "sent", round: 1, sentAt: 1000, addressed: "lines" }),
+    makeComment({ id: "r1b", path: "b.ts", status: "sent", round: 1, sentAt: 1000 }),
+    makeComment({ id: "r2a", path: "a.ts", status: "sent", round: 2, sentAt: 2000, addressed: "file" }),
+    makeComment({ id: "old", path: "c.ts", status: "sent", sentAt: 500 }),
+  ];
+  const rounds = groupCommentsByRound(list);
+  assert.deepEqual(
+    rounds.map((r) => ({ round: r.round, count: r.comments.length, addressed: r.addressedCount, sentAt: r.sentAt })),
+    [
+      { round: 2, count: 1, addressed: 1, sentAt: 2000 },
+      { round: 1, count: 2, addressed: 1, sentAt: 1000 },
+      { round: 0, count: 1, addressed: 0, sentAt: 500 },
+    ],
+  );
+  assert.deepEqual(
+    rounds[1].files.map((f) => f.path),
+    ["a.ts", "b.ts"],
+  );
 });

@@ -3,6 +3,59 @@ import type { PromptFormat } from "@/lib/state/preferences";
 import type { ReviewComment } from "./comments-store";
 import { splitSuggestions } from "./libs";
 
+export type CommentFileGroup = { path: string; comments: ReviewComment[] };
+
+export type CommentRoundGroup = {
+  /** 1-based round number, or `0` for legacy sent/resolved comments without a round. */
+  round: number;
+  sentAt: number | null;
+  comments: ReviewComment[];
+  files: CommentFileGroup[];
+  addressedCount: number;
+};
+
+/** Group comments by path preserving first-seen path order. */
+export function groupCommentsByPath(list: ReviewComment[]): CommentFileGroup[] {
+  const by = new Map<string, ReviewComment[]>();
+  for (const c of list) {
+    const arr = by.get(c.path);
+    if (arr) arr.push(c);
+    else by.set(c.path, [c]);
+  }
+  return [...by.entries()].map(([path, comments]) => ({ path, comments }));
+}
+
+/**
+ * Group sent or resolved comments into review rounds (newest round first),
+ * with files grouped inside each round.
+ */
+export function groupCommentsByRound(list: ReviewComment[]): CommentRoundGroup[] {
+  const by = new Map<number, ReviewComment[]>();
+  for (const c of list) {
+    const key = c.round ?? 0;
+    const arr = by.get(key);
+    if (arr) arr.push(c);
+    else by.set(key, [c]);
+  }
+  return [...by.entries()]
+    .sort(([a], [b]) => b - a)
+    .map(([round, comments]) => {
+      let sentAt: number | null = null;
+      let addressedCount = 0;
+      for (const c of comments) {
+        if (c.sentAt && (sentAt === null || c.sentAt > sentAt)) sentAt = c.sentAt;
+        if (c.addressed) addressedCount += 1;
+      }
+      return {
+        round,
+        sentAt,
+        comments,
+        files: groupCommentsByPath(comments),
+        addressedCount,
+      };
+    });
+}
+
 /** The fence language for a path, by extension ("ts", "rs"); none when unknown. */
 function fenceLang(path: string) {
   const name = path.slice(path.lastIndexOf("/") + 1);

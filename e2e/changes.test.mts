@@ -255,10 +255,14 @@ test("comments lifecycle: file comment, general note, copy to sent, and resolve"
   const copied = await browser.execute(() => (window as unknown as { __copied?: string }).__copied ?? "");
   assert.equal(copied, "- [General]: Add tests\n- @a.txt: Check edge cases\n");
 
-  // File comment card now displays the "待验证" badge
+  // File comment card now displays the "待验证" badge and round 1 tag
   await browser.$("span=待验证").waitForDisplayed();
+  await browser.$("span=第 1 轮").waitForDisplayed();
 
-  // Open CommentsPanel (auto-selects 待验 tab) and resolve all
+  // Agent edits the commented file on disk: CommentsPanel should surface "文件已改" and round grouping
+  write("a.txt", "after\nagent-fix\n");
+
+  // Open CommentsPanel (auto-selects 待验 tab), verify round 1 + addressed signal, and resolve all
   await sentTrigger.click();
   await browser.waitUntil(
     () =>
@@ -270,6 +274,10 @@ test("comments lifecycle: file comment, general note, copy to sent, and resolve"
       }),
     { timeout: 5_000, timeoutMsg: "Sent CommentsPanel popover did not position on screen" },
   );
+  await browser.$("span=文件已改").waitForDisplayed({
+    timeout: 10_000,
+    timeoutMsg: "agent edit on a.txt did not mark sent comment as addressed",
+  });
   await browser.$("button*=全部标为已解决").click();
   await browser.$('button[aria-label="2 已解决"]').waitForDisplayed({
     timeoutMsg: "comments did not transition to resolved",

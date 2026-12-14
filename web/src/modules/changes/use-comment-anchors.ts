@@ -3,7 +3,7 @@ import { useEffect, useMemo } from "react";
 
 import { api, type FileContent, keys } from "@/api";
 
-import { isActiveComment, type ReviewComment, useComments, useCommentsStore } from "./comments-store";
+import { commentStatus, isActiveComment, type ReviewComment, useComments, useCommentsStore } from "./comments-store";
 import { locate, splitLines } from "./libs";
 
 const text = (c: FileContent | null | undefined) => (c?.kind === "text" ? splitLines(c.content) : null);
@@ -18,16 +18,18 @@ const text = (c: FileContent | null | undefined) => (c?.kind === "text" ? splitL
 export function useCommentAnchors(worktree: string, path: string, oldPath: string | null) {
   const all = useComments(worktree);
   const move = useCommentsStore((s) => s.move);
+  const syncLineAddressed = useCommentsStore((s) => s.syncLineAddressed);
   const diff = useQuery({
     queryKey: keys.diff(worktree, path),
     queryFn: () => api.diff(worktree, path, oldPath),
     enabled: path !== "",
   });
 
-  const { moves, outdated } = useMemo(() => {
+  const { moves, outdated, addressedSentIds } = useMemo(() => {
     const moves: { id: string; start: number; end: number }[] = [];
     const outdated: ReviewComment[] = [];
-    if (!diff.data) return { moves, outdated };
+    const addressedSentIds: string[] = [];
+    if (!diff.data) return { moves, outdated, addressedSentIds };
     const sides = { additions: text(diff.data.new), deletions: text(diff.data.old) };
     for (const c of all) {
       if (c.path !== path || c.start === 0 || !isActiveComment(c)) continue;
@@ -35,15 +37,21 @@ export function useCommentAnchors(worktree: string, path: string, oldPath: strin
       if (!lines) continue;
       const quoted = splitLines(c.code);
       const at = locate(lines, quoted, c.start);
-      if (at === null) outdated.push(c);
-      else if (at !== c.start) moves.push({ id: c.id, start: at, end: at + quoted.length - 1 });
+      if (at === null) {
+        outdated.push(c);
+        if (commentStatus(c) === "sent") addressedSentIds.push(c.id);
+      } else if (at !== c.start) moves.push({ id: c.id, start: at, end: at + quoted.length - 1 });
     }
-    return { moves, outdated };
+    return { moves, outdated, addressedSentIds };
   }, [all, path, diff.data]);
 
   useEffect(() => {
     if (moves.length > 0) move(worktree, moves);
   }, [moves, move, worktree]);
+
+  useEffect(() => {
+    if (diff.data && path) syncLineAddressed(worktree, path, addressedSentIds);
+  }, [diff.data, worktree, path, addressedSentIds, syncLineAddressed]);
 
   return outdated;
 }

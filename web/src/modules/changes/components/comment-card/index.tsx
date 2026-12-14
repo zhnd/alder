@@ -28,35 +28,64 @@ export function CommentCard(props: CommentCardProps) {
     parts,
     hasCode,
   } = useService(props);
+  const likelyAddressed = status === "sent" && outdated;
   return (
     <div
       className={cn(
         "group/comment rounded-md border bg-island px-3 py-2 font-sans",
-        status === "sent" && "border-caution/35",
+        likelyAddressed && "border-git-add/40",
+        !likelyAddressed && status === "sent" && "border-caution/35",
         status === "resolved" && "opacity-70",
       )}
     >
       <div className="flex items-center gap-2 text-[11.5px] text-muted-foreground">
         <span>{hasCode && comment.side === "deletions" ? `旧代码${lines}` : lines}</span>
         <TimeLabel sec={Math.floor(comment.createdAt / 1000)} />
-        {status === "sent" && (
+        {comment.round && status !== "pending" && (
+          <span className="rounded bg-chrome-hover px-1.5 py-0.5 text-[10.5px] text-muted-foreground">
+            第 {comment.round} 轮
+          </span>
+        )}
+        {likelyAddressed ? (
+          <span
+            className="rounded bg-git-add/12 px-1.5 py-0.5 text-[10.5px] font-medium text-git-add"
+            title="发给 agent 后这几行代码已发生改动，核验无误后可点击确认解决"
+          >
+            可能已处理
+          </span>
+        ) : status === "sent" ? (
           <span
             className="rounded bg-caution-soft px-1.5 py-0.5 text-[10.5px] font-medium text-caution"
             title="已复制发给 agent，待核验修改结果"
           >
             待验证
           </span>
-        )}
+        ) : null}
         {status === "resolved" && (
           <span className="rounded bg-git-add/12 px-1.5 py-0.5 text-[10.5px] font-medium text-git-add">已解决</span>
         )}
-        {outdated && (
+        {outdated && !likelyAddressed && (
           <span className="text-caution" title="写评论之后，这几行代码被改掉了，在文件里找不到原样">
             已过时
           </span>
         )}
         {!editing && (
-          <span className="ml-auto flex opacity-0 transition-opacity group-hover/comment:opacity-100 focus-within:opacity-100">
+          <span
+            className={cn(
+              "ml-auto flex items-center gap-0.5 transition-opacity",
+              likelyAddressed ? "opacity-100" : "opacity-0 group-hover/comment:opacity-100 focus-within:opacity-100",
+            )}
+          >
+            {likelyAddressed && (
+              <button
+                type="button"
+                onClick={toggleResolved}
+                className="mr-1 flex h-6 items-center gap-1 rounded bg-git-add/12 px-2 text-[11.5px] font-medium text-git-add hover:bg-git-add/20"
+              >
+                <Check className="size-3" />
+                确认解决
+              </button>
+            )}
             <button
               type="button"
               aria-label="复制此条评论"

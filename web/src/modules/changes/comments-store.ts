@@ -7,6 +7,13 @@ import { type ByWorktree, patchWorktree } from "@/lib/state/worktrees";
 /** Lifecycle of a review comment: pending (to send), sent (awaiting verification), or resolved. */
 export type CommentStatus = "pending" | "sent" | "resolved";
 
+/**
+ * Signal that the agent edited code after a comment was sent:
+ * - `"lines"`: the exact commented lines no longer appear unchanged in the file;
+ * - `"file"`: the file containing the comment changed on disk since `sentAt`.
+ */
+export type AddressedKind = "file" | "lines";
+
 /** A review comment on lines, a whole file (`start === 0`), or the whole worktree (`path === ""`), for the agent. */
 export type ReviewComment = {
   id: string;
@@ -25,6 +32,10 @@ export type ReviewComment = {
   status?: CommentStatus;
   /** Epoch ms when the comment was last copied/sent to an agent. */
   sentAt?: number;
+  /** 1-based review round assigned when copied/sent as a batch to an agent. */
+  round?: number;
+  /** Automatic signal that the agent edited this comment's file or lines after it was sent. */
+  addressed?: AddressedKind;
 };
 
 /** Status of a comment, defaulting legacy entries without `status` to `"pending"`. */
@@ -42,7 +53,20 @@ export const isFileComment = (c: Pick<ReviewComment, "path" | "start">): boolean
 /** Whether a comment targets the whole worktree rather than a specific file. */
 export const isGeneralComment = (c: Pick<ReviewComment, "path">): boolean => c.path === "";
 
-export type StatusSnapshot = { id: string; status?: CommentStatus; sentAt?: number };
+export {
+  type CommentFileGroup,
+  type CommentRoundGroup,
+  groupCommentsByPath,
+  groupCommentsByRound,
+} from "./comment-prompt";
+
+export type StatusSnapshot = {
+  id: string;
+  status?: CommentStatus;
+  sentAt?: number;
+  round?: number;
+  addressed?: AddressedKind;
+};
 
 type CommentsState = { comments: ReviewComment[] };
 
@@ -55,8 +79,12 @@ type CommentsStore = {
   remove: (worktree: string, id: string) => void;
   /** The commented lines were found elsewhere in the file (the agent moved them): follow them. */
   move: (worktree: string, moves: { id: string; start: number; end: number }[]) => void;
-  /** Mark copied comments as sent to the agent (awaiting verification). */
+  /** Mark copied comments as sent to the agent (awaiting verification), assigning the next round. */
   markSent: (worktree: string, ids: string[]) => void;
+  /** Record that the agent modified these files on disk so matching sent comments surface as possibly addressed. */
+  markFileTouched: (worktree: string, paths: string[]) => void;
+  /** Sync exact line-level addressed signals for sent line comments on `path`. */
+  syncLineAddressed: (worktree: string, path: string, outdatedSentIds: string[]) => void;
   /** Change one comment's lifecycle status. */
   setStatus: (worktree: string, id: string, status: CommentStatus) => void;
   /** Change several comments' lifecycle status at once. */
@@ -114,11 +142,43 @@ export const useCommentsStore = create<CommentsStore>()(
             if (ids.length === 0) return null;
             const target = new Set(ids);
             const now = Date.now();
+            const nextRound = s.comments.reduce((m, c) => Math.max(m, c.round ?? 0), 0) + 1;
             let changed = false;
             const comments = s.comments.map((c) => {
               if (!target.has(c.id)) return c;
               changed = true;
-              return { ...c, status: "sent" as const, sentAt: now };
+              return { ...c, status: "sent" as const, sentAt: now, round: nextRound, addressed: undefined };
+            });
+            return changed ? { comments } : null;
+          }),
+        markFileTouched: (worktree, paths) =>
+          update(worktree, (s) => {
+            if (paths.length === 0) return null;
+            const touched = new Set(paths);
+            let changed = false;
+            const comments = s.comments.map((c) => {
+              if (commentStatus(c) !== "sent" || !c.path || !touched.has(c.path) || c.addressed) return c;
+              changed = true;
+              return { ...c, addressed: "file" as const };
+            });
+            return changed ? { comments } : null;
+          }),
+        syncLineAddressed: (worktree, path, outdatedSentIds) =>
+          update(worktree, (s) => {
+            const outdated = new Set(outdatedSentIds);
+            let changed = false;
+            const comments = s.comments.map((c) => {
+              if (c.path !== path || c.start === 0 || commentStatus(c) !== "sent") return c;
+              if (outdated.has(c.id)) {
+                if (c.addressed === "lines") return c;
+                changed = true;
+                return { ...c, addressed: "lines" as const };
+              }
+              if (c.addressed === "lines") {
+                changed = true;
+                return { ...c, addressed: undefined };
+              }
+              return c;
             });
             return changed ? { comments } : null;
           }),
@@ -126,9 +186,18 @@ export const useCommentsStore = create<CommentsStore>()(
           update(worktree, (s) => {
             const c = s.comments.find((x) => x.id === id);
             if (!c || commentStatus(c) === status) return null;
+            const nextRound =
+              status === "sent"
+                ? (c.round ?? s.comments.reduce((m, x) => Math.max(m, x.round ?? 0), 0) + 1)
+                : status === "pending"
+                  ? undefined
+                  : c.round;
             const sentAt = status === "sent" ? (c.sentAt ?? Date.now()) : status === "pending" ? undefined : c.sentAt;
+            const addressed = status === "pending" ? undefined : status === "sent" ? undefined : c.addressed;
             return {
-              comments: s.comments.map((x) => (x.id === id ? { ...x, status, sentAt } : x)),
+              comments: s.comments.map((x) =>
+                x.id === id ? { ...x, status, sentAt, round: nextRound, addressed } : x,
+              ),
             };
           }),
         setStatusMany: (worktree, ids, status) =>
@@ -136,12 +205,15 @@ export const useCommentsStore = create<CommentsStore>()(
             if (ids.length === 0) return null;
             const target = new Set(ids);
             const now = Date.now();
+            const nextRound = s.comments.reduce((m, x) => Math.max(m, x.round ?? 0), 0) + 1;
             let changed = false;
             const comments = s.comments.map((c) => {
               if (!target.has(c.id) || commentStatus(c) === status) return c;
               changed = true;
               const sentAt = status === "sent" ? (c.sentAt ?? now) : status === "pending" ? undefined : c.sentAt;
-              return { ...c, status, sentAt };
+              const round = status === "sent" ? (c.round ?? nextRound) : status === "pending" ? undefined : c.round;
+              const addressed = status === "pending" || status === "sent" ? undefined : c.addressed;
+              return { ...c, status, sentAt, round, addressed };
             });
             return changed ? { comments } : null;
           }),
@@ -154,7 +226,7 @@ export const useCommentsStore = create<CommentsStore>()(
               const snap = map.get(c.id);
               if (!snap) return c;
               changed = true;
-              return { ...c, status: snap.status, sentAt: snap.sentAt };
+              return { ...c, status: snap.status, sentAt: snap.sentAt, round: snap.round, addressed: snap.addressed };
             });
             return changed ? { comments } : null;
           }),
