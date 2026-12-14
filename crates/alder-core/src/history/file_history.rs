@@ -23,7 +23,8 @@ pub fn file_history(
     skip: usize,
     limit: usize,
 ) -> Result<(Vec<FileHistoryEntry>, bool)> {
-    paths::join(root, path)?;
+    let clean = paths::normalize_rel(root, path)?;
+    let pathspec = format!(":(literal){clean}");
     let limit = limit.clamp(1, 1000);
     let fmt = format!("--format={RS}{SUMMARY_FMT}");
     let (skip_s, n_s) = (
@@ -43,7 +44,7 @@ pub fn file_history(
             &fmt,
             "HEAD",
             "--",
-            path,
+            &pathspec,
         ],
     )?;
     let mut entries = Vec::new();
@@ -55,13 +56,24 @@ pub fn file_history(
         let Some(commit) = parse_summaries(&format!("{head}{RS}")).pop() else {
             continue;
         };
-        let line = files.lines().find(|l| !l.trim().is_empty()).unwrap_or("");
-        let cols: Vec<&str> = line.split('\t').collect();
-        let status = cols
-            .first()
-            .map_or("M", |s| &s[..1.min(s.len())])
-            .to_string();
-        let file_path = cols.last().copied().unwrap_or(path).to_string();
+        let (status, file_path) = match files.lines().find(|l| !l.trim().is_empty()) {
+            Some(line) => {
+                let cols: Vec<&str> = line.split('\t').collect();
+                let st = cols
+                    .first()
+                    .filter(|s| !s.is_empty())
+                    .map_or("M", |s| &s[..1])
+                    .to_string();
+                let fp = cols
+                    .last()
+                    .copied()
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(&clean)
+                    .to_string();
+                (st, fp)
+            }
+            None => ("M".to_string(), clean.clone()),
+        };
         entries.push(FileHistoryEntry {
             commit,
             path: file_path,
@@ -71,4 +83,43 @@ pub fn file_history(
     let more = entries.len() > limit;
     entries.truncate(limit);
     Ok((entries, more))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::process::Command;
+
+    #[test]
+    fn bracket_path_returns_history() {
+        let dir = std::env::temp_dir().join(format!("alder-fhist-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("app/users/[id]")).unwrap();
+        let git = |args: &[&str]| {
+            let st = Command::new("git")
+                .current_dir(&dir)
+                .args(args)
+                .status()
+                .unwrap();
+            assert!(st.success(), "git {args:?} failed");
+        };
+        git(&["init", "-q"]);
+        fs::write(dir.join("app/users/[id]/page.tsx"), "export default 1;\n").unwrap();
+        git(&["add", "."]);
+        git(&[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "commit",
+            "-qm",
+            "add route",
+        ]);
+        let (entries, more) = file_history(&dir, "app/users/[id]/page.tsx", 0, 20).unwrap();
+        assert!(!more);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].path, "app/users/[id]/page.tsx");
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

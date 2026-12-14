@@ -21,6 +21,8 @@ fn git_command(cwd: &Path, args: &[&str]) -> Command {
         .arg(cwd)
         // read-only tool: never take index.lock, so we can't block the agent's git
         .env("GIT_OPTIONAL_LOCKS", "0")
+        // keep git's porcelain/tracking output (e.g. ahead/behind/gone) in English
+        .env("LC_ALL", "C")
         .args(["-c", "core.quotepath=off"])
         .args(args);
     #[cfg(windows)]

@@ -27,8 +27,8 @@ pub struct Blame {
 
 /// Blame of the working-tree file (uncommitted lines included).
 pub fn blame(root: &Path, path: &str) -> Result<Blame> {
-    paths::join(root, path)?;
-    let out = gitcli::run_string(root, &["blame", "--porcelain", "-w", "--", path])?;
+    let clean = paths::normalize_rel(root, path)?;
+    let out = gitcli::run_string(root, &["blame", "--porcelain", "-w", "--", &clean])?;
     Ok(parse_blame(&out))
 }
 

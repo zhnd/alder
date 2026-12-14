@@ -146,8 +146,8 @@ pub fn log(
     args.push("--");
     let path_arg;
     if let Some(p) = filter.path.as_deref().filter(|s| !s.is_empty()) {
-        paths::join(root, p)?;
-        path_arg = p.to_string();
+        let clean = paths::normalize_rel(root, p)?;
+        path_arg = format!(":(literal){clean}");
         args.push(&path_arg);
     }
     let out = gitcli::run_string(root, &args)?;
@@ -171,11 +171,11 @@ pub fn log(
 /// following the lines through edits: WebStorm "Show History for Selection",
 /// GitLens "Line History".
 pub fn line_history(root: &Path, path: &str, start: u32, end: u32) -> Result<Vec<CommitSummary>> {
-    paths::join(root, path)?;
+    let clean = paths::normalize_rel(root, path)?;
     if start == 0 || end < start {
         return Err(Error::BadRequest("invalid line range".into()));
     }
-    let range = format!("-L{start},{end}:{path}");
+    let range = format!("-L{start},{end}:{clean}");
     let fmt = format!("--format={SUMMARY_FMT}");
     let out = gitcli::run_string(
         root,
