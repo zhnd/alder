@@ -1,0 +1,740 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Alder · X3 心材切面精修对比</title>
+  <style>
+    :root {
+      --background: #eceee9;
+      --card: #fdfdfb;
+      --border: rgba(20, 26, 22, 0.1);
+      --foreground: #171a18;
+      --muted-foreground: #5f6661;
+      --secondary: #e5e8e2;
+      --secondary-foreground: #2c332e;
+      --primary: #151e19;
+      --primary-foreground: #f6f6f3;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --background: #121311;
+        --card: #1b1c1a;
+        --border: rgba(255, 255, 255, 0.09);
+        --foreground: #f1f2ee;
+        --muted-foreground: #9ba19c;
+        --secondary: #262925;
+        --secondary-foreground: #dce0db;
+        --primary: #f1f2ee;
+        --primary-foreground: #141614;
+      }
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 0;
+      background: var(--background);
+      color: var(--foreground);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+      -webkit-font-smoothing: antialiased;
+      line-height: 1.5;
+    }
+
+    .container {
+      max-width: 1024px;
+      margin: 0 auto;
+      padding: 28px 24px 40px;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 20px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .header-copy { max-width: 560px; }
+    .badges { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+    .badge {
+      font-size: 12px;
+      font-weight: 500;
+      padding: 2px 9px;
+      border-radius: 999px;
+      background: var(--secondary);
+      color: var(--secondary-foreground);
+    }
+    .muted { color: var(--muted-foreground); font-size: 12px; }
+    h1 { margin: 0 0 6px; font-size: 24px; font-weight: 600; letter-spacing: -0.02em; }
+    .lead { margin: 0; font-size: 13.5px; color: var(--muted-foreground); }
+
+    .palette-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 8px;
+    }
+    @media (min-width: 900px) {
+      .palette-wrap { align-items: flex-end; }
+    }
+    .palette-tabs {
+      display: inline-flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      padding: 4px;
+      border-radius: 12px;
+      background: var(--card);
+      border: 1px solid var(--border);
+    }
+    .palette-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border: 0;
+      background: transparent;
+      color: var(--muted-foreground);
+      font-size: 12px;
+      font-weight: 500;
+      padding: 6px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background 140ms ease, color 140ms ease;
+    }
+    .palette-btn:hover { color: var(--foreground); }
+    .palette-btn.active {
+      background: var(--primary);
+      color: var(--primary-foreground);
+    }
+    .swatch {
+      width: 10px;
+      height: 10px;
+      border-radius: 999px;
+      display: inline-block;
+    }
+
+    .panel {
+      border-radius: 16px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      padding: 20px;
+    }
+
+    .panel-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .panel-title { font-size: 12.5px; font-weight: 600; }
+
+    .btn-subtle {
+      border: 1px solid var(--border);
+      background: var(--secondary);
+      color: var(--secondary-foreground);
+      font-size: 12px;
+      padding: 5px 10px;
+      border-radius: 7px;
+      cursor: pointer;
+    }
+    .btn-subtle:hover { opacity: 0.85; }
+
+    .dock-stage {
+      border-radius: 12px;
+      padding: 20px 16px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 16px;
+      overflow-x: auto;
+      transition: background 200ms ease;
+    }
+
+    .menubar-strip {
+      width: 100%;
+      max-width: 520px;
+      border-radius: 8px;
+      padding: 6px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      backdrop-filter: blur(14px);
+    }
+    .menubar-left, .menubar-right {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .dock-pill {
+      display: inline-flex;
+      align-items: flex-end;
+      gap: 14px;
+      padding: 10px 16px;
+      border-radius: 18px;
+      border: 1px solid rgba(255, 255, 255, 0.58);
+      backdrop-filter: blur(18px);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.14);
+    }
+    .dock-group { display: flex; align-items: flex-end; gap: 14px; }
+    .dock-sep { width: 1px; height: 36px; align-self: center; background: rgba(120, 120, 120, 0.28); }
+    .dock-item { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+    .dock-icon {
+      transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+      cursor: pointer;
+    }
+    .dock-icon:hover { transform: translateY(-5px) scale(1.12); }
+    .dock-label {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 500;
+    }
+
+    .neighbor {
+      width: 48px;
+      height: 48px;
+      border-radius: 11px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      opacity: 0.78;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 20px;
+    }
+    @media (min-width: 860px) {
+      .grid { grid-template-columns: 1fr 1fr; }
+    }
+
+    .card {
+      border-radius: 16px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 18px;
+    }
+    .card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+    .card-title { margin: 0; font-size: 15.5px; font-weight: 600; letter-spacing: -0.01em; }
+    .card-desc { margin: 0; font-size: 12.5px; color: var(--muted-foreground); }
+
+    .preview-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 4px 0;
+    }
+    .tiles { display: flex; align-items: center; gap: 16px; }
+    .tile-col { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+    .scale-ladder { display: flex; align-items: flex-end; gap: 10px; padding-bottom: 18px; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+    .lockup-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .lockup {
+      border-radius: 12px;
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .wordmark {
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
+
+    .symbol-bar {
+      border-radius: 12px;
+      padding: 8px 12px;
+      background: var(--background);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .symbol-left { display: flex; align-items: center; gap: 8px; }
+    .copy-actions { display: flex; align-items: center; gap: 6px; }
+    .copy-btn {
+      font-size: 12px;
+      padding: 4px 9px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--muted-foreground);
+      cursor: pointer;
+    }
+    .copy-btn:hover {
+      background: var(--secondary);
+      color: var(--foreground);
+    }
+
+    .icon-shadow { filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.18)); }
+    .icon-shadow-sm { filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.12)); }
+
+    .toast {
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 500;
+      background: var(--primary);
+      color: var(--primary-foreground);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 200ms ease;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="header-copy">
+        <div class="badges">
+          <span class="badge">X3 精修轮</span>
+          <span class="muted">斜角 · 错位 · 刀锋 · 曲率</span>
+        </div>
+        <h1>X3 · 心材切面 4 个细抠变体</h1>
+        <p class="lead">
+          所有切角均做了 C1 相切圆角与光学居中校准（中心严格落在 50,50）。重点对比四个决定高级感的微变量：对齐 vs 错位、齐平 vs 出鞘、角度陡缓、外框圆润度。
+        </p>
+      </div>
+
+      <div class="palette-wrap">
+        <span class="muted">底色精调（对比深绿浓淡与炭黑）</span>
+        <div id="palette-tabs" class="palette-tabs">
+          <button data-palette="pine" class="palette-btn">
+            <span class="swatch" style="background:#151E19; border:1px solid #E25B2D;"></span>深炭墨绿
+          </button>
+          <button data-palette="forest" class="palette-btn">
+            <span class="swatch" style="background:#152A21; border:1px solid #E25B2D;"></span>浓森绿
+          </button>
+          <button data-palette="charcoal" class="palette-btn">
+            <span class="swatch" style="background:#181918; border:1px solid #E25B2D;"></span>暖炭黑
+          </button>
+          <button data-palette="mono" class="palette-btn">
+            <span class="swatch" style="background:#151615; border:1px solid #888;"></span>纯单色
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <section class="panel">
+      <div class="panel-top">
+        <div class="panel-title">实景检验：macOS Dock + 极小单色菜单栏（Template Icon）</div>
+        <button id="dock-theme-toggle" class="btn-subtle">切换浅/深壁纸</button>
+      </div>
+
+      <div id="dock-stage" class="dock-stage" style="background: linear-gradient(135deg, #dce1da 0%, #c8d0c7 50%, #bcc6bf 100%);">
+        <div id="menubar-strip" class="menubar-strip" style="background: rgba(255,255,255,0.62); color: #1b1d1c;">
+          <div class="menubar-left">
+            <span style="font-weight:600;">Alder</span>
+            <span style="opacity:0.65;">文件</span>
+            <span style="opacity:0.65;">显示</span>
+            <span style="opacity:0.65;">Git</span>
+          </div>
+          <div id="menubar-icons" class="menubar-right"></div>
+        </div>
+
+        <div id="dock-pill" class="dock-pill" style="background: rgba(255,255,255,0.48);">
+          <div class="dock-item">
+            <div class="dock-icon neighbor icon-shadow-sm" style="background: linear-gradient(180deg, #2b2d30 0%, #1b1c1e 100%); border: 1px solid rgba(255,255,255,0.12);">
+              <span class="mono" style="font-size:12px; font-weight:600; color:#a1a8b0;">&gt;_</span>
+            </div>
+            <span class="dock-label" style="opacity:0;">_</span>
+          </div>
+
+          <div class="dock-sep"></div>
+          <div id="dock-candidates" class="dock-group"></div>
+          <div class="dock-sep"></div>
+
+          <div class="dock-item">
+            <div class="dock-icon neighbor icon-shadow-sm" style="background: linear-gradient(180deg, #fafaf8 0%, #eaede8 100%); border: 1px solid rgba(0,0,0,0.08);">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+                <rect x="4" y="5" width="16" height="2.8" rx="1.4" fill="#4b5563"/>
+                <rect x="4" y="10.6" width="11" height="2.8" rx="1.4" fill="#9ca3af"/>
+                <rect x="4" y="16.2" width="14" height="2.8" rx="1.4" fill="#d1d5db"/>
+              </svg>
+            </div>
+            <span class="dock-label" style="opacity:0;">_</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <main id="cards-grid" class="grid"></main>
+    <div id="toast" class="toast">已复制 SVG</div>
+  </div>
+
+  <script>
+    const PALETTES = {
+      pine: {
+        darkTile: '#151E19',
+        darkTileGrad: '#0E1511',
+        darkPrimary: '#F5F4EE',
+        darkMutedOpacity: '0.34',
+        darkAccent: '#E25B2D',
+        lightTile: '#F8F7F2',
+        lightTileGrad: '#EFECE3',
+        lightPrimary: '#16211B',
+        lightMutedOpacity: '0.28',
+        lightAccent: '#D95124',
+      },
+      forest: {
+        darkTile: '#152A21',
+        darkTileGrad: '#0E1E17',
+        darkPrimary: '#F5F4EC',
+        darkMutedOpacity: '0.36',
+        darkAccent: '#E55F30',
+        lightTile: '#F7F6F0',
+        lightTileGrad: '#ECE8DD',
+        lightPrimary: '#142B21',
+        lightMutedOpacity: '0.30',
+        lightAccent: '#D95124',
+      },
+      charcoal: {
+        darkTile: '#181918',
+        darkTileGrad: '#101110',
+        darkPrimary: '#F6F6F3',
+        darkMutedOpacity: '0.33',
+        darkAccent: '#E25B2D',
+        lightTile: '#F8F8F6',
+        lightTileGrad: '#EFEFEB',
+        lightPrimary: '#161716',
+        lightMutedOpacity: '0.27',
+        lightAccent: '#D95124',
+      },
+      mono: {
+        darkTile: '#151615',
+        darkTileGrad: '#0E0F0E',
+        darkPrimary: '#F6F6F4',
+        darkMutedOpacity: '0.30',
+        darkAccent: '#B5B7B4',
+        lightTile: '#F8F8F6',
+        lightTileGrad: '#EFEFEB',
+        lightPrimary: '#151615',
+        lightMutedOpacity: '0.26',
+        lightAccent: '#5A5D5B',
+      }
+    };
+
+    function f(n) {
+      return Number(n.toFixed(2));
+    }
+
+    function makeCutSlabs({ xL, xR, yLT, yLB, yRT, yRB, rOut, rIn, k, slashW, gap, slashYT, slashYB }) {
+      const hyp = Math.hypot(k, 1);
+      const ux = -k / hyp;
+      const uy = 1 / hyp;
+      const halfSlashH = (slashW / 2) * hyp;
+      const cxL = 50 - halfSlashH - gap;
+      const cxR = 50 + halfSlashH + gap;
+
+      const xLT = cxL - k * (yLT - 50);
+      const xLB = cxL - k * (yLB - 50);
+      const leftPath = [
+        `M ${f(xL + rOut)} ${f(yLT)}`,
+        `L ${f(xLT - rIn)} ${f(yLT)}`,
+        `Q ${f(xLT)} ${f(yLT)} ${f(xLT + rIn * ux)} ${f(yLT + rIn * uy)}`,
+        `L ${f(xLB - rIn * ux)} ${f(yLB - rIn * uy)}`,
+        `Q ${f(xLB)} ${f(yLB)} ${f(xLB - rIn)} ${f(yLB)}`,
+        `L ${f(xL + rOut)} ${f(yLB)}`,
+        `Q ${f(xL)} ${f(yLB)} ${f(xL)} ${f(yLB - rOut)}`,
+        `L ${f(xL)} ${f(yLT + rOut)}`,
+        `Q ${f(xL)} ${f(yLT)} ${f(xL + rOut)} ${f(yLT)} Z`
+      ].join(' ');
+
+      const xRT = cxR - k * (yRT - 50);
+      const xRB = cxR - k * (yRB - 50);
+      const rightPath = [
+        `M ${f(xRT + rIn)} ${f(yRT)}`,
+        `L ${f(xR - rOut)} ${f(yRT)}`,
+        `Q ${f(xR)} ${f(yRT)} ${f(xR)} ${f(yRT + rOut)}`,
+        `L ${f(xR)} ${f(yRB - rOut)}`,
+        `Q ${f(xR)} ${f(yRB)} ${f(xR - rOut)} ${f(yRB)}`,
+        `L ${f(xRB + rIn)} ${f(yRB)}`,
+        `Q ${f(xRB)} ${f(yRB)} ${f(xRB - rIn * ux)} ${f(yRB - rIn * uy)}`,
+        `L ${f(xRT + rIn * ux)} ${f(yRT + rIn * uy)}`,
+        `Q ${f(xRT)} ${f(yRT)} ${f(xRT + rIn)} ${f(yRT)} Z`
+      ].join(' ');
+
+      const sx1 = 50 - k * (slashYT - 50);
+      const sx2 = 50 - k * (slashYB - 50);
+      const slashPath = `M ${f(sx1)} ${f(slashYT)} L ${f(sx2)} ${f(slashYB)}`;
+
+      return { leftPath, rightPath, slashPath, slashW };
+    }
+
+    const VARIANTS = [
+      {
+        id: 'X3-A',
+        tag: '基准平衡 · 最稳重',
+        title: 'X3-A · 齐平平衡',
+        desc: '上下齐平、14° 经典斜切，视觉严格光学居中。最端正、耐看、不过时，像瑞士平面设计里的基准网格标志。',
+        spec: makeCutSlabs({
+          xL: 19, xR: 81, yLT: 22, yLB: 78, yRT: 22, yRB: 78,
+          rOut: 11, rIn: 3.2, k: 0.25, slashW: 6.4, gap: 4.4,
+          slashYT: 25.5, slashYB: 74.5
+        })
+      },
+      {
+        id: 'X3-B',
+        tag: '错位动势 · 有生命力',
+        title: 'X3-B · 错位动势（Shear）',
+        desc: '右块轻抬 4px、左块轻落 4px，形成 180° 旋转对称的错位切分：瞬间有了「Diff 改动位移 + 木材剖开」的动态张力。',
+        spec: makeCutSlabs({
+          xL: 19, xR: 81, yLT: 25, yLB: 79, yRT: 21, yRB: 75,
+          rOut: 10.5, rIn: 3.0, k: 0.25, slashW: 6.4, gap: 4.3,
+          slashYT: 24.5, slashYB: 75.5
+        })
+      },
+      {
+        id: 'X3-C',
+        tag: '最锐利 · 代码感最强',
+        title: 'X3-C · 锐锋出鞘（18.5°）',
+        desc: '斜角加大到更像代码斜杠 / 的 18.5°，橙色心材刀锋上下探出块面几像素——像编辑光标划过代码，锐度最高。',
+        spec: makeCutSlabs({
+          xL: 18, xR: 82, yLT: 25, yLB: 75, yRT: 25, yRB: 75,
+          rOut: 10, rIn: 2.8, k: 0.33, slashW: 6.8, gap: 4.3,
+          slashYT: 19.5, slashYB: 80.5
+        })
+      },
+      {
+        id: 'X3-D',
+        tag: '已采用 · 苹果原生感',
+        title: 'X3-D · 柔方紧缝（Squircle）',
+        desc: '外角放大到呼应 macOS 圆角矩形的大弧度（r=14.5），斜切收缓至 11°、缝隙更紧致、心材更饱满，温润耐看。',
+        spec: makeCutSlabs({
+          xL: 18.5, xR: 81.5, yLT: 21, yLB: 79, yRT: 21, yRB: 79,
+          rOut: 14.5, rIn: 2.8, k: 0.20, slashW: 7.4, gap: 3.7,
+          slashYT: 24.5, slashYB: 75.5
+        })
+      }
+    ];
+
+    let currentPalette = 'pine';
+    let darkDock = false;
+
+    function renderMark(spec, primary, mutedOpacity, accent) {
+      return `
+  <path d="${spec.leftPath}" fill="${primary}"/>
+  <path d="${spec.rightPath}" fill="${primary}" fill-opacity="${mutedOpacity}"/>
+  <path d="${spec.slashPath}" fill="none" stroke="${accent}" stroke-width="${spec.slashW}" stroke-linecap="round"/>`;
+    }
+
+    function buildIconSvg(variant, mode, size, withGradient = true) {
+      const c = PALETTES[currentPalette];
+      const uid = `${variant.id}-${mode}-${currentPalette}-${Math.random().toString(36).slice(2, 6)}`;
+      const bgTop = mode === 'dark' ? c.darkTile : c.lightTile;
+      const bgBot = mode === 'dark' ? c.darkTileGrad : c.lightTileGrad;
+      const primary = mode === 'dark' ? c.darkPrimary : c.lightPrimary;
+      const mutedOpacity = mode === 'dark' ? c.darkMutedOpacity : c.lightMutedOpacity;
+      const accent = mode === 'dark' ? c.darkAccent : c.lightAccent;
+      const ring = mode === 'dark' ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)';
+      return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 100 100">
+  ${withGradient ? `<defs><linearGradient id="g-${uid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${bgTop}"/><stop offset="100%" stop-color="${bgBot}"/></linearGradient></defs>` : ''}
+  <rect x="0.5" y="0.5" width="99" height="99" rx="22.5" fill="${withGradient ? `url(#g-${uid})` : bgTop}" stroke="${ring}" stroke-width="1"/>
+  ${renderMark(variant.spec, primary, mutedOpacity, accent)}
+</svg>`;
+    }
+
+    function buildMonoSymbolSvg(variant, size, color) {
+      return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="14 14 72 72">
+  <path d="${variant.spec.leftPath}" fill="${color}"/>
+  <path d="${variant.spec.rightPath}" fill="${color}" fill-opacity="0.34"/>
+  <path d="${variant.spec.slashPath}" fill="none" stroke="${color}" stroke-width="${variant.spec.slashW}" stroke-linecap="round"/>
+</svg>`;
+    }
+
+    function buildProductionIconSvg(variant, mode) {
+      const c = PALETTES[currentPalette];
+      const bgTop = mode === 'dark' ? c.darkTile : c.lightTile;
+      const bgBot = mode === 'dark' ? c.darkTileGrad : c.lightTileGrad;
+      const primary = mode === 'dark' ? c.darkPrimary : c.lightPrimary;
+      const mutedOpacity = mode === 'dark' ? c.darkMutedOpacity : c.lightMutedOpacity;
+      const accent = mode === 'dark' ? c.darkAccent : c.lightAccent;
+      const strokeAttr = mode === 'light' ? ' stroke="#16211B" stroke-opacity="0.08" stroke-width="4"' : '';
+      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <title>Alder (${variant.id})</title>
+  <defs>
+    <linearGradient id="tile-bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="${bgTop}"/>
+      <stop offset="100%" stop-color="${bgBot}"/>
+    </linearGradient>
+  </defs>
+  <rect x="50" y="50" width="412" height="412" rx="92" fill="url(#tile-bg)"${strokeAttr}/>
+  <g transform="translate(50 50) scale(4.12)">${renderMark(variant.spec, primary, mutedOpacity, accent)}
+  </g>
+</svg>`;
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.style.opacity = '1';
+      clearTimeout(window.__t);
+      window.__t = setTimeout(() => { el.style.opacity = '0'; }, 1800);
+    }
+
+    function render() {
+      document.querySelectorAll('.palette-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.palette === currentPalette);
+      });
+
+      const menuColor = darkDock ? '#f2f3f2' : '#1b1d1c';
+      document.getElementById('menubar-icons').innerHTML = VARIANTS.map(v => `
+        <div style="display:flex;align-items:center;gap:4px;" title="${v.title} 单色菜单栏效果">
+          ${buildMonoSymbolSvg(v, 15, menuColor)}
+          <span class="mono" style="font-size:11px;opacity:0.6;">${v.id.slice(-1)}</span>
+        </div>
+      `).join('');
+
+      document.getElementById('dock-candidates').innerHTML = VARIANTS.map(v => `
+        <div class="dock-item" title="${v.title}">
+          <div class="dock-icon icon-shadow">${buildIconSvg(v, 'dark', 54)}</div>
+          <span class="dock-label" style="color:${darkDock ? 'rgba(255,255,255,0.78)' : 'rgba(20,24,22,0.78)'};">${v.id}</span>
+        </div>
+      `).join('');
+
+      const c = PALETTES[currentPalette];
+      document.getElementById('cards-grid').innerHTML = VARIANTS.map(v => `
+        <article class="card">
+          <div>
+            <div class="card-head">
+              <h2 class="card-title">${v.title}</h2>
+              <span class="badge">${v.tag}</span>
+            </div>
+            <p class="card-desc">${v.desc}</p>
+          </div>
+
+          <div class="preview-row">
+            <div class="tiles">
+              <div class="tile-col">
+                <div class="icon-shadow">${buildIconSvg(v, 'dark', 96)}</div>
+                <span class="muted">深色</span>
+              </div>
+              <div class="tile-col">
+                <div class="icon-shadow-sm">${buildIconSvg(v, 'light', 96)}</div>
+                <span class="muted">浅色</span>
+              </div>
+            </div>
+
+            <div class="scale-ladder">
+              <div class="tile-col">
+                ${buildIconSvg(v, 'dark', 44)}
+                <span class="muted mono">44</span>
+              </div>
+              <div class="tile-col">
+                ${buildIconSvg(v, 'dark', 24)}
+                <span class="muted mono">24</span>
+              </div>
+              <div class="tile-col">
+                ${buildIconSvg(v, 'dark', 16, false)}
+                <span class="muted mono">16</span>
+              </div>
+            </div>
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:10px;">
+            <div class="lockup-grid">
+              <div class="lockup" style="background:${c.darkTile}; border:1px solid rgba(255,255,255,0.08);">
+                ${buildIconSvg(v, 'light', 26, false)}
+                <span class="wordmark" style="color:${c.darkPrimary};">alder</span>
+              </div>
+              <div class="lockup" style="background:${c.lightTile}; border:1px solid rgba(0,0,0,0.08);">
+                ${buildIconSvg(v, 'dark', 26, false)}
+                <span class="wordmark" style="color:${c.lightPrimary};">alder</span>
+              </div>
+            </div>
+
+            <div class="symbol-bar">
+              <div class="symbol-left">
+                ${buildMonoSymbolSvg(v, 20, 'currentColor')}
+                <span style="font-size:14px;font-weight:600;letter-spacing:-0.02em;">alder</span>
+                <span class="muted">无底框符号</span>
+              </div>
+              <div class="copy-actions">
+                <button data-copy="${v.id}" data-mode="dark" class="copy-btn">复制深色 SVG</button>
+                <button data-copy="${v.id}" data-mode="light" class="copy-btn">复制浅色 SVG</button>
+              </div>
+            </div>
+          </div>
+        </article>
+      `).join('');
+
+      document.querySelectorAll('.copy-btn').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const v = VARIANTS.find(x => x.id === btn.dataset.copy);
+          const svg = buildProductionIconSvg(v, btn.dataset.mode);
+          try {
+            await navigator.clipboard.writeText(svg);
+            showToast(`已复制 ${v.id}（${btn.dataset.mode === 'dark' ? '深色' : '浅色'}）512×512 SVG`);
+          } catch {
+            showToast('复制失败，请检查剪贴板权限');
+          }
+        });
+      });
+    }
+
+    document.querySelectorAll('.palette-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        currentPalette = btn.dataset.palette;
+        render();
+      });
+    });
+
+    document.getElementById('dock-theme-toggle').addEventListener('click', () => {
+      darkDock = !darkDock;
+      const stage = document.getElementById('dock-stage');
+      const pill = document.getElementById('dock-pill');
+      const bar = document.getElementById('menubar-strip');
+      if (darkDock) {
+        stage.style.background = 'linear-gradient(135deg, #1b2220 0%, #111614 55%, #1a2320 100%)';
+        pill.style.background = 'rgba(30, 34, 32, 0.62)';
+        pill.style.borderColor = 'rgba(255, 255, 255, 0.14)';
+        bar.style.background = 'rgba(24, 28, 26, 0.72)';
+        bar.style.color = '#f2f3f2';
+      } else {
+        stage.style.background = 'linear-gradient(135deg, #dce1da 0%, #c8d0c7 50%, #bcc6bf 100%)';
+        pill.style.background = 'rgba(255, 255, 255, 0.48)';
+        pill.style.borderColor = 'rgba(255, 255, 255, 0.58)';
+        bar.style.background = 'rgba(255, 255, 255, 0.62)';
+        bar.style.color = '#1b1d1c';
+      }
+      render();
+    });
+
+    render();
+  </script>
+</body>
+</html>
