@@ -58,6 +58,7 @@ export function ViewerHeader(props: Props) {
     toggleBlame,
     parts,
     copied,
+    copyLabel,
     copy,
   } = useService(props);
   return (
@@ -94,7 +95,7 @@ export function ViewerHeader(props: Props) {
           );
         })}
       </nav>
-      <IconAction label="复制相对路径" onClick={copy}>
+      <IconAction label={copyLabel} onClick={copy}>
         {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
       </IconAction>
       <div className="ml-auto flex shrink-0 items-center gap-1.5">

@@ -8,6 +8,9 @@ import { useLivePause } from "@/modules/workbench/live-pause-store";
 import { useSideBar } from "@/modules/workbench/side-bar-store";
 import { useIsGit, useOpenWorktree } from "@/modules/workbench/worktree";
 
+import { useEditorStore } from "./editor-store";
+import { useQuickOpenStore } from "./quick-open-store";
+
 /** Commands about git, left out in a plain folder (not a repository). */
 const GIT_COMMANDS = new Set(["view-changes", "view-git", "first-parent", "blame"]);
 
@@ -59,6 +62,7 @@ export function useCommands(): Command[] {
   const resume = useLivePause((s) => s.resume);
   const toggleSideBar = useSideBar((s) => s.toggle);
   const showSettings = useSettingsStore((s) => s.show);
+  const showQuickOpen = useQuickOpenStore((s) => s.show);
   const view = (route: string) => () => {
     if (route !== pathname) navigate({}, route);
   };
@@ -67,6 +71,23 @@ export function useCommands(): Command[] {
     { id: "view-changes", label: "转到：改动", keywords: "changes review diff", keys: "⌃⇧G", run: view("/changes") },
     { id: "view-search", label: "转到：搜索内容", keywords: "search grep find", keys: "⌘⇧F", run: view("/search") },
     { id: "view-git", label: "转到：提交图", keywords: "git graph log history", keys: "⌘⇧H", run: view("/git") },
+    {
+      id: "goto-symbol",
+      label: "转到：文件中的符号",
+      keywords: "symbol outline function class @",
+      keys: "⌘⇧O",
+      run: () => showQuickOpen("@"),
+    },
+    {
+      id: "reopen-tab",
+      label: "重新打开已关闭的标签页",
+      keywords: "reopen closed tab undo",
+      keys: "⌘⇧T",
+      run: () => {
+        const reopened = useEditorStore.getState().popClosed(worktree);
+        if (reopened) navigate({ path: reopened, line: null, oldPath: null, diff: null, source: null }, "/");
+      },
+    },
     {
       id: "nav-back",
       label: "返回上一个位置",

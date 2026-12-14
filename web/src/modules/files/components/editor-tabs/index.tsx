@@ -29,8 +29,21 @@ import { useService } from "./use-service";
  * the next file opened; double-click pins it; middle-click closes.
  */
 export function EditorTabs(props: Props) {
-  const { tabs, active, changed, dirty, onSelect, onPin, onClose, onCloseOthers, onCloseAll } = props;
-  const { strip, names, dup } = useService(props);
+  const {
+    worktree,
+    tabs,
+    active,
+    changed,
+    dirty,
+    onSelect,
+    onPin,
+    onClose,
+    onCloseOthers,
+    onCloseRight,
+    onCloseUnchanged,
+    onCloseAll,
+  } = props;
+  const { strip, names, dup, hasUnchanged, copyText, revealFinder, revealTree } = useService(props);
   if (tabs.length === 0) return null;
 
   return (
@@ -50,6 +63,7 @@ export function EditorTabs(props: Props) {
           const kind = changed.get(path);
           const isActive = path === active;
           const parent = path.split("/").slice(-2, -1)[0];
+          const hasRight = i < tabs.length - 1;
           return (
             <ContextMenu key={path}>
               <ContextMenuTrigger asChild>
@@ -96,12 +110,23 @@ export function EditorTabs(props: Props) {
                   </button>
                 </div>
               </ContextMenuTrigger>
-              <ContextMenuContent>
+              <ContextMenuContent className="w-48">
                 {preview && <ContextMenuItem onSelect={() => onPin(path)}>保持打开</ContextMenuItem>}
                 <ContextMenuItem onSelect={() => onClose(path)}>关闭</ContextMenuItem>
-                <ContextMenuItem onSelect={() => onCloseOthers(path)}>关闭其他</ContextMenuItem>
-                <ContextMenuSeparator />
+                {tabs.length > 1 && <ContextMenuItem onSelect={() => onCloseOthers(path)}>关闭其他</ContextMenuItem>}
+                {hasRight && <ContextMenuItem onSelect={() => onCloseRight(path)}>关闭右侧标签</ContextMenuItem>}
+                {hasUnchanged && changed.size > 0 && (
+                  <ContextMenuItem onSelect={onCloseUnchanged}>关闭未改动标签</ContextMenuItem>
+                )}
                 <ContextMenuItem onSelect={onCloseAll}>全部关闭</ContextMenuItem>
+                <ContextMenuSeparator />
+                <ContextMenuItem onSelect={() => copyText(path, "已复制相对路径")}>复制相对路径</ContextMenuItem>
+                <ContextMenuItem onSelect={() => copyText(`${worktree}/${path}`, "已复制路径")}>
+                  复制路径
+                </ContextMenuItem>
+                <ContextMenuSeparator />
+                <ContextMenuItem onSelect={() => revealTree(path)}>在文件树中定位</ContextMenuItem>
+                <ContextMenuItem onSelect={() => revealFinder(path)}>在 Finder 中显示</ContextMenuItem>
               </ContextMenuContent>
             </ContextMenu>
           );

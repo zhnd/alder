@@ -134,9 +134,22 @@ export function useService({ worktree, list, changes, selected, reveal, collapse
 
   useEffect(() => {
     if (!reveal) return;
-    for (const dir of [...ancestors(reveal.dir), reveal.dir]) {
+    const item = model.getItem(reveal.dir);
+    for (const dir of ancestors(reveal.dir)) {
       const d = model.getItem(dir);
       if (d && "expand" in d) d.expand();
+    }
+    if (item && "expand" in item) item.expand();
+    if (item && !item.isDirectory() && !item.isSelected()) {
+      syncing.current = true;
+      try {
+        for (const p of model.getSelectedPaths()) if (p !== reveal.dir) model.getItem(p)?.deselect();
+        item.select();
+      } finally {
+        queueMicrotask(() => {
+          syncing.current = false;
+        });
+      }
     }
     model.scrollToPath(reveal.dir, { offset: "center", focus: true });
   }, [reveal, model]);

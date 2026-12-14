@@ -55,7 +55,29 @@ export function useService() {
 
   const closeOthers = async (keep: string) => {
     const others = tabs.tabs.map((t) => t.path).filter((p) => p !== keep);
-    if (await confirmDiscard(worktree, others)) tabs.closeOthers(keep);
+    if (!(await confirmDiscard(worktree, others))) return;
+    tabs.closeOthers(keep);
+    if (path !== keep) navigate({ path: keep, line: null, oldPath: null, diff: null, source: null });
+  };
+
+  const closeRight = async (keep: string) => {
+    const idx = tabs.tabs.findIndex((t) => t.path === keep);
+    if (idx < 0 || idx === tabs.tabs.length - 1) return;
+    const right = tabs.tabs.slice(idx + 1).map((t) => t.path);
+    if (!(await confirmDiscard(worktree, right))) return;
+    tabs.closeRight(keep);
+    if (path && right.includes(path)) navigate({ path: keep, line: null, oldPath: null, diff: null, source: null });
+  };
+
+  const closeUnchanged = async () => {
+    const changedSet = new Set(changed.keys());
+    const closing = tabs.tabs.map((t) => t.path).filter((p) => !changedSet.has(p));
+    if (closing.length === 0 || !(await confirmDiscard(worktree, closing))) return;
+    tabs.closeUnchanged(changedSet);
+    if (path && closing.includes(path)) {
+      const remaining = tabs.tabs.find((t) => changedSet.has(t.path))?.path ?? null;
+      navigate({ path: remaining, line: null, oldPath: null, diff: null, source: null });
+    }
   };
 
   const closeAll = async () => {
@@ -92,6 +114,8 @@ export function useService() {
     openDiff,
     closeTab,
     closeOthers,
+    closeRight,
+    closeUnchanged,
     closeAll,
     selectLines,
     dirty,

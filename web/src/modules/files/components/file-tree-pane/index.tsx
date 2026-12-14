@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronsDownUp, FilePlus, FolderPlus } from "lucide-react";
+import { ChevronsDownUp, Crosshair, FilePlus, FolderPlus } from "lucide-react";
 
 import { PaneHeader, PaneMessage } from "@/components/pane";
 import { Button } from "@/components/ui/button";
@@ -12,8 +12,20 @@ import { useService } from "./use-service";
 
 /** The files view's side bar: the worktree's file tree. */
 export function FileTreePane() {
-  const { worktree, selected, reveal, paths, changes, actions, fileCount, collapse, collapseAll, create, newEntry } =
-    useService();
+  const {
+    worktree,
+    selected,
+    reveal,
+    paths,
+    changes,
+    actions,
+    fileCount,
+    collapse,
+    collapseAll,
+    locateActive,
+    create,
+    newEntry,
+  } = useService();
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -41,6 +53,21 @@ export function FileTreePane() {
             <TooltipContent>{label}</TooltipContent>
           </Tooltip>
         ))}
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-6 text-muted-foreground"
+              aria-label="定位当前打开的文件"
+              disabled={!selected}
+              onClick={locateActive}
+            >
+              <Crosshair className="size-3.5" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>定位当前打开的文件</TooltipContent>
+        </Tooltip>
         <Tooltip>
           <TooltipTrigger asChild>
             <Button

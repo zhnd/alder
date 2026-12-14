@@ -4,6 +4,7 @@ import { usePathname } from "next/navigation";
 import { useEffect } from "react";
 import { useHistoryStep, useNavigate } from "@/lib/state/location";
 import { usePreferences } from "@/lib/state/preferences";
+import { useEditorStore } from "@/modules/files/editor-store";
 import { useFileParams } from "@/modules/files/navigation";
 import { useQuickOpenStore } from "@/modules/files/quick-open-store";
 import { focusSearch } from "@/modules/search/search-store";
@@ -38,6 +39,18 @@ export function useGlobalShortcuts() {
       if (route !== pathname) navigate({}, route);
       else if (route === "/search") focusSearch();
     };
+    const stepTab = (dir: 1 | -1) => {
+      if (!worktree) return;
+      const tabs = useEditorStore.getState().byWorktree[worktree]?.tabs ?? [];
+      if (tabs.length < 2) return;
+      const i = path ? tabs.findIndex((t) => t.path === path) : -1;
+      const next = tabs[(Math.max(i, 0) + dir + tabs.length) % tabs.length];
+      if (next)
+        navigate(
+          { path: next.path, line: null, oldPath: null, diff: null, source: null },
+          pathname === "/search" ? "/search" : "/",
+        );
+    };
     const onKey = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;
       const key = e.key.toLowerCase();
@@ -51,6 +64,21 @@ export function useGlobalShortcuts() {
       if (e.altKey && !mod && e.code === "KeyB") {
         e.preventDefault();
         toggleBlame();
+        return;
+      }
+      // ⌃Tab / ⌃⇧Tab: cycle open editor tabs (VS Code)
+      if (e.ctrlKey && !e.metaKey && !e.altKey && e.key === "Tab" && worktree) {
+        e.preventDefault();
+        e.stopPropagation();
+        stepTab(e.shiftKey ? -1 : 1);
+        return;
+      }
+      // ⌘⌥← / ⌘⌥→: switch to previous / next editor tab (macOS VS Code); stopPropagation
+      // on capture prevents the file tree from also collapsing/moving on ArrowLeft/Right
+      if (e.metaKey && e.altKey && !e.ctrlKey && !e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+        e.preventDefault();
+        e.stopPropagation();
+        stepTab(e.key === "ArrowRight" ? 1 : -1);
         return;
       }
       // ⌃- / ⌃⇧-: jump history back / forward (VS Code)
@@ -70,6 +98,20 @@ export function useGlobalShortcuts() {
         // ⌘⇧P: the command palette, which is quick open with ">"
         e.preventDefault();
         showQuickOpen(">");
+      } else if (key === "o" && e.shiftKey) {
+        // ⌘⇧O: go to symbol in the open file ("@")
+        e.preventDefault();
+        showQuickOpen("@");
+      } else if (key === "t" && e.shiftKey) {
+        // ⌘⇧T: reopen the most recently closed editor tab (VS Code)
+        const reopened = useEditorStore.getState().popClosed(worktree);
+        if (reopened) {
+          e.preventDefault();
+          navigate(
+            { path: reopened, line: null, oldPath: null, diff: null, source: null },
+            pathname === "/search" ? "/search" : "/",
+          );
+        }
       } else if (key === "f" && e.shiftKey) {
         e.preventDefault();
         showView("/search");
@@ -103,10 +145,10 @@ export function useGlobalShortcuts() {
         stepHistory(1);
       }
     };
-    window.addEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
     window.addEventListener("mouseup", onMouseUp);
     return () => {
-      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("mouseup", onMouseUp);
     };
   }, [

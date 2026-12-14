@@ -39,6 +39,8 @@ export function useService() {
   const collapseAll = () => setCollapse((n) => n + 1);
   const [create, setCreate] = useState<{ kind: "file" | "dir"; n: number } | null>(null);
   const newEntry = (kind: "file" | "dir") => setCreate((c) => ({ kind, n: (c?.n ?? 0) + 1 }));
+  const triggerReveal = useRevealStore((s) => s.reveal);
+  const locateActive = () => selected && triggerReveal(selected);
   return {
     worktree,
     selected,
@@ -49,6 +51,7 @@ export function useService() {
     fileCount,
     collapse,
     collapseAll,
+    locateActive,
     create,
     newEntry,
   };

@@ -211,7 +211,7 @@ export function useService() {
         go(e.key === "ArrowDown" ? 1 : -1);
         return;
       }
-      if (e.altKey || e.metaKey || e.ctrlKey || e.repeat || isTyping(e.target)) return;
+      if (e.altKey || e.metaKey || e.ctrlKey || e.repeat || isTyping(e)) return;
       const act: Record<string, () => void> = {
         "]": () => go(1),
         "[": () => go(-1),

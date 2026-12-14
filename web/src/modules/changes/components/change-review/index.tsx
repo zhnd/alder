@@ -290,6 +290,7 @@ export function ChangeReview() {
       path={current.path}
       oldPath={sinceReview || part === "unstaged" ? null : current.old_path}
       source={source}
+      editable={part !== "staged" && current.kind !== "deleted"}
       primary
       reviewMode
       banner={

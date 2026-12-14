@@ -9,7 +9,7 @@ import { useIsGit } from "@/modules/workbench/worktree";
 import { useOpenFile, useRevealInExplorer } from "../../navigation";
 import type { Props } from "./types";
 
-export function useService({ path }: Props) {
+export function useService({ path, lines }: Props) {
   const reveal = useRevealInExplorer();
   const openFile = useOpenFile();
   const showFileHistory = useShowFileHistory();
@@ -22,10 +22,16 @@ export function useService({ path }: Props) {
   const toggleBlame = usePreferences((s) => s.toggleBlame);
   const parts = path.split("/");
   const [copied, setCopied] = useState(false);
+  const copyTarget = lines
+    ? lines.end > lines.start
+      ? `${path}:${lines.start}-${lines.end}`
+      : `${path}:${lines.start}`
+    : path;
+  const copyLabel = lines ? `复制路径与行号（${copyTarget}）` : "复制相对路径";
   const copy = async () => {
-    await navigator.clipboard.writeText(path);
+    await navigator.clipboard.writeText(copyTarget);
     setCopied(true);
-    toast.success("已复制相对路径", { description: path });
+    toast.success(lines ? "已复制路径与行号" : "已复制相对路径", { description: copyTarget });
     setTimeout(() => setCopied(false), 1500);
   };
   const editor = useEditor();
@@ -42,6 +48,7 @@ export function useService({ path }: Props) {
     toggleBlame,
     parts,
     copied,
+    copyLabel,
     copy,
   };
 }

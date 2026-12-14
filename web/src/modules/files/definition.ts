@@ -4,6 +4,9 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { create } from "zustand";
 import { api, queries } from "@/api";
+import { useNavigate } from "@/lib/state/location";
+import { updateSearch } from "@/modules/search/search-store";
+import { useSideBar } from "@/modules/workbench/side-bar-store";
 
 import { definitionPattern, isIdentifier, looksLikeSpecifier, resolveImport } from "./jump";
 import { useOpenFile } from "./navigation";
@@ -71,5 +74,34 @@ export function useGoToDefinition(worktree: string) {
       }
     },
     [worktree, qc, open, show, close],
+  );
+}
+
+/**
+ * Alt/Option+click on an identifier (or the "Find References" button in the
+ * definition picker): opens the Search view with whole-word case-sensitive search.
+ */
+export function useFindReferences(worktree: string) {
+  const navigate = useNavigate();
+  const showSideBar = useSideBar((s) => s.show);
+  const close = useDefinitionStore((s) => s.close);
+  return useCallback(
+    (raw: string) => {
+      const token = raw.trim().replace(/^['"`]+|['"`;,)]+$/g, "");
+      if (!isIdentifier(token)) return;
+      close();
+      updateSearch(worktree, {
+        q: token,
+        regex: false,
+        case_sensitive: true,
+        whole_word: true,
+        dir: null,
+        path_filter: "",
+        changed_only: false,
+      });
+      showSideBar();
+      navigate({}, "/search");
+    },
+    [worktree, close, showSideBar, navigate],
   );
 }

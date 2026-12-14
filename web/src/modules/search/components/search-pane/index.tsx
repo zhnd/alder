@@ -1,6 +1,6 @@
 "use client";
 
-import { CaseSensitive, Filter, Regex, Search, WholeWord, X } from "lucide-react";
+import { CaseSensitive, Filter, GitCompareArrows, Regex, Search, WholeWord, X } from "lucide-react";
 
 import { PaneHeader, PaneMessage, PaneSkeleton } from "@/components/pane";
 import { Button } from "@/components/ui/button";
@@ -18,15 +18,19 @@ import { useService } from "./use-service";
 export function SearchPane() {
   const {
     worktree,
+    git,
     onOpen,
     state,
     opts,
     q,
     result,
-    filteredData,
+    changedOnly,
+    onToggleChangedOnly,
     pathFilterOpen,
     pathFilter,
     setPathFilter,
+    clearPathFilter,
+    flushPathFilter,
     togglePathFilter,
     onToggle,
     onClearDir,
@@ -34,13 +38,33 @@ export function SearchPane() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <PaneHeader title="搜索" hint="所有文件内容">
+      <PaneHeader title="搜索" hint={changedOnly ? "仅改动文件" : "所有文件内容"}>
+        {git && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="仅在改动文件中搜索"
+                aria-pressed={changedOnly}
+                onClick={onToggleChangedOnly}
+                className={cn(
+                  "size-6 text-muted-foreground",
+                  changedOnly && "bg-signal-soft text-signal hover:bg-signal/20 hover:text-signal",
+                )}
+              >
+                <GitCompareArrows className="size-3.5" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>仅在工作区改动文件中搜索</TooltipContent>
+          </Tooltip>
+        )}
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
               variant="ghost"
               size="icon"
-              aria-label="按路径筛选结果"
+              aria-label="按路径筛选文件"
               aria-pressed={pathFilterOpen || !!pathFilter}
               onClick={togglePathFilter}
               className={cn(
@@ -51,7 +75,7 @@ export function SearchPane() {
               <Filter className="size-3.5" />
             </Button>
           </TooltipTrigger>
-          <TooltipContent>按文件路径包含/排除筛选结果</TooltipContent>
+          <TooltipContent>按文件路径包含/排除（在搜索前过滤，支持 * 通配与 ! 排除）</TooltipContent>
         </Tooltip>
       </PaneHeader>
       <div className="space-y-1.5 px-2.5 pb-2">
@@ -86,8 +110,9 @@ export function SearchPane() {
             <InputGroupInput
               value={pathFilter}
               onChange={(e) => setPathFilter(e.target.value)}
-              placeholder="路径筛选：如 .tsx !test"
-              aria-label="按路径包含或排除筛选结果"
+              onKeyDown={(e) => e.key === "Enter" && flushPathFilter()}
+              placeholder="路径过滤：如 *.tsx !test"
+              aria-label="按路径包含或排除文件"
               className="font-mono text-[12px]"
             />
             {pathFilter && (
@@ -95,7 +120,7 @@ export function SearchPane() {
                 <button
                   type="button"
                   aria-label="清空路径筛选"
-                  onClick={() => setPathFilter("")}
+                  onClick={clearPathFilter}
                   className="flex size-5 items-center justify-center rounded text-muted-foreground hover:bg-chrome-active hover:text-foreground"
                 >
                   <X className="size-3" />
@@ -104,23 +129,39 @@ export function SearchPane() {
             )}
           </InputGroup>
         )}
-        {state.dir && (
-          <div className="flex items-center gap-1.5 text-[12.5px] text-muted-foreground">
+        {(state.dir || changedOnly) && (
+          <div className="flex flex-wrap items-center gap-1.5 text-[12px] text-muted-foreground">
             <span>范围</span>
-            <span className="flex min-w-0 items-center gap-1 rounded-md bg-chrome-active py-0.5 pr-1 pl-2 text-foreground">
-              <span className="truncate font-mono text-[11.5px]" title={state.dir}>
-                {state.dir}/
+            {changedOnly && (
+              <span className="flex items-center gap-1 rounded-md bg-signal-soft py-0.5 pr-1 pl-2 font-medium text-signal">
+                <span>仅改动文件</span>
+                <button
+                  type="button"
+                  aria-label="取消仅搜改动文件"
+                  title="搜索全部文件"
+                  onClick={onToggleChangedOnly}
+                  className="rounded p-0.5 hover:bg-signal/15"
+                >
+                  <X className="size-3" />
+                </button>
               </span>
-              <button
-                type="button"
-                aria-label="搜索全部文件"
-                title="搜索全部文件"
-                onClick={onClearDir}
-                className="rounded p-0.5 hover:bg-foreground/10"
-              >
-                <X className="size-3" />
-              </button>
-            </span>
+            )}
+            {state.dir && (
+              <span className="flex min-w-0 items-center gap-1 rounded-md bg-chrome-active py-0.5 pr-1 pl-2 text-foreground">
+                <span className="truncate font-mono text-[11.5px]" title={state.dir}>
+                  {state.dir}/
+                </span>
+                <button
+                  type="button"
+                  aria-label="搜索全部目录"
+                  title="搜索全部目录"
+                  onClick={onClearDir}
+                  className="rounded p-0.5 hover:bg-foreground/10"
+                >
+                  <X className="size-3" />
+                </button>
+              </span>
+            )}
           </div>
         )}
       </div>
@@ -128,10 +169,10 @@ export function SearchPane() {
         <PaneMessage tone="error">{result.error.message}</PaneMessage>
       ) : !q ? (
         <PaneMessage>输入后实时搜索，遵守 .gitignore，跳过二进制和大文件</PaneMessage>
-      ) : !filteredData ? (
+      ) : !result.data ? (
         <PaneSkeleton rows={6} />
       ) : (
-        <Results key={`${q}|${JSON.stringify(opts)}`} data={filteredData} stale={result.isFetching} onOpen={onOpen} />
+        <Results key={`${q}|${JSON.stringify(opts)}`} data={result.data} stale={result.isFetching} onOpen={onOpen} />
       )}
     </div>
   );

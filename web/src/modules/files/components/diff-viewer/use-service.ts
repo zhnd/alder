@@ -1,19 +1,25 @@
 import type { SelectedLineRange } from "@pierre/diffs";
+import type { EditorChangeEvent, EditorType } from "@pierre/diffs/edit";
 import type { CodeViewDiffItem } from "@pierre/diffs/react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
 
 import { api, type FileContent, keys } from "@/api";
 import { diffFiles, diffSignature, lineDiffType } from "@/lib/diff-options";
 import { useCodeThemeType } from "@/lib/highlight";
 import { type Preferences, useCodeLineHeight, usePreferences } from "@/lib/state/preferences";
 
-import { useGoToDefinition } from "../../definition";
+import { useFindReferences, useGoToDefinition } from "../../definition";
 import { useDiffNav } from "../../diff-nav-store";
+import { draftKey, useDraftStore, useIsDirty } from "../../draft-store";
 import { previewKind, unrenderable } from "../../libs";
+import { saveDraft } from "../../save";
 import { useFindShortcut, type ViewerHandle } from "../../viewer";
 import { changeStops } from "./libs";
 import type { Props, Unchanged } from "./types";
+
+type DiffEditEvent = EditorChangeEvent<EditorType, undefined, undefined>;
 
 /** Two columns unless the reader chose unified; shared by every diff. */
 export function useDiffStyle() {
@@ -22,12 +28,26 @@ export function useDiffStyle() {
   return [style, (v: Preferences["diffStyle"]) => set("diffStyle", v)] as const;
 }
 
-export function useService({ worktree, path, oldPath, source, dialog, comments, placeholder }: Props) {
+export function useService({ worktree, path, oldPath, source, dialog, comments, placeholder, editable }: Props) {
+  const qc = useQueryClient();
   const handle = useRef<ViewerHandle | null>(null);
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
   useFindShortcut(handle, scroller);
   const goToDefinition = useGoToDefinition(worktree);
+  const findReferences = useFindReferences(worktree);
   const [style, setStyle] = useDiffStyle();
+  const [editing, setEditing] = useState(false);
+  const [editingFor, setEditingFor] = useState(`${worktree}\n${path}`);
+  if (editingFor !== `${worktree}\n${path}`) {
+    setEditingFor(`${worktree}\n${path}`);
+    setEditing(false);
+  }
+  const key = draftKey(worktree, path);
+  const dirty = useIsDirty(worktree, path);
+  const editorRef = useRef<DiffEditEvent["editor"] | null>(null);
+  const loadedTextRef = useRef<string | null>(null);
+  const draftSyncTimer = useRef<number | undefined>(undefined);
+  const saving = useRef<Promise<unknown> | null>(null);
   const wrap = usePreferences((s) => s.wrap);
   const ignoreWhitespace = usePreferences((s) => s.diffIgnoreWhitespace);
   const setPreference = usePreferences((s) => s.set);
@@ -59,17 +79,138 @@ export function useService({ worktree, path, oldPath, source, dialog, comments, 
     );
   }, [q.data, q.dataUpdatedAt, sourceKey, worktree, path, oldPath, signature, ignoreWhitespace, context]);
 
+  const newSide = q.data?.new;
+  const newDiskText = newSide?.kind === "text" ? newSide.content : null;
+  const canEdit = !!editable && !dialog && !!fileDiff && newSide?.kind === "text" && !newSide.lossy;
+  const isEditing = editing && canEdit && style !== "fluid";
+  const base = useDraftStore((s) => s.drafts[key]?.base);
+  const changedOnDisk = isEditing && base !== undefined && newDiskText !== null && newDiskText !== base;
+
+  // Freeze the diff snapshot and version for the entire edit session so neither
+  // the first keystroke (`dirty` flipping), live disk refreshes, nor `⌘S` can
+  // remount the editor and clobber typing or caret position.
+  const frozenDiffRef = useRef<typeof fileDiff>(undefined);
+  if (!isEditing) frozenDiffRef.current = fileDiff;
+  const activeFileDiff = isEditing ? (frozenDiffRef.current ?? fileDiff) : fileDiff;
+
   // CodeView keeps an item it shows until the item's version changes: count every
-  // change of the diff (new data, other diff settings) or of its comments
-  const contentKey = `${q.dataUpdatedAt}:${signature}:${comments?.signature ?? ""}`;
+  // change of the diff (new data, other diff settings), comments, or edit toggle.
+  const contentKey = isEditing
+    ? `edit:${worktree}:${path}`
+    : `${q.dataUpdatedAt}:${signature}:${comments?.signature ?? ""}`;
   const [revision, setRevision] = useState({ key: contentKey, n: 1 });
   if (revision.key !== contentKey) setRevision({ key: contentKey, n: revision.n + 1 });
   const annotations = comments?.annotations;
   const items = useMemo(
     (): CodeViewDiffItem[] =>
-      fileDiff ? [{ id: path, type: "diff", fileDiff, annotations, version: revision.n }] : [],
-    [fileDiff, annotations, revision.n, path],
+      activeFileDiff
+        ? [{ id: path, type: "diff", fileDiff: activeFileDiff, annotations, version: revision.n, edit: isEditing }]
+        : [],
+    [activeFileDiff, annotations, revision.n, path, isEditing],
   );
+
+  const save = useCallback(
+    async (mode: "manual" | "auto" | "force" = "manual") => {
+      if (saving.current) {
+        await saving.current;
+        if (mode === "auto") return;
+      }
+      const ed = editorRef.current ?? handle.current?.getEditor(path);
+      const draft = useDraftStore.getState().drafts[key];
+      if (!ed || !draft) return;
+      if (mode === "auto" && newDiskText !== null && newDiskText !== draft.base) return;
+      const text = ed.getText();
+      saving.current = saveDraft(qc, worktree, path, text, mode === "force" ? null : draft.base, {
+        auto: mode === "auto",
+        typedSince: () => ed.getText() !== text,
+      });
+      try {
+        await saving.current;
+        if (!useDraftStore.getState().drafts[key]) loadedTextRef.current = text;
+        await qc.invalidateQueries({ queryKey: keys.diff(worktree, path) });
+      } finally {
+        saving.current = null;
+      }
+    },
+    [qc, worktree, path, key, newDiskText],
+  );
+
+  // Register active editor for ⌘S while editing inside DiffViewer, and flush any
+  // debounced draft text if the user navigates away before saving.
+  useEffect(() => {
+    if (!isEditing) return;
+    const active = {
+      key,
+      save: (auto?: boolean) => save(auto ? "auto" : "manual"),
+      getText: () => (editorRef.current ?? handle.current?.getEditor(path))?.getText() ?? "",
+    };
+    useDraftStore.getState().setActive(active);
+    const focusLine = (lineNumber: number) => {
+      const ed = editorRef.current ?? handle.current?.getEditor(path);
+      if (!ed) return false;
+      ed.focus({ lineNumber });
+      return true;
+    };
+    if (window.__alderE2EHeadless) window.__alderFocusEditor = focusLine;
+    return () => {
+      window.clearTimeout(draftSyncTimer.current);
+      const store = useDraftStore.getState();
+      const ed = editorRef.current ?? handle.current?.getEditor(path);
+      const draft = store.drafts[key];
+      if (ed && draft) store.updateText(key, ed.getText());
+      if (store.active === active) store.setActive(null);
+      store.setMounted(key, false);
+      if (window.__alderFocusEditor === focusLine) delete window.__alderFocusEditor;
+      editorRef.current = null;
+    };
+  }, [isEditing, key, path, save]);
+
+  const onItemEditChange = (event: DiffEditEvent) => {
+    editorRef.current = event.editor;
+    const clean = useDraftStore.getState().drafts[key]?.base ?? loadedTextRef.current ?? newDiskText;
+    if (clean === null) return;
+    const store = useDraftStore.getState();
+    const text = event.editor.getText();
+    if (text.length === clean.length && text === clean) {
+      window.clearTimeout(draftSyncTimer.current);
+      store.clear(key);
+      return;
+    }
+    store.markDirty(key, clean, text);
+    window.clearTimeout(draftSyncTimer.current);
+    draftSyncTimer.current = window.setTimeout(() => useDraftStore.getState().updateText(key, text), 500);
+  };
+
+  const onSetStyle = async (next: Preferences["diffStyle"]) => {
+    if (isEditing && next === "fluid") {
+      if (useDraftStore.getState().drafts[key]) await save("manual");
+      if (useDraftStore.getState().drafts[key]) return;
+      setEditing(false);
+    }
+    setStyle(next);
+  };
+
+  const toggleEdit = async () => {
+    if (isEditing) {
+      if (useDraftStore.getState().drafts[key]) await save("manual");
+      if (!useDraftStore.getState().drafts[key]) setEditing(false);
+      return;
+    }
+    if (useDraftStore.getState().drafts[key]) {
+      toast.info("此文件在代码视图有未保存修改，请先保存后再在 Diff 中编辑");
+      return;
+    }
+    loadedTextRef.current = newDiskText;
+    if (style === "fluid") setStyle("split");
+    setEditing(true);
+  };
+
+  const discardEdit = () => {
+    window.clearTimeout(draftSyncTimer.current);
+    useDraftStore.getState().clear(key);
+    loadedTextRef.current = null;
+    setEditing(false);
+  };
 
   // The gutter "+" comments on the selected lines when there are some (a drag selects them),
   // else on the hovered one. A comment's lines stay selected afterwards, so the next "+"
@@ -203,8 +344,18 @@ export function useService({ worktree, path, oldPath, source, dialog, comments, 
     handle,
     setScroller,
     goToDefinition,
+    findReferences,
+    canEdit,
+    isEditing,
+    dirty,
+    changedOnDisk,
+    toggleEdit: () => void toggleEdit(),
+    save: () => void save("manual"),
+    overwrite: () => void save("force"),
+    discardEdit,
+    onItemEditChange,
     style,
-    setStyle,
+    setStyle: (v: Preferences["diffStyle"]) => void onSetStyle(v),
     wrap,
     ignoreWhitespace,
     toggleIgnoreWhitespace,

@@ -1,27 +1,40 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 
-import { api, keys, type SearchOptions, type SearchResult } from "@/api";
+import { api, keys, type SearchOptions } from "@/api";
+import { useDebouncedInput } from "@/lib/use-debounced-input";
 import { useOpenFile } from "@/modules/files/navigation";
-import { useOpenWorktree } from "@/modules/workbench/worktree";
+import { useIsGit, useOpenWorktree } from "@/modules/workbench/worktree";
 
 import { type SearchState, updateSearch, useSearch } from "../../search-store";
 import type { Flag } from "../search-toggle/types";
 
 export function useService() {
   const worktree = useOpenWorktree();
+  const git = useIsGit();
   const openFile = useOpenFile();
   const onOpen = (path: string, line: number) => openFile(path, line);
   // the query and options are kept per worktree, so they survive reloads
   const state = useSearch(worktree, (s) => s);
-  const onChange = (next: SearchState) => updateSearch(worktree, next);
-  // typing is debounced in QueryInput (only it re-renders per key); toggles apply at once
+  const patch = (next: Partial<SearchState>) => updateSearch(worktree, next);
+  // typing is debounced in QueryInput & pathFilter; toggles apply at once
+  const committedPathFilter = state.path_filter ?? "";
+  const [pathFilterText, setPathFilterText, flushPathFilter] = useDebouncedInput(
+    committedPathFilter,
+    (v) => patch({ path_filter: v }),
+    220,
+  );
+  const [pathFilterOpen, setPathFilterOpen] = useState(committedPathFilter.length > 0);
+  const showPathFilter = pathFilterOpen || committedPathFilter.length > 0;
+  const changedOnly = git && !!state.changed_only;
 
   const opts: SearchOptions = {
     regex: state.regex,
     case_sensitive: state.case_sensitive,
     whole_word: state.whole_word,
     dir: state.dir,
+    path_filter: committedPathFilter.trim() || undefined,
+    changed_only: changedOnly || undefined,
   };
   const q = state.q.trim();
   const result = useQuery({
@@ -33,48 +46,29 @@ export function useService() {
     retry: false,
   });
 
-  const [pathFilterOpen, setPathFilterOpen] = useState(false);
-  const [pathFilter, setPathFilter] = useState("");
-
-  const onToggle = (k: Flag) => onChange({ ...state, [k]: !state[k] });
-  const onClearDir = () => onChange({ ...state, dir: null });
+  const onToggle = (k: Flag) => patch({ [k]: !state[k] });
+  const onClearDir = () => patch({ dir: null });
+  const onToggleChangedOnly = () => patch({ changed_only: !state.changed_only });
   const togglePathFilter = () => {
-    if (pathFilterOpen && pathFilter) setPathFilter("");
-    setPathFilterOpen((v) => !v);
+    if (showPathFilter && pathFilterText) flushPathFilter("");
+    setPathFilterOpen(!showPathFilter);
   };
-
-  // Client-side path include/exclude filter (comma/space separated; prefix "!" to exclude)
-  const filteredData = useMemo((): SearchResult | undefined => {
-    const data = result.data;
-    if (!data) return undefined;
-    const tokens = pathFilter
-      .split(/[,\s]+/)
-      .map((t) => t.trim().toLowerCase())
-      .filter(Boolean);
-    if (tokens.length === 0) return data;
-    const include = tokens.filter((t) => !t.startsWith("!"));
-    const exclude = tokens.filter((t) => t.startsWith("!") && t.length > 1).map((t) => t.slice(1));
-    const files = data.files.filter((f) => {
-      const p = f.path.toLowerCase();
-      if (include.length > 0 && !include.some((inc) => p.includes(inc))) return false;
-      if (exclude.some((exc) => p.includes(exc))) return false;
-      return true;
-    });
-    const total_matches = files.reduce((sum, f) => sum + f.matches.length, 0);
-    return { ...data, files, total_matches };
-  }, [result.data, pathFilter]);
 
   return {
     worktree,
+    git,
     onOpen,
     state,
     opts,
     q,
     result,
-    filteredData,
-    pathFilterOpen,
-    pathFilter,
-    setPathFilter,
+    changedOnly,
+    onToggleChangedOnly,
+    pathFilterOpen: showPathFilter,
+    pathFilter: pathFilterText,
+    setPathFilter: setPathFilterText,
+    clearPathFilter: () => flushPathFilter(""),
+    flushPathFilter,
     togglePathFilter,
     onToggle,
     onClearDir,

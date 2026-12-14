@@ -25,6 +25,8 @@ export function CodeViewer(props: Props) {
   const {
     handle,
     goToDefinition,
+    findReferences,
+    gutterCss,
     onLineEnter,
     onLineLeave,
     wrap,
@@ -166,7 +168,7 @@ export function CodeViewer(props: Props) {
               }
               options={{
                 ...codeOptions,
-                unsafeCSS: CODE_CSS,
+                unsafeCSS: gutterCss ? `${CODE_CSS}\n${gutterCss}` : CODE_CSS,
                 themeType,
                 // keep the virtualizer's row height in sync with the CSS line height
                 itemMetrics: { lineHeight },
@@ -181,7 +183,7 @@ export function CodeViewer(props: Props) {
                 onLineSelected,
                 onLineEnter,
                 onLineLeave,
-                onTokenClick: tokenClickOption(path, goToDefinition),
+                onTokenClick: tokenClickOption(path, goToDefinition, findReferences),
               }}
             />
           </EditProvider>

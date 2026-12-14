@@ -25,6 +25,7 @@ export function Editor() {
     lines,
     oldPath,
     changes,
+    change,
     changed,
     kind,
     mode,
@@ -35,6 +36,8 @@ export function Editor() {
     openDiff,
     closeTab,
     closeOthers,
+    closeRight,
+    closeUnchanged,
     closeAll,
     selectLines,
     dirty,
@@ -58,6 +61,7 @@ export function Editor() {
   return (
     <>
       <EditorTabs
+        worktree={worktree}
         tabs={tabs.tabs}
         active={path}
         changed={changed}
@@ -66,6 +70,8 @@ export function Editor() {
         onPin={tabs.pin}
         onClose={(p) => void closeTab(p)}
         onCloseOthers={(p) => void closeOthers(p)}
+        onCloseRight={(p) => void closeRight(p)}
+        onCloseUnchanged={() => void closeUnchanged()}
         onCloseAll={() => void closeAll()}
       />
       {path ? (
@@ -75,6 +81,7 @@ export function Editor() {
             worktree={worktree}
             path={path}
             oldPath={oldPath}
+            editable={change?.kind !== "deleted"}
             modeSwitch={modeSwitch}
             actions={
               <IconAction label="添加文件整体意见" onClick={onAddFileComment}>

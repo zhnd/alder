@@ -42,8 +42,18 @@ pub fn open<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWindow<R>> {
         format!("window-{}", NEXT.fetch_add(1, Ordering::Relaxed))
     };
     let headless = e2e_headless();
+    // Hidden WKWebView suspends requestAnimationFrame; back it with a single coalesced
+    // 32ms timer in headless E2E so libraries that schedule DOM work via rAF (e.g.
+    // @pierre/diffs edit) run identically to a visible window without spamming timers.
     let init_script = if headless {
-        format!("{PLATFORM_SCRIPT}window.__alderE2EHeadless = true;")
+        format!(
+            "{PLATFORM_SCRIPT}window.__alderE2EHeadless=true;\
+             (()=>{{let q=new Map(),n=1,t=0;\
+             window.requestAnimationFrame=(cb)=>{{const id=n++;q.set(id,cb);\
+             if(!t)t=window.setTimeout(()=>{{t=0;const r=q;q=new Map();const now=performance.now();\
+             for(const f of r.values()){{try{{f(now);}}catch{{}}}}}},32);return id;}};\
+             window.cancelAnimationFrame=(id)=>{{q.delete(id);}};}})();"
+        )
     } else {
         PLATFORM_SCRIPT.to_owned()
     };

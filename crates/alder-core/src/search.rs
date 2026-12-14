@@ -2,8 +2,9 @@
 //! (`ignore` parallel walker + `grep-searcher` + `grep-regex`).
 //!
 //! Honors every .gitignore level, skips binaries and large files, stops at a
-//! result cap, and polls a cancel flag so an abandoned search (user typed
-//! another character) stops burning CPU.
+//! result cap, filters paths in Rust *before* the cap is counted, optionally
+//! restricts to changed files only, and polls a cancel flag so an abandoned
+//! search stops burning CPU.
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -37,6 +38,12 @@ pub struct SearchQuery {
     /// Limit the search to this root-relative folder ("Find in Folder").
     #[serde(default)]
     pub dir: Option<String>,
+    /// Space/comma-separated include/exclude path tokens (prefix `!` to exclude, `*` as wildcard).
+    #[serde(default)]
+    pub path_filter: Option<String>,
+    /// When true, search only working-tree changed files (handled by `Alder::search`).
+    #[serde(default)]
+    pub changed_only: bool,
 }
 
 #[derive(Debug, Serialize, ts_rs::TS)]
@@ -65,7 +72,113 @@ pub struct SearchResult {
     pub elapsed_ms: u64,
 }
 
+/// Parsed include/exclude path filter evaluated on normalized lowercase relative paths.
+struct PathFilter {
+    include: Vec<String>,
+    exclude: Vec<String>,
+}
+
+impl PathFilter {
+    fn parse(raw: Option<&str>) -> Option<Self> {
+        let text = raw?.trim();
+        if text.is_empty() {
+            return None;
+        }
+        let mut include = Vec::new();
+        let mut exclude = Vec::new();
+        for tok in text.split(|c: char| c == ',' || c.is_whitespace()) {
+            let t = tok.trim().to_ascii_lowercase();
+            if t.is_empty() {
+                continue;
+            }
+            if let Some(rest) = t.strip_prefix('!') {
+                if !rest.is_empty() {
+                    exclude.push(rest.to_owned());
+                }
+            } else {
+                include.push(t);
+            }
+        }
+        if include.is_empty() && exclude.is_empty() {
+            None
+        } else {
+            Some(Self { include, exclude })
+        }
+    }
+
+    fn matches(&self, rel_path: &str) -> bool {
+        let lower = rel_path.to_ascii_lowercase();
+        if !self.include.is_empty() && !self.include.iter().any(|p| token_match(&lower, p)) {
+            return false;
+        }
+        if self.exclude.iter().any(|p| token_match(&lower, p)) {
+            return false;
+        }
+        true
+    }
+}
+
+/// Match a lowercase path against a lowercase filter token: plain substring
+/// when there is no `*`, or wildcard matching when `*` is present.
+fn token_match(haystack: &str, pattern: &str) -> bool {
+    if !pattern.contains('*') {
+        return haystack.contains(pattern);
+    }
+    let parts: Vec<&str> = pattern.split('*').collect();
+    let mut pos = 0;
+    for (i, part) in parts.iter().enumerate() {
+        if part.is_empty() {
+            continue;
+        }
+        let Some(found) = haystack[pos..].find(part) else {
+            return false;
+        };
+        // Leading/trailing anchor only when the pattern has no leading/trailing `*`
+        if i == 0 && !pattern.starts_with('*') && found != 0 {
+            // Allow matching either from path start or after a `/` (e.g. `*.test.ts` or `foo*.ts`)
+            let abs = pos + found;
+            let after_slash = haystack[..abs].ends_with('/');
+            if !after_slash {
+                // Retry searching for `/<part>`
+                let needle = format!("/{part}");
+                let Some(slashed) = haystack[pos..].find(&needle) else {
+                    return false;
+                };
+                pos += slashed + needle.len();
+                continue;
+            }
+        }
+        pos += found + part.len();
+    }
+    if !pattern.ends_with('*')
+        && let Some(last) = parts.last().filter(|p| !p.is_empty())
+        && !haystack.ends_with(last)
+    {
+        return false;
+    }
+    true
+}
+
 pub fn search(root: &Path, query: &SearchQuery, cancel: &AtomicBool) -> Result<SearchResult> {
+    search_inner(root, query, None, cancel)
+}
+
+/// Search only within an explicit list of root-relative file paths (e.g. working-tree changes).
+pub fn search_in_paths(
+    root: &Path,
+    query: &SearchQuery,
+    only_paths: &[String],
+    cancel: &AtomicBool,
+) -> Result<SearchResult> {
+    search_inner(root, query, Some(only_paths), cancel)
+}
+
+fn search_inner(
+    root: &Path,
+    query: &SearchQuery,
+    only_paths: Option<&[String]>,
+    cancel: &AtomicBool,
+) -> Result<SearchResult> {
     let started = Instant::now();
     if query.q.is_empty() {
         return Ok(SearchResult {
@@ -82,6 +195,72 @@ pub fn search(root: &Path, query: &SearchQuery, cancel: &AtomicBool) -> Result<S
         .build(&query.q)
         .map_err(|e| Error::BadRequest(format!("invalid pattern: {e}")))?;
 
+    let path_filter = PathFilter::parse(query.path_filter.as_deref());
+    let dir_prefix = query
+        .dir
+        .as_deref()
+        .map(|d| d.trim_matches('/'))
+        .filter(|d| !d.is_empty());
+
+    // Fast path: search an explicit list of changed files directly without walking the whole tree
+    if let Some(list) = only_paths {
+        let mut searcher = SearcherBuilder::new()
+            .binary_detection(BinaryDetection::quit(0))
+            .line_number(true)
+            .build();
+        let mut files = Vec::new();
+        let mut total = 0usize;
+        let mut truncated = false;
+        for rel in list {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(Error::BadRequest("cancelled".into()));
+            }
+            if let Some(dir) = dir_prefix
+                && !rel.starts_with(&format!("{dir}/"))
+                && rel != dir
+            {
+                continue;
+            }
+            if let Some(pf) = &path_filter
+                && !pf.matches(rel)
+            {
+                continue;
+            }
+            let Ok(Some(abs)) = paths::resolve(root, rel) else {
+                continue;
+            };
+            let Ok(meta) = std::fs::metadata(&abs) else {
+                continue;
+            };
+            if !meta.is_file() || meta.len() > MAX_FILE_BYTES {
+                continue;
+            }
+            let matches = search_one_file(&mut searcher, &matcher, &abs, cancel);
+            if matches.is_empty() {
+                continue;
+            }
+            total += matches.len();
+            files.push(FileMatches {
+                path: rel.clone(),
+                matches,
+            });
+            if total >= MAX_MATCHES {
+                truncated = true;
+                break;
+            }
+        }
+        if cancel.load(Ordering::Relaxed) {
+            return Err(Error::BadRequest("cancelled".into()));
+        }
+        files.sort_by(|a, b| a.path.cmp(&b.path));
+        return Ok(SearchResult {
+            total_matches: files.iter().map(|f| f.matches.len()).sum(),
+            files,
+            truncated,
+            elapsed_ms: started.elapsed().as_millis() as u64,
+        });
+    }
+
     let found: Mutex<Vec<FileMatches>> = Mutex::new(Vec::new());
     let total = AtomicUsize::new(0);
     let truncated = AtomicBool::new(false);
@@ -90,6 +269,7 @@ pub fn search(root: &Path, query: &SearchQuery, cancel: &AtomicBool) -> Result<S
         Some(dir) => paths::resolve_existing(root, dir)?,
         None => root.to_path_buf(),
     };
+    let path_filter_ref = &path_filter;
     WalkBuilder::new(&start)
         .hidden(false)
         .follow_links(false)
@@ -115,24 +295,16 @@ pub fn search(root: &Path, query: &SearchQuery, cancel: &AtomicBool) -> Result<S
                 if !entry.file_type().is_some_and(|t| t.is_file()) {
                     return WalkState::Continue;
                 }
-                let mut matches = Vec::new();
-                let _ = searcher.search_path(
-                    &matcher,
-                    entry.path(),
-                    UTF8(|line, text| {
-                        if matches.len() >= MAX_MATCHES_PER_FILE || cancel.load(Ordering::Relaxed) {
-                            return Ok(false);
-                        }
-                        let text = text.trim_end_matches(['\n', '\r']);
-                        let mut spans = Vec::new();
-                        let _ = matcher.find_iter(text.as_bytes(), |m| {
-                            spans.push((m.start(), m.end()));
-                            true
-                        });
-                        matches.push(clip_line(line, text, &spans));
-                        Ok(true)
-                    }),
-                );
+                let Some(rel) = paths::to_rel(root, entry.path()) else {
+                    return WalkState::Continue;
+                };
+                // Filter paths *before* reading file contents or counting toward MAX_MATCHES
+                if let Some(pf) = path_filter_ref
+                    && !pf.matches(&rel)
+                {
+                    return WalkState::Continue;
+                }
+                let matches = search_one_file(&mut searcher, &matcher, entry.path(), cancel);
                 if matches.is_empty() {
                     return WalkState::Continue;
                 }
@@ -140,9 +312,7 @@ pub fn search(root: &Path, query: &SearchQuery, cancel: &AtomicBool) -> Result<S
                 if total.fetch_add(n, Ordering::Relaxed) + n >= MAX_MATCHES {
                     truncated.store(true, Ordering::Relaxed);
                 }
-                if let Some(path) = paths::to_rel(root, entry.path()) {
-                    found.lock().push(FileMatches { path, matches });
-                }
+                found.lock().push(FileMatches { path: rel, matches });
                 WalkState::Continue
             })
         });
@@ -158,6 +328,33 @@ pub fn search(root: &Path, query: &SearchQuery, cancel: &AtomicBool) -> Result<S
         truncated: truncated.load(Ordering::Relaxed),
         elapsed_ms: started.elapsed().as_millis() as u64,
     })
+}
+
+fn search_one_file(
+    searcher: &mut grep_searcher::Searcher,
+    matcher: &grep_regex::RegexMatcher,
+    path: &Path,
+    cancel: &AtomicBool,
+) -> Vec<LineMatch> {
+    let mut matches = Vec::new();
+    let _ = searcher.search_path(
+        matcher,
+        path,
+        UTF8(|line, text| {
+            if matches.len() >= MAX_MATCHES_PER_FILE || cancel.load(Ordering::Relaxed) {
+                return Ok(false);
+            }
+            let text = text.trim_end_matches(['\n', '\r']);
+            let mut spans = Vec::new();
+            let _ = matcher.find_iter(text.as_bytes(), |m| {
+                spans.push((m.start(), m.end()));
+                true
+            });
+            matches.push(clip_line(line, text, &spans));
+            Ok(true)
+        }),
+    );
+    matches
 }
 
 /// Cut very long lines to a window around the first match and convert byte
@@ -238,5 +435,48 @@ mod tests {
             .map(|&u| u as u8 as char)
             .collect();
         assert_eq!(hit, "needle");
+    }
+
+    #[test]
+    fn path_filter_supports_include_exclude_and_wildcards() {
+        let pf = PathFilter::parse(Some("*.tsx, .rs !test !generated")).unwrap();
+        assert!(pf.matches("web/src/App.tsx"));
+        assert!(pf.matches("crates/alder/src/main.rs"));
+        assert!(!pf.matches("web/src/App.test.tsx"));
+        assert!(!pf.matches("web/src/generated/Type.tsx"));
+        assert!(!pf.matches("web/src/app.css"));
+    }
+
+    #[test]
+    fn search_in_paths_respects_changed_list_and_filter() {
+        let dir = std::env::temp_dir().join(format!(
+            "alder-search-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let root = std::fs::canonicalize(&dir).unwrap();
+        std::fs::write(root.join("a.ts"), "const needle = 1;\n").unwrap();
+        std::fs::write(root.join("b.ts"), "const needle = 2;\n").unwrap();
+        std::fs::write(root.join("c.test.ts"), "const needle = 3;\n").unwrap();
+
+        let q = SearchQuery {
+            q: "needle".into(),
+            regex: false,
+            case_sensitive: false,
+            whole_word: false,
+            dir: None,
+            path_filter: Some("!test".into()),
+            changed_only: true,
+        };
+        let cancel = AtomicBool::new(false);
+        let res =
+            search_in_paths(&root, &q, &["a.ts".into(), "c.test.ts".into()], &cancel).unwrap();
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(res.files.len(), 1);
+        assert_eq!(res.files[0].path, "a.ts");
     }
 }

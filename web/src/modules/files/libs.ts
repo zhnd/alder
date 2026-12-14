@@ -69,8 +69,17 @@ export function resolveRelative(fromFile: string, target: string): string | null
   return parts.length ? parts.join("/") : null;
 }
 
-export function tokenClickOption(path: string, onJump: (token: string, fromPath: string) => void) {
+export function tokenClickOption(
+  path: string,
+  onJump: (token: string, fromPath: string) => void,
+  onReferences?: (token: string) => void,
+) {
   return (props: TokenEventBase, event: MouseEvent) => {
+    if (event.altKey && !event.metaKey && !event.ctrlKey && onReferences) {
+      event.preventDefault();
+      onReferences(props.tokenText);
+      return;
+    }
     if (!(event.metaKey || event.ctrlKey)) return;
     event.preventDefault();
     onJump(props.tokenText, path);

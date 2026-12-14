@@ -51,10 +51,10 @@ Coding agents write code fast across multiple branches and worktrees; reviewing 
 - **Flexible prompt copy** — Export ticked comments in structured Chinese, structured English, or compact `@path#Lstart-Lend` format ready to paste into Claude Code, Codex, Cursor, or any CLI agent.
 
 ### Code Reading, Previews & Safe Quick Edits
-- **Syntax-highlighted viewer & in-place editor** — Powered by `@pierre/diffs` in virtualized web workers, with `⌘+click` jump-to-definition / imports and jump history (`⌃-` / `⌃⇧-`).
+- **Syntax-highlighted viewer, editable diffs & in-place editor** — Powered by `@pierre/diffs` in virtualized web workers, with in-place diff editing (working-tree side), Git gutter change bars + `F7` hunk navigation in source view, `⌘+click` jump-to-definition / imports, `⌥+click` find all references, `@` in-file symbol outline (`⌘⇧O`), `path:line` copy, and jump history (`⌃-` / `⌃⇧-`).
 - **Conflict-safe saving & Hot Exit** — Edits never silently overwrite an agent's changes on disk; optional auto-save stops if the file changed externally, and unsaved drafts persist across restarts and `⌘Q` quit confirmation.
 - **Rich previews** — Rendered Markdown (GFM tables, task lists, footnotes, GitHub alerts, KaTeX math, Mermaid diagrams), SVG preview/source toggle, images, and PDFs.
-- **File tree ops & search** — Create, rename (`F2`), and trash (`⌘⌫`) files safely, quick open (`⌘P`), and cancellable ripgrep content search (`⌘⇧F`).
+- **File tree ops, tabs & search** — Create, rename (`F2`), trash (`⌘⌫`), locate active file in tree, reopen closed tabs (`⌘⇧T`), quick open (`⌘P` / `⌘⇧O`), and cancellable ripgrep content search (`⌘⇧F`) with Rust-side path filtering (`*.tsx !test`), changed-files-only scope, and `F4`/`⇧F4` match stepping.
 
 ### Read-Only Git History & Analysis
 - **Commit graph** — Ported VS Code swimlanes with incremental paged layout, passing-lane folding, `first-parent` merge folding, fork-point fading, and graph search (`@author`, `file:`, `branch:`, `#hash`).
@@ -98,11 +98,13 @@ Download `Alder_<version>_x64-setup.exe` (NSIS installer) from the [latest relea
 
 | Shortcut (macOS / Win) | Action |
 |---|---|
-| `⌘P` / `Ctrl+P` | Quick open (`file:42` line jump, `>` commands, `#sha` commit) |
+| `⌘P` / `Ctrl+P` | Quick open (`file:42` line jump, `@` symbols, `>` commands, `#sha` commit) |
+| `⌘⇧O` / `Ctrl+Shift+O` | Go to symbol in current file |
 | `⌘⇧P` / `Ctrl+Shift+P` | Command palette |
-| `⌘⇧F` / `Ctrl+Shift+F` | Search across all files |
+| `⌘⇧F` / `Ctrl+Shift+F` · `F4` / `⇧F4` | Search across all or changed files · Next / previous search hit |
 | `⌘F` / `Ctrl+F` · `⌃G` | Find in file or diff · Go to line |
-| `⌘ + Click` · `⌃-` / `⌃⇧-` | Go to definition / import · Jump back / forward |
+| `⌘ + Click` · `⌥ + Click` · `⌃-` / `⌃⇧-` | Go to definition / import · Find all references · Jump back / forward |
+| `⌘⇧T` · `⌃Tab` / `⌘⌥←` `⌘⌥→` | Reopen closed tab · Switch editor tabs |
 | `⌘⇧L` / `Ctrl+Shift+L` | Pause or resume live updates |
 | `⌘B` / `Ctrl+B` | Toggle sidebar |
 | `⌘1`–`⌘4` | Switch views (Files, Changes, Search, Git) |
