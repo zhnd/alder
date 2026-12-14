@@ -6,6 +6,11 @@ import { useTabStrip } from "@/lib/use-tab-strip";
 import { isActiveComment, useCommentsStore } from "@/modules/changes/comments-store";
 import { useReviewedStore } from "@/modules/changes/reviewed-store";
 
+import {
+  clearBackgroundActivity,
+  useBackgroundActivities,
+  useBackgroundWorktreeWatches,
+} from "../../background-activity";
 import { worktreeLabel } from "../../libs";
 import { useMissing } from "../../missing-store";
 import { useGoTo } from "../../navigation";
@@ -42,21 +47,34 @@ export function useService({ project }: WorktreeTabsProps) {
     paths.map((p) => s.byWorktree[p]?.comments.filter(isActiveComment).length ?? 0).join(","),
   );
   const staleCounts = useReviewedStore((s) => paths.map((p) => s.byWorktree[p]?.stale?.length ?? 0).join(","));
+  const bgActivities = useBackgroundActivities();
   const commentList = commentCounts ? commentCounts.split(",").map(Number) : [];
   const staleList = staleCounts ? staleCounts.split(",").map(Number) : [];
   // a tab whose worktree is gone stays until closed; it says so when shown
   const tabs = paths.map((path, i) => {
     const info = byPath.get(path) ?? null;
+    const isGone = missing.includes(path);
     return {
       path,
       label: info ? worktreeLabel(info) : baseName(path),
       main: info?.is_main ?? false,
       locked: info?.locked ?? false,
-      gone: missing.includes(path),
+      gone: isGone,
       comments: commentList[i] ?? 0,
       stale: staleList[i] ?? 0,
+      activity: path === worktree || isGone ? null : (bgActivities[path] ?? null),
     };
   });
+
+  const select = (path: string) => {
+    if (path !== worktree) goTo({ project, worktree: path });
+  };
+
+  // Lightweight notify-only watch on inactive open worktree tabs (zero git status calls)
+  const inactiveTabs = tabs
+    .filter((t) => t.path !== worktree && !t.gone)
+    .map((t) => ({ path: t.path, label: t.label }));
+  useBackgroundWorktreeWatches(inactiveTabs, worktree, select);
 
   // showing a worktree opens its tab
   useEffect(() => {
@@ -70,8 +88,14 @@ export function useService({ project }: WorktreeTabsProps) {
     worktree,
     changeCount,
     strip,
-    select: (path: string) => path !== worktree && goTo({ project, worktree: path }),
-    closeTab: (path: string) => closeTabs([path]),
-    closeOthers: (path: string) => closeTabs([path], true),
+    select,
+    closeTab: (path: string) => {
+      clearBackgroundActivity(path);
+      closeTabs([path]);
+    },
+    closeOthers: (path: string) => {
+      for (const t of tabs) if (t.path !== path) clearBackgroundActivity(t.path);
+      closeTabs([path], true);
+    },
   };
 }

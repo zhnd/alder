@@ -2,6 +2,10 @@
 // worktree switching, narrow-window headers, and performance invariants.
 
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, test } from "node:test";
 
 import { eventually, startApp, type TestApp } from "./app.mts";
@@ -134,4 +138,57 @@ test("ViewerHeader and GraphView headers do not horizontally overflow with long 
     return header.scrollWidth - header.clientWidth;
   });
   assert.ok(graphOverflow !== null && graphOverflow <= 1, `GraphView header overflowed by ${graphOverflow}px`);
+});
+
+test("inactive worktree tab shows lightweight background activity indicator and clears on switch", async () => {
+  app = await startApp({ files: { "a.ts": "export const v = 1;\n" }, open: "a.ts" });
+  const { browser, repo } = app;
+  const wtParent = mkdtempSync(join(tmpdir(), "alder-e2e-wt-"));
+  const wtB = join(wtParent, "agent-b");
+  try {
+    execFileSync("git", ["worktree", "add", "-q", "-b", "agent-b", wtB], { cwd: repo, stdio: "ignore" });
+    await browser.execute(() => {
+      (window as unknown as { __alderBgQuietMs?: number }).__alderBgQuietMs = 300;
+    });
+
+    // Open the linked worktree via WorktreeSwitcher so both tabs exist, then switch back to main
+    await browser.$('button[aria-label="打开工作区"]').waitForDisplayed({ timeout: 30_000 });
+    await browser.$('button[aria-label="打开工作区"]').click();
+    await browser.$("span=agent-b").waitForDisplayed();
+    await browser.$("span=agent-b").click();
+
+    const agentTab = browser.$('[role="tablist"][aria-label="打开的工作区"] [role="tab"][title*="agent-b"]');
+    await browser.waitUntil(async () => (await agentTab.getAttribute("aria-selected")) === "true", {
+      timeout: 5_000,
+      timeoutMsg: "agent-b tab did not become active",
+    });
+
+    // Switch back to the main worktree tab so `agent-b` becomes an inactive background tab
+    const mainTab = browser.$('[role="tablist"][aria-label="打开的工作区"] [role="tab"][aria-selected="false"]');
+    await mainTab.click();
+    await browser.waitUntil(async () => (await agentTab.getAttribute("aria-selected")) === "false", {
+      timeout: 5_000,
+      timeoutMsg: "did not switch back to main worktree tab",
+    });
+
+    // Give the lightweight background watcher a moment to attach, then write in `agent-b`
+    await new Promise((r) => setTimeout(r, 300));
+    writeFileSync(join(wtB, "a.ts"), "export const v = 2;\n");
+
+    // Inactive `agent-b` tab should light up with background activity (editing -> ready)
+    const dot = agentTab.$('[role="status"][aria-label*="有新改动"]');
+    await dot.waitForDisplayed({
+      timeout: 10_000,
+      timeoutMsg: "inactive worktree tab did not show background activity indicator",
+    });
+
+    // Switching to `agent-b` clears the unseen activity indicator immediately
+    await agentTab.click();
+    await dot.waitForDisplayed({
+      reverse: true,
+      timeoutMsg: "activity indicator did not clear after switching to the worktree",
+    });
+  } finally {
+    rmSync(wtParent, { recursive: true, force: true });
+  }
 });
