@@ -31,13 +31,20 @@ export function useService() {
   );
   const toggleFirstParent = () => updateGitView(worktree, { firstParent: !firstParent });
   const { q, rows } = useGraphRows(worktree, scope, filter);
+  const listScopeKey = `${worktree}\n${scope}\n${query}\n${firstParent}`;
   const [picked, setSelected] = useState<string | null>(openCommit);
+  const [pickedFor, setPickedFor] = useState(listScopeKey);
+  if (pickedFor !== listScopeKey) {
+    setPickedFor(listScopeKey);
+    setSelected(openCommit);
+  }
   useEffect(() => {
     if (openCommit) setSelected(openCommit);
   }, [openCommit]);
   // derive the effective selection immediately during render so the right panel never flashes empty for a frame
   const pickedIndex = picked ? rows.findIndex((r) => r.commit.sha === picked) : -1;
-  const selected = picked && (pickedIndex >= 0 || q.hasNextPage) ? picked : (rows[0]?.commit.sha ?? null);
+  const selected =
+    picked && (pickedIndex >= 0 || (picked === openCommit && q.hasNextPage)) ? picked : (rows[0]?.commit.sha ?? null);
   const selectedIndex = selected ? rows.findIndex((r) => r.commit.sha === selected) : -1;
 
   const scroller = useRef<HTMLDivElement>(null);

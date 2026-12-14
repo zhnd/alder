@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { api, keys, type SearchOptions } from "@/api";
@@ -42,7 +42,8 @@ export function useService() {
     // an aborted query cancels the search, which stops the walk (`api.search`)
     queryFn: ({ signal }) => api.search(worktree, q, opts, signal),
     enabled: q.length > 0,
-    placeholderData: keepPreviousData,
+    // Keep previous results only within the same worktree so switching worktrees never shows cross-worktree matches
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === worktree ? prev : undefined),
     retry: false,
   });
 
