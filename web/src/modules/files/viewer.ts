@@ -1,5 +1,6 @@
 import type { CodeViewHandle } from "@pierre/diffs/react";
 import { type RefObject, useEffect } from "react";
+import { hasModalDialog, MODAL_DIALOG_SELECTOR } from "@/lib/dialog";
 
 export type ViewerHandle = CodeViewHandle<undefined, undefined>;
 
@@ -14,7 +15,7 @@ export function useFindShortcut(handle: RefObject<ViewerHandle | null>, root: HT
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "f") return;
       if (!root || !handle.current) return;
-      if (document.querySelector('[role="dialog"]') && !root.closest('[role="dialog"]')) return;
+      if (hasModalDialog() && !root.closest(MODAL_DIALOG_SELECTOR)) return;
       e.preventDefault();
       handle.current.openSearch();
     };

@@ -3,6 +3,7 @@ import { useEffect, useEffectEvent, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { api, keys } from "@/api";
+import { hasModalDialog } from "@/lib/dialog";
 import { nextDiffStyle, usePreferences } from "@/lib/state/preferences";
 import type { DiffComments, DiffSource } from "@/modules/files/components/diff-viewer";
 import { useDiffNav } from "@/modules/files/diff-nav-store";
@@ -205,7 +206,7 @@ export function useService() {
   // Review keys (Gerrit, Reviewable): ⌥↓ / ⌥↑ or ] / [ step files, R marks reviewed and moves on,
   // N / P step change blocks, M switches split / unified, V the whole change / only what changed since review.
   const onReviewKey = useEffectEvent((e: KeyboardEvent) => {
-    if (document.querySelector('[role="dialog"]')) return;
+    if (hasModalDialog()) return;
     if (isTyping(e)) return;
     if (e.altKey && !e.metaKey && !e.ctrlKey && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
       e.preventDefault();

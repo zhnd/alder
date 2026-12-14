@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { api, type FileContent, keys, queries } from "@/api";
+import { hasModalDialog } from "@/lib/dialog";
 import { useCodeThemeType } from "@/lib/highlight";
 import { useCodeLineHeight, usePreferences } from "@/lib/state/preferences";
 import { useOpenFileComment, useSourceComments } from "@/modules/changes/use-review-comments";
@@ -49,7 +50,7 @@ export function useService({ worktree, path, lines = null, onSelectLines, source
     if (diffStops.length === 0) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "F7" || e.metaKey || e.ctrlKey || e.altKey) return;
-      if (document.querySelector('[role="dialog"]')) return;
+      if (hasModalDialog()) return;
       e.preventDefault();
       const dir = e.shiftKey ? -1 : 1;
       const next =

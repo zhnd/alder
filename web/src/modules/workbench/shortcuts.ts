@@ -2,6 +2,7 @@
 
 import { usePathname } from "next/navigation";
 import { useEffect } from "react";
+import { hasModalDialog } from "@/lib/dialog";
 import { useHistoryStep, useNavigate } from "@/lib/state/location";
 import { usePreferences } from "@/lib/state/preferences";
 import { useEditorStore } from "@/modules/files/editor-store";
@@ -58,7 +59,7 @@ export function useGlobalShortcuts() {
       const inFormField =
         target instanceof HTMLElement &&
         (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT");
-      const hasDialog = document.querySelector('[role="dialog"]') !== null;
+      const hasDialog = hasModalDialog();
 
       // Always allow Quick Open mode switching (⌘⇧P / ⌘⇧O) even when Quick Open is open
       if (mod && !e.altKey && worktree && e.shiftKey && (key === "p" || key === "o")) {
