@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { api, keys } from "@/api";
@@ -204,31 +204,34 @@ export function useService() {
 
   // Review keys (Gerrit, Reviewable): ⌥↓ / ⌥↑ or ] / [ step files, R marks reviewed and moves on,
   // N / P step change blocks, M switches split / unified, V the whole change / only what changed since review.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.altKey && !e.metaKey && !e.ctrlKey && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
-        e.preventDefault();
-        go(e.key === "ArrowDown" ? 1 : -1);
-        return;
-      }
-      if (e.altKey || e.metaKey || e.ctrlKey || e.repeat || isTyping(e)) return;
-      const act: Record<string, () => void> = {
-        "]": () => go(1),
-        "[": () => go(-1),
-        r: toggleReviewed,
-        n: () => useDiffNav.getState().go?.(1),
-        p: () => useDiffNav.getState().go?.(-1),
-        m: () => setPreference("diffStyle", nextDiffStyle(diffStyle)),
-        v: () => reviewedAt !== null && setWholeChange(!wholeChange),
-      };
-      const run = act[e.key.length === 1 ? e.key.toLowerCase() : ""];
-      if (!run) return;
+  const onReviewKey = useEffectEvent((e: KeyboardEvent) => {
+    if (document.querySelector('[role="dialog"]')) return;
+    if (isTyping(e)) return;
+    if (e.altKey && !e.metaKey && !e.ctrlKey && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
       e.preventDefault();
-      run();
+      go(e.key === "ArrowDown" ? 1 : -1);
+      return;
+    }
+    if (e.altKey || e.metaKey || e.ctrlKey || e.repeat) return;
+    const act: Record<string, () => void> = {
+      "]": () => go(1),
+      "[": () => go(-1),
+      r: toggleReviewed,
+      n: () => useDiffNav.getState().go?.(1),
+      p: () => useDiffNav.getState().go?.(-1),
+      m: () => setPreference("diffStyle", nextDiffStyle(diffStyle)),
+      v: () => reviewedAt !== null && setWholeChange(!wholeChange),
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    const run = act[e.key.length === 1 ? e.key.toLowerCase() : ""];
+    if (!run) return;
+    e.preventDefault();
+    run();
   });
+
+  useEffect(() => {
+    window.addEventListener("keydown", onReviewKey);
+    return () => window.removeEventListener("keydown", onReviewKey);
+  }, []);
 
   const outdated = useCommentAnchors(worktree, currentPath, currentOldPath);
   const review = useReviewComments(worktree, currentPath, outdated);

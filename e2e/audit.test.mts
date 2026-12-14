@@ -39,3 +39,31 @@ test("CommandItem renders no ghost CheckIcon on non-checkable pickers (ProjectPi
     assert.ok(gap <= 14, `action hint is not flush right (right gap = ${gap.toFixed(1)}px)`);
   }
 });
+
+test("modal dialog captures focus and blocks background review shortcuts", async () => {
+  app = await startApp({ files: { "a.ts": "export const x = 1;\n" }, open: "a.ts" });
+  const { browser, write } = app;
+  write("a.ts", "export const x = 2;\n");
+
+  await browser.$('a[aria-label="改动"]').click();
+  await browser.$("button=标为已阅").waitForDisplayed({ timeout: 30_000 });
+
+  // Open Settings dialog over Changes view
+  await browser.$('button[aria-label="设置"]').click();
+  await browser.$('[role="dialog"]').waitForDisplayed();
+
+  // Focus must move inside the dialog (not stay trapped behind the backdrop)
+  const focusInDialog = await browser.execute(() => {
+    const dlg = document.querySelector('[role="dialog"]');
+    return !!dlg && (document.activeElement === dlg || dlg.contains(document.activeElement));
+  });
+  assert.equal(focusInDialog, true, "focus did not move inside SettingsDialog");
+
+  // Pressing `r` while dialog is open must NOT mark the underlying Changes file reviewed
+  await browser.keys("r");
+  await browser.$('[data-slot="dialog-close"]').click();
+  await browser.$('[role="dialog"]').waitForDisplayed({ reverse: true });
+  await browser
+    .$("button=标为已阅")
+    .waitForDisplayed({ timeoutMsg: "pressing `r` inside SettingsDialog leaked to ChangeReview underneath" });
+});
