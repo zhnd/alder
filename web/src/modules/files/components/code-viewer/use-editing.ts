@@ -39,7 +39,7 @@ export function useEditing(
   const key = draftKey(worktree, path);
   const qc = useQueryClient();
   const autoSave = usePreferences((s) => s.autoSave);
-  const editable = working && data?.kind === "text" && !data.lossy;
+  const editable = working && data?.kind === "text" && !data.lossy && !data.symlink;
   const [item, setItem] = useState<CodeViewFileItem | null>(null);
   const shown = useRef<CodeViewFileItem | null>(null);
   const versionSeq = useRef(0);

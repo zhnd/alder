@@ -43,6 +43,9 @@ pub enum FileContent {
         /// The bytes were not valid UTF-8 and were shown with replacement
         /// characters: saving this text would corrupt the file, so it is not editable.
         lossy: bool,
+        /// The text is a symlink's target path (as stored by git mode 120000),
+        /// not a regular file's contents: read-only so saving never overwrites the target.
+        symlink: bool,
     },
     Binary {
         size: u64,
@@ -160,6 +163,7 @@ pub(crate) fn classify(bytes: Vec<u8>) -> FileContent {
         size,
         content,
         lossy,
+        symlink: false,
     }
 }
 

@@ -266,6 +266,7 @@ pub fn worktree_file(root: &Path, rel: &str) -> Result<Option<FileContent>> {
             content,
             size,
             lossy: false,
+            symlink: true,
         }));
     }
     Ok(match paths::resolve(root, rel)? {
@@ -555,5 +556,34 @@ dist/x.js\0linguist-generated\0false\0c.ts\0linguist-generated\0true\0";
                 .is_none()
         );
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn worktree_file_marks_symlinks_read_only() {
+        let dir = std::env::temp_dir().join(format!("alder-wt-symlink-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let root = dir.canonicalize().unwrap();
+        std::fs::write(root.join("real.txt"), "secret content\n").unwrap();
+        std::os::unix::fs::symlink("real.txt", root.join("link.txt")).unwrap();
+
+        let got = worktree_file(&root, "link.txt").unwrap().unwrap();
+        match got {
+            FileContent::Text {
+                content,
+                symlink,
+                lossy,
+                ..
+            } => {
+                assert_eq!(content, "real.txt");
+                assert!(symlink, "symlink diff side must be flagged read-only");
+                assert!(!lossy);
+            }
+            other => panic!("expected Text for symlink, got {other:?}"),
+        }
+        let regular = worktree_file(&root, "real.txt").unwrap().unwrap();
+        assert!(matches!(regular, FileContent::Text { symlink: false, .. }));
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

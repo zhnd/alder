@@ -358,6 +358,7 @@ impl Alder {
             size: content.len() as u64,
             content,
             lossy: false,
+            symlink: false,
         });
         Ok(git::FileDiff::new(
             rel.to_string(),

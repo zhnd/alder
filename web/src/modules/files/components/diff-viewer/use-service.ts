@@ -83,7 +83,7 @@ export function useService({ worktree, path, oldPath, source, dialog, comments, 
   const newDiskText = newSide?.kind === "text" ? newSide.content : null;
   const newDiskTextRef = useRef<string | null>(newDiskText);
   newDiskTextRef.current = newDiskText;
-  const canEdit = !!editable && !dialog && !!fileDiff && newSide?.kind === "text" && !newSide.lossy;
+  const canEdit = !!editable && !dialog && !!fileDiff && newSide?.kind === "text" && !newSide.lossy && !newSide.symlink;
   const isEditing = editing && canEdit && style !== "fluid";
   const base = useDraftStore((s) => s.drafts[key]?.base);
   const changedOnDisk = isEditing && base !== undefined && newDiskText !== null && newDiskText !== base;
