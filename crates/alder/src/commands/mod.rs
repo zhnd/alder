@@ -5,6 +5,7 @@
 //! Arguments keep their Rust names (`rename_all = "snake_case"`): the page
 //! passes `old_path`, not `oldPath`, like the generated types it reads.
 
+pub mod checkpoints;
 pub mod files;
 pub mod git;
 pub mod review;

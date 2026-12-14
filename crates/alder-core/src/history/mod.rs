@@ -9,6 +9,7 @@ mod commit;
 mod compare;
 mod file_history;
 mod log;
+mod refs;
 mod repo;
 
 pub use blame::*;
@@ -16,6 +17,7 @@ pub use commit::*;
 pub use compare::*;
 pub use file_history::*;
 pub use log::*;
+pub use refs::*;
 pub use repo::*;
 
 use serde::Serialize;

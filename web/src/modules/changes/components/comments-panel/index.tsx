@@ -1,33 +1,21 @@
 "use client";
 
-import {
-  Check,
-  CheckCheck,
-  ClipboardCopy,
-  Copy,
-  MessageSquare,
-  MessageSquarePlus,
-  RotateCcw,
-  Trash2,
-} from "lucide-react";
+import { Check, CheckCheck, ClipboardCopy, Copy, MessageSquare, MessageSquarePlus, Trash2 } from "lucide-react";
 
 import { TimeLabel } from "@/components/time-label";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
-import type { CommentFileGroup, ReviewComment } from "../../comments-store";
 import { CommentEditor } from "../comment-editor";
+import { CommentGroup, ROW_ACT } from "./comment-group";
 import { PROMPT_FORMATS } from "./constants";
 import type { CommentsPanelProps } from "./types";
 import { useService } from "./use-service";
 
 const TAB_BTN =
   "flex h-6 items-center gap-1 rounded-md px-2 text-[12px] text-muted-foreground transition-colors hover:bg-chrome-hover hover:text-foreground";
-const ROW_ACT =
-  "flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-chrome-active hover:text-foreground";
 
 /**
  * Worktree review comments panel: Pending (ready to copy as prompt), Sent
@@ -92,128 +80,17 @@ export function CommentsPanel({ variant = "header" }: CommentsPanelProps) {
         ? "bg-caution-soft font-medium text-caution hover:bg-caution/20"
         : "text-muted-foreground hover:bg-chrome-hover hover:text-foreground";
 
-  const renderFileGroup = (f: CommentFileGroup, keyPrefix = "") => (
-    <div key={`${keyPrefix}${f.path || "__general__"}`} className="px-1 py-1">
-      {f.path ? (
-        <button
-          type="button"
-          onClick={() => showFile(f.path)}
-          className="w-full truncate rounded px-2 py-0.5 text-left font-mono text-[12px] text-foreground/80 hover:bg-chrome-hover"
-          title={`查看 ${f.path}`}
-        >
-          {f.path}
-        </button>
-      ) : (
-        <div className="px-2 py-0.5 text-[11.5px] font-medium text-muted-foreground">全局意见</div>
-      )}
-      {f.comments.map((c: ReviewComment) => {
-        const snippet = c.code.trim().split("\n")[0] ?? "";
-        const loc = !c.path
-          ? "全局"
-          : c.start === 0
-            ? "文件"
-            : `${c.side === "deletions" ? "旧 " : ""}${c.start === c.end ? `L${c.start}` : `L${c.start}–${c.end}`}`;
-        const linesAddressed = activeTab === "sent" && c.addressed === "lines";
-        const fileAddressed = activeTab === "sent" && c.addressed === "file";
-        return (
-          <div key={c.id} className="group/row flex items-start gap-1 rounded px-2 hover:bg-chrome-hover">
-            {activeTab === "pending" && (
-              <Checkbox
-                checked={!skipped.has(c.id)}
-                onCheckedChange={() => toggle(c.id)}
-                aria-label="复制时包含这条评论"
-                className="mt-1.5"
-              />
-            )}
-            <button
-              type="button"
-              onClick={() => showComment(c)}
-              disabled={!c.path}
-              className={cn(
-                "flex min-w-0 flex-1 flex-col gap-0.5 px-1 py-1 text-left",
-                !c.path && "cursor-default",
-                activeTab === "pending" && skipped.has(c.id) && "opacity-55",
-              )}
-            >
-              <span className="flex items-baseline gap-2 text-[13px]">
-                <span className="w-12 shrink-0 text-[11.5px] text-muted-foreground tabular-nums">{loc}</span>
-                <span className="line-clamp-2 min-w-0 flex-1 whitespace-pre-wrap text-foreground">{c.text}</span>
-              </span>
-              {snippet && (
-                <span className="ml-14 truncate font-mono text-[11px] text-muted-foreground/80">{snippet}</span>
-              )}
-              {activeTab === "sent" && (linesAddressed || fileAddressed || c.sentAt) && (
-                <span className="ml-14 flex flex-wrap items-center gap-1.5 text-[11px]">
-                  {linesAddressed && (
-                    <span className="rounded bg-git-add/12 px-1 py-0.25 font-medium text-git-add">可能已处理</span>
-                  )}
-                  {fileAddressed && (
-                    <span className="rounded bg-caution-soft px-1 py-0.25 font-medium text-caution">文件已改</span>
-                  )}
-                  {c.sentAt && (
-                    <span className="text-muted-foreground">
-                      已发于 <TimeLabel sec={Math.floor(c.sentAt / 1000)} />
-                    </span>
-                  )}
-                </span>
-              )}
-            </button>
-            <span
-              className={cn(
-                "mt-1 flex shrink-0 items-center gap-0.5 transition-opacity",
-                linesAddressed ? "opacity-100" : "opacity-0 group-hover/row:opacity-100 focus-within:opacity-100",
-              )}
-            >
-              <button
-                type="button"
-                title="复制此条"
-                aria-label="复制此条"
-                onClick={() => void copySingle(c)}
-                className={ROW_ACT}
-              >
-                <Copy className="size-3" />
-              </button>
-              {activeTab !== "resolved" ? (
-                <button
-                  type="button"
-                  title="标记已解决"
-                  aria-label="标记已解决"
-                  onClick={() => markResolved(c.id)}
-                  className={cn(ROW_ACT, linesAddressed ? "text-git-add hover:bg-git-add/15" : "hover:text-git-add")}
-                >
-                  <Check className="size-3" />
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  title="重开为待发"
-                  aria-label="重开为待发"
-                  onClick={() => reopenPending(c.id)}
-                  className={ROW_ACT}
-                >
-                  <RotateCcw className="size-3" />
-                </button>
-              )}
-              {activeTab === "sent" && (
-                <button
-                  type="button"
-                  title="退回待发"
-                  aria-label="退回待发"
-                  onClick={() => reopenPending(c.id)}
-                  className={ROW_ACT}
-                >
-                  <RotateCcw className="size-3" />
-                </button>
-              )}
-              <button type="button" title="删除" aria-label="删除" onClick={() => removeOne(c.id)} className={ROW_ACT}>
-                <Trash2 className="size-3" />
-              </button>
-            </span>
-          </div>
-        );
-      })}
-    </div>
-  );
+  const groupProps = {
+    activeTab,
+    skipped,
+    onToggle: toggle,
+    onShowFile: showFile,
+    onShowComment: showComment,
+    onCopySingle: (c: Parameters<typeof copySingle>[0]) => void copySingle(c),
+    onMarkResolved: markResolved,
+    onReopenPending: reopenPending,
+    onRemoveOne: removeOne,
+  };
 
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
@@ -319,7 +196,7 @@ export function CommentsPanel({ variant = "header" }: CommentsPanelProps) {
                   : "还没有已解决的评论。"}
             </div>
           ) : activeTab === "pending" ? (
-            groups.map((f) => renderFileGroup(f))
+            groups.map((f) => <CommentGroup key={f.path || "__general__"} group={f} {...groupProps} />)
           ) : (
             rounds.map((rg, idx) => (
               <div key={rg.round} className={cn(idx > 0 && "mt-1 border-t border-border/60 pt-1")}>
@@ -357,7 +234,9 @@ export function CommentsPanel({ variant = "header" }: CommentsPanelProps) {
                     </span>
                   )}
                 </div>
-                {rg.files.map((f) => renderFileGroup(f, `r${rg.round}:`))}
+                {rg.files.map((f) => (
+                  <CommentGroup key={`r${rg.round}:${f.path || "__general__"}`} group={f} {...groupProps} />
+                ))}
               </div>
             ))
           )}
