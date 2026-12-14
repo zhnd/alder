@@ -215,6 +215,9 @@ fn on_disk(root: &Path, changed: &[String]) -> Vec<(String, bool)> {
     let in_repo = worktree::in_repository(root);
     let mut found = Vec::new();
     for rel in changed {
+        if paths::has_git_component(Path::new(rel)) {
+            continue;
+        }
         let abs = root.join(rel);
         let Ok(meta) = abs.symlink_metadata() else {
             continue; // gone

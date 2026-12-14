@@ -11,6 +11,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use alder_core::fs::FileContent;
 use alder_core::git::FileDiff;
+use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
@@ -21,8 +22,21 @@ use crate::state::write_atomic;
 /// Larger files are not kept: their review falls back to the diff against HEAD.
 const MAX_BYTES: usize = 4 * 1024 * 1024;
 
-/// Where the snapshots live.
-pub struct Snapshots(pub PathBuf);
+/// Where the snapshots live, serialized by `lock` so concurrent saves and startup pruning never race.
+#[derive(Clone)]
+pub struct Snapshots {
+    dir: PathBuf,
+    lock: Arc<Mutex<()>>,
+}
+
+impl Snapshots {
+    pub fn new(dir: PathBuf) -> Self {
+        Self {
+            dir,
+            lock: Arc::new(Mutex::new(())),
+        }
+    }
+}
 
 #[derive(Serialize, Deserialize)]
 struct Snapshot {
@@ -52,7 +66,7 @@ pub struct PruneStats {
 
 impl Snapshots {
     fn worktree_dir(&self, worktree: &str) -> PathBuf {
-        self.0.join(hash(worktree))
+        self.dir.join(hash(worktree))
     }
 
     fn file(&self, worktree: &str, path: &str) -> PathBuf {
@@ -64,11 +78,12 @@ impl Snapshots {
     /// `changes-reviewed` (or belong to a worktree removed from disk while its
     /// parent folder still exists).
     pub fn prune(&self, reviewed_json: Option<&str>, reviewed_file_exists: bool) -> PruneStats {
+        let _guard = self.lock.lock();
         let keep = match build_keep_map(reviewed_json, reviewed_file_exists) {
             Some(keep) => keep,
             None => return PruneStats::default(),
         };
-        let Ok(entries) = std::fs::read_dir(&self.0) else {
+        let Ok(entries) = std::fs::read_dir(&self.dir) else {
             return PruneStats::default();
         };
 
@@ -80,7 +95,7 @@ impl Snapshots {
                 continue;
             };
             if ft.is_file() {
-                if name.ends_with(".json.tmp") && std::fs::remove_file(&path).is_ok() {
+                if name.ends_with(".tmp") && std::fs::remove_file(&path).is_ok() {
                     stats.files += 1;
                 }
                 continue;
@@ -115,7 +130,7 @@ impl Snapshots {
                     remaining += 1;
                     continue;
                 };
-                let drop_file = if cname.ends_with(".json.tmp") {
+                let drop_file = if cname.ends_with(".tmp") {
                     true
                 } else if let Some(stem) = cname.strip_suffix(".json") {
                     !allowed_files.contains(stem)
@@ -210,7 +225,9 @@ pub async fn snapshot_save(
     content: Option<String>,
 ) -> CommandResult<()> {
     let file = snapshots.file(&worktree, &path);
+    let lock = Arc::clone(&snapshots.lock);
     blocking(move || {
+        let _guard = lock.lock();
         if content.as_ref().is_some_and(|c| c.len() > MAX_BYTES) {
             return Ok(remove(&file)?);
         }
@@ -231,7 +248,12 @@ pub async fn snapshot_drop(
     path: String,
 ) -> CommandResult<()> {
     let file = snapshots.file(&worktree, &path);
-    blocking(move || Ok(remove(&file)?)).await
+    let lock = Arc::clone(&snapshots.lock);
+    blocking(move || {
+        let _guard = lock.lock();
+        Ok(remove(&file)?)
+    })
+    .await
 }
 
 /// Forget every snapshot of a worktree.
@@ -241,9 +263,13 @@ pub async fn snapshot_drop_worktree(
     worktree: String,
 ) -> CommandResult<()> {
     let dir = snapshots.worktree_dir(&worktree);
-    blocking(move || match std::fs::remove_dir_all(&dir) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
-        _ => Ok(()),
+    let lock = Arc::clone(&snapshots.lock);
+    blocking(move || {
+        let _guard = lock.lock();
+        match std::fs::remove_dir_all(&dir) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+            _ => Ok(()),
+        }
     })
     .await
 }
@@ -364,7 +390,7 @@ mod tests {
         std::fs::create_dir_all(&wt_keep).unwrap();
         // wt_deleted intentionally absent while its parent `root` exists
 
-        let snaps = Snapshots(root.join("snapshots"));
+        let snaps = Snapshots::new(root.join("snapshots"));
         let keep_str = wt_keep.to_str().unwrap();
         let del_str = wt_deleted.to_str().unwrap();
 
@@ -374,7 +400,7 @@ mod tests {
         std::fs::write(snaps.worktree_dir(keep_str).join("leftover.json.tmp"), "").unwrap();
         write_snap(&snaps, del_str, "c.ts");
         write_snap(&snaps, "/some/unlisted/wt", "d.ts");
-        std::fs::write(snaps.0.join("stray.json.tmp"), "").unwrap();
+        std::fs::write(snaps.dir.join("stray.json.tmp"), "").unwrap();
 
         let reviewed_json = serde_json::json!({
             "state": {
@@ -400,7 +426,7 @@ mod tests {
         );
         assert!(!snaps.worktree_dir(del_str).exists());
         assert!(!snaps.worktree_dir("/some/unlisted/wt").exists());
-        assert!(!snaps.0.join("stray.json.tmp").exists());
+        assert!(!snaps.dir.join("stray.json.tmp").exists());
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -411,7 +437,7 @@ mod tests {
         std::fs::create_dir_all(&wt).unwrap();
         let wt_str = wt.to_str().unwrap();
 
-        let snaps = Snapshots(root.join("snapshots"));
+        let snaps = Snapshots::new(root.join("snapshots"));
         write_snap(&snaps, wt_str, "orphan.ts");
 
         // Corrupt state file on disk (reviewed_json=None, file_exists=true) => do nothing

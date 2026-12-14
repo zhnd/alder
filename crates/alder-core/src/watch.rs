@@ -76,6 +76,11 @@ struct Cached<T> {
     /// The last value and the paths changed since; `None` when it must be
     /// computed afresh.
     stale: Option<(Arc<T>, BTreeSet<String>)>,
+    /// While `value` and `stale` are both `None` (a full scan is in flight),
+    /// record small `touch()` bursts here so `store()` can turn the finished
+    /// scan into a `stale` base instead of discarding it (preventing livelock
+    /// under continuous agent edits). Cleared on `invalidate()` or overflow.
+    in_flight: Option<(u64, BTreeSet<String>)>,
 }
 
 impl<T> Default for Cached<T> {
@@ -84,6 +89,7 @@ impl<T> Default for Cached<T> {
             generation: 0,
             value: None,
             stale: None,
+            in_flight: None,
         }
     }
 }
@@ -93,21 +99,40 @@ impl<T> Cached<T> {
     fn invalidate(&mut self) {
         self.value = None;
         self.stale = None;
+        self.in_flight = None;
         self.generation += 1;
     }
 
     /// `paths` changed: keep the last value to update for them, unless too
     /// many paths changed since it was computed.
     fn touch(&mut self, paths: &BTreeSet<String>) {
+        let prev_gen = self.generation;
         self.generation += 1;
         let base = match (self.value.take(), self.stale.take()) {
             (Some(value), _) => Some((value, BTreeSet::new())),
             (None, stale) => stale,
         };
-        self.stale = base.and_then(|(value, mut changed)| {
+        if let Some((value, mut changed)) = base {
             changed.extend(paths.iter().cloned());
-            (changed.len() <= MAX_PATCH_PATHS).then_some((value, changed))
-        });
+            self.stale = (changed.len() <= MAX_PATCH_PATHS).then_some((value, changed));
+            self.in_flight = None;
+        } else {
+            // No cached value yet (a full scan may be running at `prev_gen` or earlier):
+            // accumulate touched paths so `store(scan_gen, v)` can populate `stale`.
+            match &mut self.in_flight {
+                Some((_, changed)) => {
+                    changed.extend(paths.iter().cloned());
+                    if changed.len() > MAX_PATCH_PATHS {
+                        self.in_flight = None;
+                    }
+                }
+                None => {
+                    if paths.len() <= MAX_PATCH_PATHS {
+                        self.in_flight = Some((prev_gen, paths.clone()));
+                    }
+                }
+            }
+        }
     }
 
     fn get(&self) -> std::result::Result<Arc<T>, Stale<T>> {
@@ -124,6 +149,19 @@ impl<T> Cached<T> {
         if self.generation == generation {
             self.value = Some(value);
             self.stale = None;
+            self.in_flight = None;
+        } else if self.value.is_none()
+            && self.stale.is_none()
+            && self
+                .in_flight
+                .as_ref()
+                .is_some_and(|(base_gen, _)| *base_gen <= generation)
+            && let Some((_, changed)) = self.in_flight.take()
+        {
+            // Only `touch()` calls happened since this scan started (no `invalidate()` or
+            // overflow): keep the finished scan as a stale base so the next caller patches
+            // incrementally instead of re-running a full scan.
+            self.stale = Some((value, changed));
         }
     }
 }
@@ -263,13 +301,18 @@ fn start(root: &Path, git_dir: Option<&Path>, common_dir: Option<&Path>) -> Resu
             let Ok(rel) = p.strip_prefix(&root_c) else {
                 continue;
             };
-            if rel.as_os_str().is_empty() || rel.starts_with(".git") {
+            if rel.as_os_str().is_empty() || paths::has_git_component(rel) {
                 continue;
             }
             if rel.file_name().is_some_and(|n| n == ".gitignore") {
                 ignores.clear(); // rules changed: rebuild lazily
             }
-            if ignores.is_ignored(rel, structural && p.is_dir()) {
+            let is_dir = p.is_dir()
+                || matches!(
+                    ev.kind,
+                    EventKind::Remove(notify::event::RemoveKind::Folder)
+                );
+            if ignores.is_ignored(rel, is_dir) {
                 continue;
             }
             let _ = hits_tx.send(Hit {
@@ -495,10 +538,51 @@ mod tests {
         let mut ig = IgnoreCache::new(&root, Some(&root.join(".git")));
         assert!(ig.is_ignored(Path::new("node_modules/x/y.js"), false));
         assert!(ig.is_ignored(Path::new("apps/web/node_modules/a.js"), false));
+        assert!(ig.is_ignored(Path::new("apps/web/.next"), true));
         assert!(ig.is_ignored(Path::new("apps/web/.next/cache/a"), false));
         assert!(ig.is_ignored(Path::new("apps/web/debug.log"), false));
         assert!(!ig.is_ignored(Path::new("apps/web/keep.log"), false));
         assert!(!ig.is_ignored(Path::new("apps/web/src/page.tsx"), false));
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn cached_touch_during_full_scan_populates_stale() {
+        let mut cache: Cached<u32> = Cached::default();
+        let stale = cache.get().err().unwrap();
+        assert_eq!(stale.generation, 0);
+        assert!(stale.base.is_none());
+
+        cache.touch(&BTreeSet::from(["a.rs".to_string()]));
+        cache.touch(&BTreeSet::from(["b.rs".to_string()]));
+        cache.store(stale.generation, Arc::new(42));
+
+        let next = cache.get().err().unwrap();
+        assert_eq!(next.generation, 2);
+        let (val, changed) = next.base.expect("finished scan should seed stale base");
+        assert_eq!(*val, 42);
+        assert_eq!(changed, vec!["a.rs".to_string(), "b.rs".to_string()]);
+    }
+
+    #[test]
+    fn cached_invalidate_then_touch_discards_pre_invalidate_scan() {
+        let mut cache: Cached<u32> = Cached::default();
+        let old_scan = cache.get().err().unwrap();
+        assert_eq!(old_scan.generation, 0);
+
+        cache.invalidate();
+        let new_scan = cache.get().err().unwrap();
+        assert_eq!(new_scan.generation, 1);
+
+        cache.touch(&BTreeSet::from(["c.rs".to_string()]));
+        // Old scan predates invalidate() and must be discarded without clearing in_flight.
+        cache.store(old_scan.generation, Arc::new(1));
+        assert!(cache.get().err().unwrap().base.is_none());
+
+        // New scan started after invalidate() and must still seed stale.
+        cache.store(new_scan.generation, Arc::new(2));
+        let (val, changed) = cache.get().err().unwrap().base.unwrap();
+        assert_eq!(*val, 2);
+        assert_eq!(changed, vec!["c.rs".to_string()]);
     }
 }

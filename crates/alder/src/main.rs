@@ -90,12 +90,11 @@ fn main() {
             let state_files = StateFiles::open(data.join("state"));
             let reviewed_json = state_files.get_value("changes-reviewed");
             let reviewed_file_exists = state_files.dir().join("changes-reviewed.json").exists();
-            let snap_dir = data.join("snapshots");
+            let snapshots = Snapshots::new(data.join("snapshots"));
             app.manage(state_files);
-            app.manage(Snapshots(snap_dir.clone()));
+            app.manage(snapshots.clone());
             tauri::async_runtime::spawn_blocking(move || {
-                let stats =
-                    Snapshots(snap_dir).prune(reviewed_json.as_deref(), reviewed_file_exists);
+                let stats = snapshots.prune(reviewed_json.as_deref(), reviewed_file_exists);
                 if stats.files > 0 || stats.dirs > 0 {
                     tracing::info!(
                         files = stats.files,
