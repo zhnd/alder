@@ -54,14 +54,29 @@ export function useGlobalShortcuts() {
     const onKey = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;
       const key = e.key.toLowerCase();
+      const target = e.composedPath()[0] ?? e.target;
+      const inFormField =
+        target instanceof HTMLElement &&
+        (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT");
+      const hasDialog = document.querySelector('[role="dialog"]') !== null;
+
+      // Always allow Quick Open mode switching (⌘⇧P / ⌘⇧O) even when Quick Open is open
+      if (mod && !e.altKey && worktree && e.shiftKey && (key === "p" || key === "o")) {
+        e.preventDefault();
+        showQuickOpen(key === "p" ? ">" : "@");
+        return;
+      }
+      // Do not hijack shortcuts underneath an open modal dialog
+      if (hasDialog) return;
+
       // ⌥Z: toggle word wrap (e.code: ⌥Z types "Ω" on macOS)
-      if (e.altKey && !mod && e.code === "KeyZ") {
+      if (!inFormField && e.altKey && !mod && e.code === "KeyZ") {
         e.preventDefault();
         toggleWrap();
         return;
       }
       // ⌥B: toggle file blame (GitLens)
-      if (e.altKey && !mod && e.code === "KeyB") {
+      if (!inFormField && e.altKey && !mod && e.code === "KeyB") {
         e.preventDefault();
         toggleBlame();
         return;
@@ -87,22 +102,14 @@ export function useGlobalShortcuts() {
         stepHistory(e.shiftKey ? 1 : -1);
         return;
       }
-      // ⌃G: go to line in the open file
-      if (e.ctrlKey && !e.metaKey && !e.shiftKey && key === "g" && worktree && path) {
+      // ⌃G: go to line in the open file (skip inside form inputs so CommentEditor's ⌃G suggestion works)
+      if (!inFormField && e.ctrlKey && !e.metaKey && !e.shiftKey && key === "g" && worktree && path) {
         e.preventDefault();
         showQuickOpen(":");
         return;
       }
       if (!mod || e.altKey || !worktree) return;
-      if (key === "p" && e.shiftKey) {
-        // ⌘⇧P: the command palette, which is quick open with ">"
-        e.preventDefault();
-        showQuickOpen(">");
-      } else if (key === "o" && e.shiftKey) {
-        // ⌘⇧O: go to symbol in the open file ("@")
-        e.preventDefault();
-        showQuickOpen("@");
-      } else if (key === "t" && e.shiftKey) {
+      if (key === "t" && e.shiftKey) {
         // ⌘⇧T: reopen the most recently closed editor tab (VS Code)
         const reopened = useEditorStore.getState().popClosed(worktree);
         if (reopened) {

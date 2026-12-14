@@ -8,6 +8,7 @@ import { api } from "@/api";
 import { askUser } from "@/lib/dialog";
 import { useLocationStore, useNavigate } from "@/lib/state/location";
 import { usePreferences } from "@/lib/state/preferences";
+import { useDefinitionStore } from "@/modules/files/definition";
 import { confirmDiscard, useDraftStore } from "@/modules/files/draft-store";
 import { useEditorStore } from "@/modules/files/editor-store";
 import { useQuickOpenStore } from "@/modules/files/quick-open-store";
@@ -42,6 +43,10 @@ export function useMenu() {
     }
     if (useQuickOpenStore.getState().open) {
       useQuickOpenStore.getState().setOpen(false);
+      return;
+    }
+    if (useDefinitionStore.getState().name !== null) {
+      useDefinitionStore.getState().close();
       return;
     }
     const params = useLocationStore.getState().params;

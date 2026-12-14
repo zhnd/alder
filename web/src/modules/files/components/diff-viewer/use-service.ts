@@ -302,12 +302,14 @@ export function useService({ worktree, path, oldPath, source, dialog, comments, 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "F7" || e.metaKey || e.ctrlKey || e.altKey) return;
+      // Background DiffViewer must not step while a modal dialog (e.g. GitDetailDialog) is on top
+      if (!dialog && document.querySelector('[role="dialog"]')) return;
       e.preventDefault();
       go(e.shiftKey ? -1 : 1);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [go]);
+  }, [dialog, go]);
 
   // in the main area, the change review's n / p step through this diff and "open file" keeps the current changed line
   const activeLine = stops[Math.max(at, 0)]?.line ?? null;

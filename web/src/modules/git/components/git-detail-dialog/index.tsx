@@ -19,10 +19,15 @@ export function GitDetailDialog() {
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         showCloseButton={false}
-        className="flex h-[88vh] w-[min(1440px,94vw)] max-w-none flex-col gap-0 overflow-hidden p-0 sm:max-w-none"
+        tabIndex={-1}
+        className="flex h-[88vh] w-[min(1440px,94vw)] max-w-none flex-col gap-0 overflow-hidden p-0 outline-none focus:outline-none sm:max-w-none"
         aria-describedby={undefined}
-        // keep focus on the dialog itself so the first toolbar button's tooltip does not pop on open
-        onOpenAutoFocus={(e) => e.preventDefault()}
+        // move focus onto the dialog container itself (not the first button, so no tooltip pops,
+        // and not leaving focus behind on the background view)
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          (e.currentTarget as HTMLElement).focus();
+        }}
       >
         <DialogTitle className="sr-only">{commit ? "提交详情" : revision ? "历史版本" : "对比文件"}</DialogTitle>
         {!worktree ? null : commit && detailPath ? (

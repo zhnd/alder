@@ -9,7 +9,7 @@ export function useService() {
   useEffect(() => {
     if (window.__alderE2EHeadless) {
       const style = document.createElement("style");
-      style.textContent = "*,*::before,*::after{animation-duration:0s!important;transition-duration:0s!important;}";
+      style.textContent = "*,*::before,*::after{animation:none!important;transition:none!important;}";
       document.head.appendChild(style);
       return;
     }

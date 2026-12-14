@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo } from "react";
+import { useEffect, useEffectEvent, useMemo } from "react";
 
 import { api, keys } from "@/api";
 import { useNavigate } from "@/lib/state/location";
@@ -94,30 +94,34 @@ export function useService({ worktree, base, committedOnly, path }: Props) {
     [file, review],
   );
 
+  const onKey = useEffectEvent((e: KeyboardEvent) => {
+    const target = e.composedPath()[0] ?? e.target;
+    const typing =
+      target instanceof HTMLElement &&
+      (target.isContentEditable || target.closest("input, textarea, select, [contenteditable='true']") !== null);
+    if (typing) return;
+    if (e.altKey && !e.metaKey && !e.ctrlKey && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+      e.preventDefault();
+      step(e.key === "ArrowDown" ? 1 : -1);
+      return;
+    }
+    if (e.altKey || e.metaKey || e.ctrlKey || e.repeat) return;
+    if (e.key === "]") {
+      e.preventDefault();
+      step(1);
+    } else if (e.key === "[") {
+      e.preventDefault();
+      step(-1);
+    } else if (e.key.toLowerCase() === "r") {
+      e.preventDefault();
+      toggleReviewed();
+    }
+  });
+
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.altKey && !e.metaKey && !e.ctrlKey && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
-        e.preventDefault();
-        step(e.key === "ArrowDown" ? 1 : -1);
-        return;
-      }
-      if (e.altKey || e.metaKey || e.ctrlKey || e.repeat) return;
-      const el = e.target;
-      if (el instanceof HTMLElement && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
-      if (e.key === "]") {
-        e.preventDefault();
-        step(1);
-      } else if (e.key === "[") {
-        e.preventDefault();
-        step(-1);
-      } else if (e.key.toLowerCase() === "r") {
-        e.preventDefault();
-        toggleReviewed();
-      }
-    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  });
+  }, []);
 
   return {
     onOpenCommit,

@@ -25,10 +25,14 @@ export function SettingsDialog() {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent
-        className="flex h-[min(520px,84vh)] w-[min(760px,94vw)] max-w-none gap-0 overflow-hidden p-0 sm:max-w-none"
+        tabIndex={-1}
+        className="flex h-[min(520px,84vh)] w-[min(760px,94vw)] max-w-none gap-0 overflow-hidden p-0 outline-none focus:outline-none sm:max-w-none"
         aria-describedby={undefined}
-        // focus stays on the dialog itself: a ring on the first section would look selected twice
-        onOpenAutoFocus={(e) => e.preventDefault()}
+        // move focus onto the dialog container itself (not leaving focus behind on the background view)
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          (e.currentTarget as HTMLElement).focus();
+        }}
       >
         <nav aria-label="设置分类" className="flex w-44 shrink-0 flex-col gap-0.5 border-r bg-chrome p-2">
           <DialogTitle className="px-2 pt-1.5 pb-3 font-heading text-[15px] font-semibold">设置</DialogTitle>
