@@ -22,7 +22,7 @@ import { useReviewComments } from "../../use-review-comments";
 import { useVisibleChanges } from "../../use-visible-changes";
 import { isTyping } from "./libs";
 
-const TIP_KEY = "canopy:review-tip-dismissed";
+const TIP_KEY = "alder:review-tip-dismissed";
 
 function readTipDismissed() {
   try {

@@ -1,4 +1,4 @@
-# Canopy Rust Agent Guide
+# Alder Rust Agent Guide
 
 ## Scope
 
@@ -6,22 +6,22 @@
 
 ## Layout And Modules
 
-Two crates, one direction: `canopy` (the Tauri app: commands, windows, saved state) depends on `canopy-core` (the library: worktrees, files, search, git, watching); `canopy-core` never depends on `canopy`.
+Two crates, one direction: `alder` (the Tauri app: commands, windows, saved state) depends on `alder-core` (the library: worktrees, files, search, git, watching); `alder-core` never depends on `alder`.
 
 | Path | Holds |
 |---|---|
-| `canopy/src/main.rs` | the Tauri builder: plugins, managed state, the `canopy` scheme, page-load and window hooks, every command in `generate_handler!`; nothing else |
-| `canopy/src/commands/` | one file per area (`files`, `review`, `search`, `git`, `watch`, `system`); `mod.rs` holds the `Core` state type every area uses |
-| `canopy/src/error.rs` | `CommandError` (how a `canopy_core::Error` reaches the page: `kind`, `message`, `code`) and `blocking` |
-| `canopy/src/raw.rs` | the `canopy://` scheme: a file's bytes for `<img>` and the PDF viewer |
-| `canopy/src/state.rs` | the saved state: one JSON file per page store, delayed atomic writes |
-| `canopy/src/windows.rs` | opening windows, the menu bar and its actions |
-| `canopy/src/updates.rs` | updates: background check and download, install on restart or quit, the menu's check |
-| `canopy/tauri.conf.json`, `capabilities/` | the app's configuration (bundle, CSP, updater endpoint and key) and what windows may call besides the app's commands |
-| `canopy-core/src/lib.rs` | the `Canopy` facade the commands call: resolving projects, `authorize`, watches and their caches |
-| `canopy-core/src/<domain>.rs` or `<domain>/` | one module per domain (`fs`, `git`, `pathlist`, `paths`, `search`, `watch`, `worktree`, `history/`, ...) |
+| `alder/src/main.rs` | the Tauri builder: plugins, managed state, the `alder` scheme, page-load and window hooks, every command in `generate_handler!`; nothing else |
+| `alder/src/commands/` | one file per area (`files`, `review`, `search`, `git`, `watch`, `system`); `mod.rs` holds the `Core` state type every area uses |
+| `alder/src/error.rs` | `CommandError` (how a `alder_core::Error` reaches the page: `kind`, `message`, `code`) and `blocking` |
+| `alder/src/raw.rs` | the `alder://` scheme: a file's bytes for `<img>` and the PDF viewer |
+| `alder/src/state.rs` | the saved state: one JSON file per page store, delayed atomic writes |
+| `alder/src/windows.rs` | opening windows, the menu bar and its actions |
+| `alder/src/updates.rs` | updates: background check and download, install on restart or quit, the menu's check |
+| `alder/tauri.conf.json`, `capabilities/` | the app's configuration (bundle, CSP, updater endpoint and key) and what windows may call besides the app's commands |
+| `alder-core/src/lib.rs` | the `Alder` facade the commands call: resolving projects, `authorize`, watches and their caches |
+| `alder-core/src/<domain>.rs` or `<domain>/` | one module per domain (`fs`, `git`, `pathlist`, `paths`, `search`, `watch`, `worktree`, `history/`, ...) |
 
-**`canopy-core` stays plain:** synchronous, no Tauri / async types, results as `canopy_core::Result`. `canopy` calls it only inside `blocking(...)` (`spawn_blocking`).
+**`alder-core` stays plain:** synchronous, no Tauri / async types, results as `alder_core::Result`. `alder` calls it only inside `blocking(...)` (`spawn_blocking`).
 
 **A command area file** (`commands/<area>.rs`):
 - every command is `#[tauri::command(rename_all = "snake_case")]`, so the page passes arguments under their Rust names, like the generated types it reads;
@@ -31,11 +31,11 @@ Two crates, one direction: `canopy` (the Tauri app: commands, windows, saved sta
 
 **A domain that grows becomes a directory**, like `history/`: `mod.rs` keeps the types and helpers its files share and re-exports them (`pub use log::*;` ...), so callers keep writing `history::log(...)`. A helper one sibling file needs from another is `pub(super)`; crate-internal is `pub(crate)`; everything else is private by default. Tests sit at the bottom of the file whose code they test (`#[cfg(test)] mod tests`).
 
-**Where code goes:** git, files and parsing in `canopy-core` (a function returning a typed, `Serialize` + `TS` struct); arguments, authorization and the command's shape in `canopy/src/commands`; windows, menus and app lifecycle in `main.rs` / `windows.rs`.
+**Where code goes:** git, files and parsing in `alder-core` (a function returning a typed, `Serialize` + `TS` struct); arguments, authorization and the command's shape in `alder/src/commands`; windows, menus and app lifecycle in `main.rs` / `windows.rs`.
 
 ## Access Control
 
-- A command with a path must take `worktree` and pass `Canopy::authorize` first (it must be an existing git worktree). The app keeps no list of allowed paths: the page's saved project list is the user's, not a permission.
+- A command with a path must take `worktree` and pass `Alder::authorize` first (it must be an existing git worktree). The app keeps no list of allowed paths: the page's saved project list is the user's, not a permission.
 - Relative paths always go through `paths::resolve` / `resolve_existing`; never join paths yourself.
 - Hashes go through `check_sha` and ref names through `check_ref` before they reach git arguments (so a leading `-` is not read as an option, and `..` not as a range).
 - The app writes its own files, in the app data folder (`state/`, `snapshots/`); names that come from the page are checked (`state.rs` `valid_name`) or hashed (`review.rs`), never joined as given.
@@ -44,7 +44,7 @@ Two crates, one direction: `canopy` (the Tauri app: commands, windows, saved sta
 
 ## End-To-End Feature
 
-- The `e2e` feature adds `tauri-plugin-wdio-webdriver` (a WebDriver server on 127.0.0.1, `TAURI_WEBDRIVER_PORT`), lets `CANOPY_E2E_DATA` replace the data folder and `CANOPY_E2E_TRASH` stand in for the system trash (`fs::trash_into`), and leaves out `window-state` (so a test instance never moves the development window). `main.rs` refuses to compile it without `debug_assertions`. The plugin is pinned (`=2.0.0-next.1`): 1.x requires an older gtk than Tauri 2.13, which Cargo cannot resolve even on macOS.
+- The `e2e` feature adds `tauri-plugin-wdio-webdriver` (a WebDriver server on 127.0.0.1, `TAURI_WEBDRIVER_PORT`), lets `ALDER_E2E_DATA` replace the data folder and `ALDER_E2E_TRASH` stand in for the system trash (`fs::trash_into`), and leaves out `window-state` (so a test instance never moves the development window). `main.rs` refuses to compile it without `debug_assertions`. The plugin is pinned (`=2.0.0-next.1`): 1.x requires an older gtk than Tauri 2.13, which Cargo cannot resolve even on macOS.
 
 ## Git And Performance
 
@@ -57,7 +57,7 @@ Two crates, one direction: `canopy` (the Tauri app: commands, windows, saved sta
 
 ## Adding A Command
 
-- In order: the core function in its domain module; the command in its area file under `canopy/src/commands/`, then in `generate_handler!` in `main.rs`; the call on the web side (below).
+- In order: the core function in its domain module; the command in its area file under `alder/src/commands/`, then in `generate_handler!` in `main.rs`; the call on the web side (below).
 - Every type a command returns derives `ts_rs::TS` with `#[ts(export)]`; run `pnpm generate-types` and commit `web/src/generated`. Keep serde attributes the source of truth: ts-rs follows `flatten`, `tag` and `rename_all`.
 - Update the front end too: the call in its area's file under `web/src/api/` (`call<T>("name", { ... })`) and the query key in `web/src/api/keys.ts`; if the data changes with files or git, invalidate it in `web/src/modules/workbench/events.ts`.
 - Add a row to the command table in `docs/ARCHITECTURE.md`.

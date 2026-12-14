@@ -44,7 +44,7 @@ export function useService() {
   const remove = (tab: ProjectTab) => {
     close([tab.id]);
     removeProject(tab.path);
-    toast(`已移除 ${tab.name}`, { description: "只是从 Canopy 移除，磁盘上的文件不受影响" });
+    toast(`已移除 ${tab.name}`, { description: "只是从 Alder 移除，磁盘上的文件不受影响" });
   };
 
   const strip = useTabStrip(project);

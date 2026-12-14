@@ -23,7 +23,7 @@ export function useService({ worktree, path, content }: Props) {
     return file ? api.rawUrl(worktree, file, { version: touches.find((t) => t.path === file)?.at }) : undefined;
   };
 
-  /** A link: `#id` scrolls, to a file of the worktree opens it in Canopy, external ones open in a new tab. */
+  /** A link: `#id` scrolls, to a file of the worktree opens it in Alder, external ones open in a new tab. */
   const linkProps = (href: string | undefined) => {
     if (!href) return { href };
     if (href.startsWith("#"))

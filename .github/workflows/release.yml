@@ -124,9 +124,9 @@ jobs:
             echo "version=$actual_ver"
             echo "should_tag=$should_tag"
             echo "draft=$draft"
-            echo "summary<<__CANOPY_SUMMARY_EOF__"
+            echo "summary<<__ALDER_SUMMARY_EOF__"
             printf '%s\n' "$INPUT_SUMMARY"
-            echo "__CANOPY_SUMMARY_EOF__"
+            echo "__ALDER_SUMMARY_EOF__"
           } >> "$GITHUB_OUTPUT"
 
   verify:
@@ -153,7 +153,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag -a "$TAG" -m "Canopy $VERSION" "$TARGET_SHA"
+          git tag -a "$TAG" -m "Alder $VERSION" "$TARGET_SHA"
           git push origin "refs/tags/$TAG"
 
       - if: needs.prepare.outputs.should_tag == 'true'
@@ -164,7 +164,7 @@ jobs:
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --draft --title "Canopy $VERSION" --notes ""
+            gh release create "$TAG" --draft --title "Alder $VERSION" --notes ""
           fi
 
   build:
@@ -224,7 +224,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: ${{ needs.prepare.outputs.tag }}
-          releaseName: Canopy __VERSION__
+          releaseName: Alder __VERSION__
           releaseDraft: true
           tauriScript: pnpm tauri
           args: ${{ matrix.args }}
@@ -286,7 +286,7 @@ jobs:
       - if: steps.check.outputs.auth != 'none'
         uses: actions/checkout@v7
         with:
-          path: canopy
+          path: alder
           ref: refs/tags/${{ needs.prepare.outputs.tag }}
 
       - if: steps.check.outputs.auth == 'ssh'
@@ -309,7 +309,7 @@ jobs:
           node-version: 24
 
       - if: steps.check.outputs.auth != 'none'
-        name: Update Casks/canopy.rb in Homebrew tap
+        name: Update Casks/alder.rb in Homebrew tap
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.prepare.outputs.tag }}
@@ -327,21 +327,21 @@ jobs:
           fi
 
           tap_name="${TAP_REPO/\/homebrew-/\/}"
-          node canopy/scripts/homebrew-cask.mjs \
+          node alder/scripts/homebrew-cask.mjs \
             --version "$VERSION" \
             --sha256 "$sha256" \
             --asset "$asset" \
             --repo "$GITHUB_REPOSITORY" \
             --tap "$tap_name" \
-            --out tap/Casks/canopy.rb
+            --out tap/Casks/alder.rb
 
           cd tap
-          if git ls-files --error-unmatch Casks/canopy.rb >/dev/null 2>&1 && git diff --quiet -- Casks/canopy.rb; then
-            echo "Casks/canopy.rb is already up to date."
+          if git ls-files --error-unmatch Casks/alder.rb >/dev/null 2>&1 && git diff --quiet -- Casks/alder.rb; then
+            echo "Casks/alder.rb is already up to date."
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add Casks/canopy.rb
-          git commit -m "Update canopy to $VERSION"
+          git add Casks/alder.rb
+          git commit -m "Update alder to $VERSION"
           git push origin HEAD

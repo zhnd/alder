@@ -253,7 +253,7 @@ export function changedLinesCss(blocks: Block[], side: "old" | "new", indicators
     const list = lines[kind];
     if (!list.length) continue;
     const color = `var(${TINT[kind]})`;
-    const tint = `color-mix(in srgb, ${color} var(--canopy-line-alpha, 12%), transparent)`;
+    const tint = `color-mix(in srgb, ${color} var(--alder-line-alpha, 12%), transparent)`;
     const code = list.map((n) => `[data-line="${n}"]`).join(",");
     const gutter = list.map((n) => `[data-column-number="${n}"]`).join(",");
     css += `pre :is(${code}){background-color:${tint}}`;

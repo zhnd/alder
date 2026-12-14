@@ -46,7 +46,7 @@ export type SlotConfig = {
 
 /**
  * What each font setting offers, before the machine's own fonts:
- * - bundled: the iA Writer fonts shipped with Canopy
+ * - bundled: the iA Writer fonts shipped with Alder
  * - fallback: the default, stored as "" (the system font for text, iA Writer Mono for code)
  * - system: the system's own fonts (SF, New York on macOS), reachable only by
  *   generic names: browsers do not give pages them by name

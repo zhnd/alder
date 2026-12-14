@@ -120,12 +120,12 @@ function useLineBlame(worktree: string, path: string, enabled: boolean, scroller
   const hovered = useRef<{ el: HTMLElement; line: number } | null>(null);
 
   const clear = useCallback(() => {
-    hovered.current?.el.removeAttribute("data-canopy-blame");
+    hovered.current?.el.removeAttribute("data-alder-blame");
   }, []);
   const show = useCallback(() => {
     const h = hovered.current;
     const text = h && q.data ? blameText(q.data, h.line, timeFormat) : null;
-    if (h && text) h.el.setAttribute("data-canopy-blame", text);
+    if (h && text) h.el.setAttribute("data-alder-blame", text);
   }, [q.data, timeFormat]);
 
   // the blame arrived (or changed with the file) while a line is hovered

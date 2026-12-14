@@ -23,7 +23,7 @@ const REHYPE = [[rehypeSlug, { prefix: "md-" }], rehypeKatex] as const;
  * strikethrough, autolinks, footnotes, alerts), math, Mermaid diagrams and
  * highlighted code blocks. YAML front matter shows apart, as a small block.
  * HTML written in the file is not rendered, so nothing in it runs. Relative
- * links open the file in Canopy, `#heading` links scroll, relative images
+ * links open the file in Alder, `#heading` links scroll, relative images
  * load from the worktree.
  */
 export function MarkdownPreview(props: Props) {

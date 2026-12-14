@@ -18,7 +18,7 @@ import { useService } from "./use-service";
 /**
  * The open projects, one tab each, and the picker to open more. Each project
  * comes back to the worktree and page it showed last. Closing a tab keeps the
- * project in Canopy; middle-click closes too.
+ * project in Alder; middle-click closes too.
  */
 export function ProjectTabs() {
   const { tabs, project, strip, select, closeTab, closeOthers, remove } = useService();
@@ -61,7 +61,7 @@ export function ProjectTabs() {
                   <button
                     type="button"
                     aria-label={`关闭 ${p.name}`}
-                    title="关闭标签（项目仍保留在 Canopy 里）"
+                    title="关闭标签（项目仍保留在 Alder 里）"
                     onClick={(e) => {
                       e.stopPropagation();
                       closeTab(p.id);
@@ -81,7 +81,7 @@ export function ProjectTabs() {
                   关闭其他
                 </ContextMenuItem>
                 <ContextMenuSeparator />
-                <ContextMenuItem onSelect={() => remove(p)}>从 Canopy 移除</ContextMenuItem>
+                <ContextMenuItem onSelect={() => remove(p)}>从 Alder 移除</ContextMenuItem>
               </ContextMenuContent>
             </ContextMenu>
           );

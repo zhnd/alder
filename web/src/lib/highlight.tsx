@@ -46,18 +46,18 @@ export const THEME = { dark: "pierre-dark", light: "pierre-light" } as const;
 
 /**
  * Inside each code view (its shadow root): changed lines mix their tint with
- * the settings' strength (`--canopy-tint-*` on <html>, globals.css) instead of
+ * the settings' strength (`--alder-tint-*` on <html>, globals.css) instead of
  * the library's fixed amounts. The line numbers' tint stays 3% lighter, as the
  * library has it.
  */
 const TINT_CSS = `
 [data-background] [data-line], [data-background] [data-no-newline] {
-  --mix-light: var(--canopy-tint-light, 88%);
-  --mix-dark: var(--canopy-tint-dark, 80%);
+  --mix-light: var(--alder-tint-light, 88%);
+  --mix-dark: var(--alder-tint-dark, 80%);
 }
 [data-background] [data-gutter-buffer], [data-background] [data-column-number] {
-  --mix-light: calc(var(--canopy-tint-light, 88%) + 3%);
-  --mix-dark: calc(var(--canopy-tint-dark, 80%) + 5%);
+  --mix-light: calc(var(--alder-tint-light, 88%) + 3%);
+  --mix-dark: calc(var(--alder-tint-dark, 80%) + 5%);
 }`;
 
 export const codeOptions = {

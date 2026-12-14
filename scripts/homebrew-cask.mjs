@@ -1,4 +1,4 @@
-// Generate a Homebrew Cask (`Casks/canopy.rb`) for a Canopy release.
+// Generate a Homebrew Cask (`Casks/alder.rb`) for a Alder release.
 // CLI: `node scripts/homebrew-cask.mjs --version <semver> --sha256 <hex> [--asset <filename>] [--repo <owner/repo>] [--tap <owner/tap>] [--out <path>]`
 
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -12,7 +12,7 @@ function parseArgs(argv) {
     version: "",
     sha256: "",
     asset: "",
-    repo: "zhnd/canopy",
+    repo: "zhnd/alder",
     tap: "zhnd/tap",
     out: "",
   };
@@ -38,16 +38,16 @@ if (opts.sha256 !== ":no_check" && !SHA256_RE.test(opts.sha256)) {
   process.exit(1);
 }
 
-const asset = opts.asset || `Canopy_${opts.version}_aarch64.dmg`;
+const asset = opts.asset || `Alder_${opts.version}_aarch64.dmg`;
 const assetTemplate = asset.includes(opts.version) ? asset.replaceAll(opts.version, "#{version}") : asset;
 const shaLine = opts.sha256 === ":no_check" ? "sha256 :no_check" : `sha256 "${opts.sha256}"`;
 
-const cask = `cask "canopy" do
+const cask = `cask "alder" do
   version "${opts.version}"
   ${shaLine}
 
   url "https://github.com/${opts.repo}/releases/download/v#{version}/${assetTemplate}"
-  name "Canopy"
+  name "Alder"
   desc "Desktop app for git worktrees and changes made by coding agents"
   homepage "https://github.com/${opts.repo}"
 
@@ -60,21 +60,21 @@ const cask = `cask "canopy" do
   depends_on arch: :arm64
   depends_on macos: :monterey
 
-  app "Canopy.app"
+  app "Alder.app"
 
   caveats <<~EOS
-    Canopy is not notarized by Apple. If macOS blocks opening the app, run:
-      xattr -dr com.apple.quarantine /Applications/Canopy.app
+    Alder is not notarized by Apple. If macOS blocks opening the app, run:
+      xattr -dr com.apple.quarantine /Applications/Alder.app
     Or install with --no-quarantine:
-      brew install --cask --no-quarantine ${opts.tap}/canopy
+      brew install --cask --no-quarantine ${opts.tap}/alder
   EOS
 
   zap trash: [
-    "~/Library/Application Support/io.github.zhnd.canopy",
-    "~/Library/Caches/io.github.zhnd.canopy",
-    "~/Library/Logs/io.github.zhnd.canopy",
-    "~/Library/Preferences/io.github.zhnd.canopy.plist",
-    "~/Library/WebKit/io.github.zhnd.canopy",
+    "~/Library/Application Support/io.github.zhnd.alder",
+    "~/Library/Caches/io.github.zhnd.alder",
+    "~/Library/Logs/io.github.zhnd.alder",
+    "~/Library/Preferences/io.github.zhnd.alder.plist",
+    "~/Library/WebKit/io.github.zhnd.alder",
   ]
 end
 `;

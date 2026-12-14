@@ -10,7 +10,7 @@ import { remote } from "webdriverio";
 
 const ROOT = join(import.meta.dirname, "..");
 /** Built by `pnpm e2e` into its own target folder, so `tauri dev`'s binary is left alone. */
-const BINARY = join(ROOT, "target/e2e/debug/canopy");
+const BINARY = join(ROOT, "target/e2e/debug/alder");
 /** Off the dev stack's ports and the plugin's default (4445). */
 const PORT = 4546;
 
@@ -58,7 +58,7 @@ type Options = {
  * the development build's own is never touched.
  */
 export async function startApp({ files, open, preferences }: Options): Promise<TestApp> {
-  const repo = realpathSync(mkdtempSync(join(tmpdir(), "canopy-e2e-repo-")));
+  const repo = realpathSync(mkdtempSync(join(tmpdir(), "alder-e2e-repo-")));
   const write = (path: string, text: string) => {
     mkdirSync(dirname(join(repo, path)), { recursive: true });
     writeFileSync(join(repo, path), text);
@@ -68,7 +68,7 @@ export async function startApp({ files, open, preferences }: Options): Promise<T
   git(repo, "add", ".");
   git(repo, "-c", "user.name=e2e", "-c", "user.email=e2e@localhost", "commit", "-qm", "start");
 
-  const data = mkdtempSync(join(tmpdir(), "canopy-e2e-data-"));
+  const data = mkdtempSync(join(tmpdir(), "alder-e2e-data-"));
   const trash = join(data, "trash");
   const id = projectId(repo);
   const save = (name: string, version: number, state: unknown) =>
@@ -89,7 +89,7 @@ export async function startApp({ files, open, preferences }: Options): Promise<T
   if (preferences) save("preferences", 1, preferences);
 
   const child: ChildProcess = spawn(BINARY, [], {
-    env: { ...process.env, TAURI_WEBDRIVER_PORT: String(PORT), CANOPY_E2E_DATA: data, CANOPY_E2E_TRASH: trash },
+    env: { ...process.env, TAURI_WEBDRIVER_PORT: String(PORT), ALDER_E2E_DATA: data, ALDER_E2E_TRASH: trash },
     stdio: process.env.E2E_APP_LOG ? "inherit" : "ignore",
   });
   const browser = await connect();
@@ -101,10 +101,10 @@ export async function startApp({ files, open, preferences }: Options): Promise<T
     write,
     answer: async (...answers) => {
       await browser.execute((a: boolean[]) => {
-        window.__canopyE2E = { answers: a, asked: window.__canopyE2E?.asked ?? [] };
+        window.__alderE2E = { answers: a, asked: window.__alderE2E?.asked ?? [] };
       }, answers);
     },
-    asked: () => browser.execute(() => window.__canopyE2E?.asked ?? []),
+    asked: () => browser.execute(() => window.__alderE2E?.asked ?? []),
     close: async () => {
       await browser.deleteSession().catch(() => {});
       // by PID: only the instance this test started

@@ -12,12 +12,12 @@
 #
 # The UI's port stays off the ones other local projects use: 3000 (common
 # Next default), 3100 and 4000-4200, and 7878. It is in web/.env.development
-# and in crates/canopy/tauri.conf.json (`devUrl`).
+# and in crates/alder/tauri.conf.json (`devUrl`).
 
 tasks:
   # http://127.0.0.1:3300, hot reload. The app's window loads it.
   web:
-    cmd: ["pnpm", "--filter", "canopy-web", "dev"]
+    cmd: ["pnpm", "--filter", "alder-web", "dev"]
     ready: {http: "http://127.0.0.1:3300/"}
     autostart: true
 

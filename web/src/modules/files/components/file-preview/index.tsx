@@ -50,7 +50,7 @@ export function FilePreview(props: Props) {
       ) : !q.data || !url ? (
         <Loading />
       ) : kind === "markdown" && q.data.kind !== "text" ? (
-        <Unviewable title={unrenderable(q.data) ?? "无法渲染"} detail="Canopy 只渲染文本格式的 Markdown" />
+        <Unviewable title={unrenderable(q.data) ?? "无法渲染"} detail="Alder 只渲染文本格式的 Markdown" />
       ) : kind === "markdown" ? (
         markdown !== null && <MarkdownPreview worktree={worktree} path={path} content={markdown} />
       ) : kind === "pdf" ? (

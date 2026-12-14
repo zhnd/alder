@@ -107,7 +107,7 @@ export function CodeViewer(props: Props) {
       ) : q.data === null ? (
         <Unviewable title="这个版本里还没有这个文件" />
       ) : reason ? (
-        <Unviewable title={reason} detail="Canopy 只显示文本文件" />
+        <Unviewable title={reason} detail="Alder 只显示文本文件" />
       ) : (
         <div className="flex min-h-0 flex-1">
           {blameOn && <BlameGutter worktree={worktree} path={path} scroller={scroller} />}

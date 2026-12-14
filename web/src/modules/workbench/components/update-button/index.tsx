@@ -21,7 +21,7 @@ export function UpdateButton() {
       <TooltipTrigger asChild>
         <button
           type="button"
-          aria-label={ready ? `重启以更新到 Canopy ${update.version}` : `正在下载 Canopy ${update.version}`}
+          aria-label={ready ? `重启以更新到 Alder ${update.version}` : `正在下载 Alder ${update.version}`}
           disabled={!ready || restarting}
           onClick={restart}
           className={cn(
@@ -42,11 +42,11 @@ export function UpdateButton() {
       <TooltipContent side="right" className="flex flex-col items-start gap-0.5">
         {ready ? (
           <>
-            <span>重启以更新到 Canopy {update.version}</span>
+            <span>重启以更新到 Alder {update.version}</span>
             <span className="text-[11.5px] opacity-70">当前 {update.current}，不重启的话退出时自动安装</span>
           </>
         ) : (
-          <span>正在下载 Canopy {update.version}…</span>
+          <span>正在下载 Alder {update.version}…</span>
         )}
       </TooltipContent>
     </Tooltip>

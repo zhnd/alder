@@ -10,7 +10,7 @@ import type { EmptyWorkspaceProps } from "./types";
 import { useService } from "./use-service";
 
 /**
- * No worktree open. Left: what Canopy is for and what to do next, as rows of
+ * No worktree open. Left: what Alder is for and what to do next, as rows of
  * actions (Zed / VS Code welcome pages); the projects come first when there
  * are some. Right: the one picture on the page, drawn in the commit graph's
  * own language: agents' worktrees branching off main, each with its changes.
@@ -31,7 +31,7 @@ export function EmptyWorkspace(props: EmptyWorkspaceProps) {
             <span className="block whitespace-nowrap">在这里一眼看清</span>
           </h1>
           <p className="mt-4 text-[15px] leading-[1.75] text-muted-foreground">
-            Canopy 打开一个 git 仓库的所有工作区，实时列出每个工作区里改动的文件、提交和分支；不是 git
+            Alder 打开一个 git 仓库的所有工作区，实时列出每个工作区里改动的文件、提交和分支；不是 git
             仓库的文件夹也能打开，浏览文件和搜索内容。它只读不写，从不改动你的文件。
           </p>
 

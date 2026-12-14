@@ -1,0 +1,41 @@
+[package]
+name = "alder"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Read what your agents changed, across every git worktree"
+
+[[bin]]
+name = "alder"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2.8", features = [] }
+
+[dependencies]
+alder-core.workspace = true
+ts-rs.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+parking_lot.workspace = true
+tokio.workspace = true
+mime_guess.workspace = true
+tauri = { version = "2.13", features = [] }
+tauri-plugin-dialog = "2.9"
+tauri-plugin-opener = "2.7"
+tauri-plugin-updater = "2.14"
+tauri-plugin-window-state = "2.5"
+fontdb = "0.24"
+tauri-plugin-single-instance = "2.5"
+# end-to-end tests only (the `e2e` feature, development builds): a WebDriver server in the app
+tauri-plugin-wdio-webdriver = { version = "=2.0.0-next.1", optional = true }
+
+[features]
+# An embedded WebDriver server on 127.0.0.1 (port `TAURI_WEBDRIVER_PORT`, default 4445) for
+# the end-to-end tests in `e2e/`, and `ALDER_E2E_DATA` as the data folder. Refused in release builds.
+e2e = ["dep:tauri-plugin-wdio-webdriver"]
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"

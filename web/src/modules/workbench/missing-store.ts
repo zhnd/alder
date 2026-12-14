@@ -11,7 +11,7 @@ type MissingStore = {
 };
 
 /**
- * Worktrees deleted while Canopy had them open. Nothing polls or checks for
+ * Worktrees deleted while Alder had them open. Nothing polls or checks for
  * that: the next request about one fails, and `noticeMissing` records it
  * here; a later request that succeeds (the worktree is back) clears it.
  * Not saved.

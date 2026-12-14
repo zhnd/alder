@@ -40,7 +40,7 @@ const duo = localFont({
 });
 
 export const metadata: Metadata = {
-  title: "Canopy",
+  title: "Alder",
   description: "Read what your agents changed, across every worktree",
 };
 

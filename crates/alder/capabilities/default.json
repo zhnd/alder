@@ -1,0 +1,29 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "What every Alder window may do besides the app's own commands: show the window once drawn, drag it by the page's title bar, follow the theme, pick a folder, ask before discarding unsaved edits (closing then goes through destroy), and open links and the editor (updates are the app's own: no page permission).",
+  "windows": ["*"],
+  "permissions": [
+    "core:default",
+    "core:window:allow-start-dragging",
+    "core:window:allow-show",
+    "core:window:allow-close",
+    "core:window:allow-destroy",
+    "core:window:allow-set-theme",
+    "dialog:allow-open",
+    "dialog:allow-ask",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [
+        { "url": "https://*" },
+        { "url": "http://*" },
+        { "url": "mailto:*" },
+        { "url": "vscode://*" },
+        { "url": "vscode-insiders://*" },
+        { "url": "cursor://*" },
+        { "url": "windsurf://*" },
+        { "url": "zed://*" }
+      ]
+    }
+  ]
+}
