@@ -3,29 +3,40 @@ import { useCallback, useEffect, useMemo, useRef } from "react";
 import { toast } from "sonner";
 
 import { api, type Change } from "@/api";
+import { useEditor } from "@/lib/editor-links";
 import { type Preferences, usePreferences } from "@/lib/state/preferences";
+import { useOpenFile, useRevealInExplorer } from "@/modules/files/navigation";
+import { useShowFileHistory } from "@/modules/git/navigation";
 import { useTouches } from "@/modules/workbench/activity";
 import { useOpenWorktree } from "@/modules/workbench/worktree";
 
-import { type ChangeStatusFilter, useChangesView } from "../../changes-view-store";
-import { useComments } from "../../comments-store";
-import { flattenChangeTree, groupKey } from "../../libs";
+import { type ChangeSortOrder, type ChangeStatusFilter, useChangesView } from "../../changes-view-store";
+import { isActiveComment, useComments } from "../../comments-store";
+import { flattenChangeTree, groupKey, treeOrder } from "../../libs";
 import { useReview } from "../../navigation";
 import { useReviewedPaths, useReviewedStore, useStalePaths } from "../../reviewed-store";
-import type { ChangeGroup, ChangeRowItem } from "../../types";
-import { useMarkReviewed } from "../../use-mark-reviewed";
+import type { ChangeDir, ChangeGroup, ChangeRowItem } from "../../types";
+import { useMarkReviewed, useMarkReviewedMany } from "../../use-mark-reviewed";
+import { useOpenFileComment } from "../../use-review-comments";
 import { useVisibleChanges } from "../../use-visible-changes";
 import { FRESH_MS, ROW } from "./constants";
 
 export function useService() {
   const worktree = useOpenWorktree();
   const review = useReview();
+  const openFile = useOpenFile();
+  const revealInExplorer = useRevealInExplorer();
+  const showFileHistory = useShowFileHistory();
+  const openFileComment = useOpenFileComment(worktree);
+  const editor = useEditor();
+
   const onOpen = useCallback((change: Change, group: ChangeGroup) => review(change.path, group), [review]);
   const {
     changes,
     all,
     filter,
     statusFilter,
+    sortOrder,
     closed,
     closedGroups,
     view: fileView,
@@ -41,12 +52,17 @@ export function useService() {
 
   const setFilterAction = useChangesView((s) => s.setFilter);
   const setStatusFilterAction = useChangesView((s) => s.setStatusFilter);
+  const setSortOrderAction = useChangesView((s) => s.setSortOrder);
   const toggleDirAction = useChangesView((s) => s.toggleDir);
   const toggleGroupAction = useChangesView((s) => s.toggleGroup);
   const setFilter = useCallback((f: string) => setFilterAction(worktree, f), [setFilterAction, worktree]);
   const setStatusFilter = useCallback(
     (f: ChangeStatusFilter) => setStatusFilterAction(worktree, f),
     [setStatusFilterAction, worktree],
+  );
+  const setSortOrder = useCallback(
+    (order: ChangeSortOrder) => setSortOrderAction(worktree, order),
+    [setSortOrderAction, worktree],
   );
   const toggleDir = useCallback(
     (group: ChangeGroup, path: string) => toggleDirAction(worktree, group, path),
@@ -63,6 +79,7 @@ export function useService() {
   const staleList = useStalePaths(worktree);
   const stale = useMemo(() => new Set(staleList), [staleList]);
   const markReviewed = useMarkReviewed(worktree);
+  const markReviewedMany = useMarkReviewedMany(worktree);
   const clearReviewedAction = useReviewedStore((s) => s.clear);
   const restoreReviewedAction = useReviewedStore((s) => s.restore);
   const dropTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -70,6 +87,23 @@ export function useService() {
   const onToggleReviewed = useCallback(
     (change: Change) => markReviewed(change.path, change.old_path, !reviewed.has(change.path)),
     [markReviewed, reviewed],
+  );
+
+  const onToggleDirReviewed = useCallback(
+    (dir: ChangeDir, next: boolean) => {
+      const dirFiles = treeOrder(dir);
+      markReviewedMany(dirFiles, next);
+    },
+    [markReviewedMany],
+  );
+
+  const onMarkGroupReviewed = useCallback(
+    (group: ChangeGroup, next: boolean) => {
+      const g = groups.find((x) => x.group === group);
+      if (!g) return;
+      markReviewedMany(g.list, next);
+    },
+    [groups, markReviewedMany],
   );
 
   const onClearReviewed = useCallback(() => {
@@ -105,10 +139,10 @@ export function useService() {
   }, [touches]);
 
   const comments = useComments(worktree);
-  // review comments per file, a small mark on its row
+  // active (unresolved) review comments per file, a small mark on its row
   const commentCounts = useMemo(() => {
     const m = new Map<string, number>();
-    for (const c of comments) m.set(c.path, (m.get(c.path) ?? 0) + 1);
+    for (const c of comments) if (c.path && isActiveComment(c)) m.set(c.path, (m.get(c.path) ?? 0) + 1);
     return m;
   }, [comments]);
 
@@ -132,6 +166,10 @@ export function useService() {
     }
     return out;
   }, [groups, closedGroups, closedSet]);
+
+  const rowByKey = useMemo(() => new Map(rows.map((r) => [r.key, r])), [rows]);
+  const groupListByKey = useMemo(() => new Map(groups.map((g) => [g.group, g.list])), [groups]);
+
   // nothing matches the filters (group headers alone are not worth showing)
   const noMatch = groups.length === 0;
 
@@ -149,9 +187,38 @@ export function useService() {
     if (selectedIndex >= 0) virtual.scrollToIndex(selectedIndex, { align: "auto" });
   }, [selectedIndex, virtual]);
 
+  const copyText = (text: string, label: string) => {
+    void navigator.clipboard
+      .writeText(text)
+      .then(() => toast.success(label))
+      .catch((e) => toast.error("复制失败", { description: e instanceof Error ? e.message : String(e) }));
+  };
+
+  const revealFinder = (relPath: string) => {
+    api.reveal(worktree, relPath).catch((e) => toast.error("无法在 Finder 中显示", { description: e.message }));
+  };
+
+  const revealTree = (relPath: string) => {
+    const slash = relPath.lastIndexOf("/");
+    revealInExplorer(slash > 0 ? relPath.slice(0, slash) : relPath);
+  };
+
+  const isDirAllReviewed = (dir: ChangeDir) => {
+    const dirFiles = treeOrder(dir);
+    return dirFiles.length > 0 && dirFiles.every((f) => reviewed.has(f.path));
+  };
+
   return {
+    worktree,
     changes,
     onOpen,
+    openFile,
+    showFileHistory,
+    openFileComment,
+    editor,
+    copyText,
+    revealFinder,
+    revealTree,
     selected,
     touched,
     count,
@@ -159,6 +226,8 @@ export function useService() {
     setFilter,
     statusFilter,
     setStatusFilter,
+    sortOrder,
+    setSortOrder,
     fileView,
     setFileView,
     reviewed,
@@ -169,10 +238,15 @@ export function useService() {
     commentedFileCount,
     commentCounts,
     onToggleReviewed,
+    onToggleDirReviewed,
+    onMarkGroupReviewed,
+    isDirAllReviewed,
     onClearReviewed,
     toggleDir,
     toggleGroup,
     rows,
+    rowByKey,
+    groupListByKey,
     noMatch,
     scroller,
     totalSize: virtual.getTotalSize(),

@@ -3,6 +3,7 @@ import type { Change, ChangeKind } from "@/api";
 import type { ChangeGroup } from "../../types";
 
 export type ChangeRowProps = {
+  menuKey: string;
   change: Change;
   /** The group the row is in, and what that group says changed. */
   group: ChangeGroup;

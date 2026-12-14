@@ -7,6 +7,7 @@ import { GROUP_TITLE } from "../../constants";
 import type { ChangeGroup } from "../../types";
 
 type Props = {
+  menuKey: string;
   group: ChangeGroup;
   count: number;
   open: boolean;
@@ -14,11 +15,12 @@ type Props = {
 };
 
 /** A group's header in the Changes side bar (VS Code's "Staged Changes" / "Changes"): its name and file count. */
-export const ChangeGroupRow = memo(function ChangeGroupRow({ group, count, open, onToggle }: Props) {
+export const ChangeGroupRow = memo(function ChangeGroupRow({ menuKey, group, count, open, onToggle }: Props) {
   const Chevron = open ? ChevronDown : ChevronRight;
   return (
     <button
       type="button"
+      data-menu-key={menuKey}
       onClick={() => onToggle(group)}
       aria-expanded={open}
       className="flex h-7 w-full items-center gap-1 rounded-md pr-2 pl-1 text-left text-[12px] font-medium text-muted-foreground hover:bg-chrome-hover hover:text-foreground"

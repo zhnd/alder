@@ -1,14 +1,17 @@
 "use client";
 
-import { RotateCcw } from "lucide-react";
+import { ArrowDownAZ, Clock, RotateCcw } from "lucide-react";
 
+import { ListContextMenu } from "@/components/list-context-menu";
 import { PaneHeader, PaneMessage, PaneSkeleton } from "@/components/pane";
+import { ContextMenuItem, ContextMenuSeparator } from "@/components/ui/context-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { FileViewToggle } from "@/modules/git/components/file-view-toggle";
 
 import type { ChangeStatusFilter } from "../../changes-view-store";
-import { kindIn } from "../../libs";
+import { GROUP_TITLE } from "../../constants";
+import { kindIn, treeOrder } from "../../libs";
 import { ChangeDirRow } from "../change-dir-row";
 import { ChangeGroupRow } from "../change-group-row";
 import { ChangeRow } from "../change-row";
@@ -22,12 +25,21 @@ const CHIP_BTN =
 /**
  * Uncommitted changes in VS Code's groups (conflicts, staged, unstaged), each
  * virtualized as a flat list or compacted directory tree, with path & status
- * filtering, review progress bar and undoable reset.
+ * filtering, recent-edit sorting, shared context menu, folder batch review,
+ * review progress bar and undoable reset.
  */
 export function ChangesPane() {
   const {
+    worktree,
     changes,
     onOpen,
+    openFile,
+    showFileHistory,
+    openFileComment,
+    editor,
+    copyText,
+    revealFinder,
+    revealTree,
     selected,
     touched,
     count,
@@ -35,6 +47,8 @@ export function ChangesPane() {
     setFilter,
     statusFilter,
     setStatusFilter,
+    sortOrder,
+    setSortOrder,
     fileView,
     setFileView,
     reviewed,
@@ -45,10 +59,15 @@ export function ChangesPane() {
     commentedFileCount,
     commentCounts,
     onToggleReviewed,
+    onToggleDirReviewed,
+    onMarkGroupReviewed,
+    isDirAllReviewed,
     onClearReviewed,
     toggleDir,
     toggleGroup,
     rows,
+    rowByKey,
+    groupListByKey,
     noMatch,
     scroller,
     totalSize,
@@ -59,6 +78,84 @@ export function ChangesPane() {
   const showStatusStrip =
     count > 0 && (reviewedCount > 0 || staleCount > 0 || commentedFileCount > 0 || statusFilter !== "all");
   const progress = count > 0 ? Math.round((reviewedCount / count) * 100) : 0;
+
+  const menuItems = (key: string) => {
+    const row = rowByKey.get(key);
+    if (!row) return null;
+    if (row.kind === "file") {
+      const c = row.change;
+      const kind = kindIn(c, row.group);
+      const isReviewed = reviewed.has(c.path);
+      const abs = `${worktree}/${c.path}`;
+      return (
+        <>
+          {kind !== "deleted" && <ContextMenuItem onSelect={() => openFile(c.path)}>打开源文件</ContextMenuItem>}
+          <ContextMenuItem onSelect={() => onToggleReviewed(c)}>
+            {isReviewed ? "取消已审阅标记" : "标记为已审阅"}
+          </ContextMenuItem>
+          <ContextMenuItem
+            onSelect={() => {
+              onOpen(c, row.group);
+              openFileComment(c.path);
+            }}
+          >
+            添加文件整体意见
+          </ContextMenuItem>
+          <ContextMenuSeparator />
+          <ContextMenuItem onSelect={() => copyText(c.path, "已复制相对路径")}>复制相对路径</ContextMenuItem>
+          <ContextMenuItem onSelect={() => copyText(abs, "已复制路径")}>复制路径</ContextMenuItem>
+          <ContextMenuSeparator />
+          {kind !== "deleted" && <ContextMenuItem onSelect={() => revealTree(c.path)}>在文件树中定位</ContextMenuItem>}
+          <ContextMenuItem onSelect={() => showFileHistory(c.path)}>查看文件历史</ContextMenuItem>
+          {kind !== "deleted" && (
+            <ContextMenuItem onSelect={() => revealFinder(c.path)}>在 Finder 中显示</ContextMenuItem>
+          )}
+          {kind !== "deleted" && editor && (
+            <ContextMenuItem onSelect={() => editor.open(abs)}>{editor.label}</ContextMenuItem>
+          )}
+        </>
+      );
+    }
+    if (row.kind === "dir") {
+      const dirFiles = treeOrder(row.dir);
+      const allDone = dirFiles.length > 0 && dirFiles.every((f) => reviewed.has(f.path));
+      return (
+        <>
+          {!allDone && (
+            <ContextMenuItem onSelect={() => onToggleDirReviewed(row.dir, true)}>
+              将此目录下 {dirFiles.length} 个文件全部标为已阅
+            </ContextMenuItem>
+          )}
+          {dirFiles.some((f) => reviewed.has(f.path)) && (
+            <ContextMenuItem onSelect={() => onToggleDirReviewed(row.dir, false)}>
+              取消此目录下文件的已阅标记
+            </ContextMenuItem>
+          )}
+          <ContextMenuSeparator />
+          <ContextMenuItem onSelect={() => copyText(row.dir.path, "已复制目录相对路径")}>
+            复制目录相对路径
+          </ContextMenuItem>
+          <ContextMenuItem onSelect={() => revealFinder(row.dir.path)}>在 Finder 中显示</ContextMenuItem>
+        </>
+      );
+    }
+    const list = groupListByKey.get(row.group) ?? [];
+    const allDone = list.length > 0 && list.every((f) => reviewed.has(f.path));
+    return (
+      <>
+        {!allDone && (
+          <ContextMenuItem onSelect={() => onMarkGroupReviewed(row.group, true)}>
+            将「{GROUP_TITLE[row.group]}」全部标为已阅（{list.length}）
+          </ContextMenuItem>
+        )}
+        {list.some((f) => reviewed.has(f.path)) && (
+          <ContextMenuItem onSelect={() => onMarkGroupReviewed(row.group, false)}>
+            取消「{GROUP_TITLE[row.group]}」已阅标记
+          </ContextMenuItem>
+        )}
+      </>
+    );
+  };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -73,6 +170,27 @@ export function ChangesPane() {
               count
             )}
           </span>
+        )}
+        {count > 0 && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                aria-label={sortOrder === "recent" ? "当前按最近修改排序，点击改为按路径排序" : "按最近修改排序"}
+                aria-pressed={sortOrder === "recent"}
+                onClick={() => setSortOrder(sortOrder === "recent" ? "path" : "recent")}
+                className={cn(
+                  "flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-chrome-hover hover:text-foreground",
+                  sortOrder === "recent" && "bg-chrome-active text-foreground",
+                )}
+              >
+                {sortOrder === "recent" ? <Clock className="size-3.5" /> : <ArrowDownAZ className="size-3.5" />}
+              </button>
+            </TooltipTrigger>
+            <TooltipContent>
+              {sortOrder === "recent" ? "按最近修改排序（点击切回按路径）" : "按路径排序（点击改为按最近修改）"}
+            </TooltipContent>
+          </Tooltip>
         )}
         {count > 0 && <FileViewToggle view={fileView} onChange={setFileView} />}
       </PaneHeader>
@@ -177,43 +295,55 @@ export function ChangesPane() {
               )}
             </div>
           ) : (
-            <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-2">
-              <div className="relative" role="listbox" aria-label="改动的文件" style={{ height: totalSize }}>
-                {items.map((v) => {
-                  const row = rows[v.index];
-                  return (
-                    <div key={v.key} className="absolute inset-x-0" style={{ top: v.start, height: ROW }}>
-                      {row.kind === "group" ? (
-                        <ChangeGroupRow group={row.group} count={row.count} open={row.open} onToggle={toggleGroup} />
-                      ) : row.kind === "dir" ? (
-                        <ChangeDirRow
-                          dir={row.dir}
-                          group={row.group}
-                          depth={row.depth}
-                          open={row.open}
-                          onToggle={toggleDir}
-                        />
-                      ) : (
-                        <ChangeRow
-                          change={row.change}
-                          group={row.group}
-                          kind={kindIn(row.change, row.group)}
-                          depth={row.depth}
-                          showDir={row.showDir}
-                          selected={row.key === selected}
-                          reviewed={reviewed.has(row.change.path)}
-                          stale={stale.has(row.change.path)}
-                          comments={commentCounts.get(row.change.path) ?? 0}
-                          touchedAt={touched.get(row.change.path)}
-                          onOpen={onOpen}
-                          onToggleReviewed={onToggleReviewed}
-                        />
-                      )}
-                    </div>
-                  );
-                })}
+            <ListContextMenu items={menuItems}>
+              <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-2">
+                <div className="relative" role="listbox" aria-label="改动的文件" style={{ height: totalSize }}>
+                  {items.map((v) => {
+                    const row = rows[v.index];
+                    return (
+                      <div key={v.key} className="absolute inset-x-0" style={{ top: v.start, height: ROW }}>
+                        {row.kind === "group" ? (
+                          <ChangeGroupRow
+                            menuKey={row.key}
+                            group={row.group}
+                            count={row.count}
+                            open={row.open}
+                            onToggle={toggleGroup}
+                          />
+                        ) : row.kind === "dir" ? (
+                          <ChangeDirRow
+                            menuKey={row.key}
+                            dir={row.dir}
+                            group={row.group}
+                            depth={row.depth}
+                            open={row.open}
+                            allReviewed={isDirAllReviewed(row.dir)}
+                            onToggle={toggleDir}
+                            onToggleReviewed={onToggleDirReviewed}
+                          />
+                        ) : (
+                          <ChangeRow
+                            menuKey={row.key}
+                            change={row.change}
+                            group={row.group}
+                            kind={kindIn(row.change, row.group)}
+                            depth={row.depth}
+                            showDir={row.showDir}
+                            selected={row.key === selected}
+                            reviewed={reviewed.has(row.change.path)}
+                            stale={stale.has(row.change.path)}
+                            comments={commentCounts.get(row.change.path) ?? 0}
+                            touchedAt={touched.get(row.change.path)}
+                            onOpen={onOpen}
+                            onToggleReviewed={onToggleReviewed}
+                          />
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
+            </ListContextMenu>
           )}
         </>
       )}

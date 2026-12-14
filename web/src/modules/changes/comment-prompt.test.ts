@@ -18,16 +18,18 @@ function makeComment(overrides: Partial<ReviewComment> = {}): ReviewComment {
   };
 }
 
-test("sortComments orders by path, start line, then createdAt", () => {
+test("sortComments orders general notes first, then by path, file-level before line, then start and createdAt", () => {
   const items = [
     makeComment({ id: "3", path: "b.ts", start: 1 }),
     makeComment({ id: "2", path: "a.ts", start: 5, createdAt: 200 }),
     makeComment({ id: "1", path: "a.ts", start: 5, createdAt: 100 }),
     makeComment({ id: "0", path: "a.ts", start: 2 }),
+    makeComment({ id: "f", path: "a.ts", start: 0, end: 0, code: "" }),
+    makeComment({ id: "g", path: "", start: 0, end: 0, code: "" }),
   ];
   assert.deepEqual(
     sortComments(items).map((c) => c.id),
-    ["0", "1", "2", "3"],
+    ["g", "f", "0", "1", "2", "3"],
   );
 });
 
@@ -64,4 +66,26 @@ test("commentsPrompt formats multi-file comments, deletions, suggestions, and lo
   assert.match(prompt, /## src\/lib\.rs/);
   assert.match(prompt, /2\. 旧代码第 12 行（这次改动删掉或改写的部分）：/);
   assert.match(prompt, /建议删掉上面这几行。/);
+});
+
+test("commentsPrompt supports general notes, file-level comments, English, and compact @ref formats", () => {
+  const comments: ReviewComment[] = [
+    makeComment({ id: "g", path: "", start: 0, end: 0, code: "", text: "Add unit tests" }),
+    makeComment({ id: "f", path: "src/a.ts", start: 0, end: 0, code: "", text: "Split module" }),
+    makeComment({ id: "l", path: "src/a.ts", start: 4, end: 6, code: "foo()\n", text: "Rename foo" }),
+  ];
+
+  const zh = commentsPrompt("/repo", comments, "zh");
+  assert.match(zh, /## 整体意见/);
+  assert.match(zh, /1\. Add unit tests/);
+  assert.match(zh, /2\. 文件整体意见：/);
+
+  const en = commentsPrompt("/repo", comments, "en");
+  assert.match(en, /3 total across 1 file/);
+  assert.match(en, /## General/);
+  assert.match(en, /2\. File-level note:/);
+  assert.match(en, /3\. Lines 4–6:/);
+
+  const compact = commentsPrompt("/repo", comments, "compact");
+  assert.equal(compact, "- [General]: Add unit tests\n- @src/a.ts: Split module\n- @src/a.ts#L4-L6: Rename foo\n");
 });

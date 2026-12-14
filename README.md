@@ -38,20 +38,21 @@ Coding agents write code fast across multiple branches and worktrees; reviewing 
 - **Plain folder support** — Non-Git directories work with the full file tree, `.gitignore` filtering, previews, search, and live updates.
 
 ### Focused Change Review & Diffs
-- **VS Code-style grouping** — Organizes working-tree changes into **Conflicts**, **Staged** (`HEAD` vs index), and **Changes** (index vs working tree, including untracked files), viewable as a flat list or compacted tree.
+- **VS Code-style grouping & sorting** — Organizes working-tree changes into **Conflicts**, **Staged** (`HEAD` vs index), and **Changes** (index vs working tree, including untracked files), viewable as a flat list or compacted tree, sortable by path or most recently modified, with folder/group batch review and a right-click context menu.
 - **Three diff layouts** — **Split** (aligned columns), **Fluid** (Kaleidoscope-style two columns with curved connector lines and synchronized scrolling), and **Unified**, plus side-by-side / swipe / onion-skin **Image Diffs**.
 - **Changed since reviewed** — Mark files reviewed (`R`); if an agent edits a reviewed file again, its badge turns amber (**Stale**) and shows only what changed since your review (`V` toggles back to full diff against `HEAD`).
 - **Auto-folded noise** — Lock files and generated files (respecting `.gitattributes` `linguist-generated`) start collapsed, and whitespace-only diffs are flagged cleanly.
 - **Pause live updates (`⌘⇧L` / `Ctrl+Shift+L`)** — Freeze the UI while an agent is mid-edit; incoming changes are counted in the title bar and applied when you resume.
 
 ### Inline Comments & Prompt Export
-- **Line-range comments & suggestions** — Hover any diff line (or drag across lines) to comment, and use `⌘G` / `Ctrl+G` to insert a `suggestion` replacement block.
+- **Line, file-level, and general comments** — Comment on diff lines, any working-tree source file in Files view, a whole file, or the entire worktree, and use `⌘G` / `Ctrl+G` to insert a `suggestion` replacement block.
+- **Sent & verification lifecycle** — Copying comments as a prompt moves them to **Sent (awaiting verification)** instead of discarding them, so you can verify and resolve each item after the agent iterates, or re-copy / reopen individual comments.
 - **Smart re-anchoring** — Comments track moved lines across agent edits and move to an **Outdated** banner with their quoted snippet if the code was rewritten.
-- **One-click prompt copy** — Copy ticked comments as a single Markdown prompt quoting file paths, line ranges, and exact code snippets, ready to paste into Claude Code, Codex, Cursor, or any CLI agent.
+- **Flexible prompt copy** — Export ticked comments in structured Chinese, structured English, or compact `@path#Lstart-Lend` format ready to paste into Claude Code, Codex, Cursor, or any CLI agent.
 
 ### Code Reading, Previews & Safe Quick Edits
 - **Syntax-highlighted viewer & in-place editor** — Powered by `@pierre/diffs` in virtualized web workers, with `⌘+click` jump-to-definition / imports and jump history (`⌃-` / `⌃⇧-`).
-- **Conflict-safe saving** — Edits never silently overwrite an agent's changes on disk; optional auto-save stops if the file changed externally.
+- **Conflict-safe saving & Hot Exit** — Edits never silently overwrite an agent's changes on disk; optional auto-save stops if the file changed externally, and unsaved drafts persist across restarts and `⌘Q` quit confirmation.
 - **Rich previews** — Rendered Markdown (GFM tables, task lists, footnotes, GitHub alerts, KaTeX math, Mermaid diagrams), SVG preview/source toggle, images, and PDFs.
 - **File tree ops & search** — Create, rename (`F2`), and trash (`⌘⌫`) files safely, quick open (`⌘P`), and cancellable ripgrep content search (`⌘⇧F`).
 

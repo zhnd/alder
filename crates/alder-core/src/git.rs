@@ -50,6 +50,9 @@ pub struct Change {
     /// `.gitattributes`' `linguist-generated`: `true` when set, `false` when
     /// explicitly unset, `null` when not given (the UI then guesses by name).
     pub generated: Option<bool>,
+    /// Last modification time on disk (Unix epoch ms) for sorting by recent edits;
+    /// `None` for deleted files or when the change list is too large to stat.
+    pub mtime_ms: Option<u64>,
 }
 
 #[derive(Debug, Serialize, ts_rs::TS)]
@@ -101,6 +104,7 @@ pub fn status(root: &Path) -> Result<Vec<Change>> {
     let mut changes = parse_status_v2(&out);
     changes.sort_by(|a, b| a.path.cmp(&b.path));
     mark_generated(root, &mut changes);
+    fill_mtime(root, &mut changes);
     Ok(changes)
 }
 
@@ -139,6 +143,7 @@ pub fn status_patch(
         return Ok(None);
     }
     mark_generated(root, &mut fresh);
+    fill_mtime(root, &mut fresh);
     let mut changes: Vec<Change> = last.iter().filter(|c| !touched(&c.path)).cloned().collect();
     changes.extend(fresh);
     changes.sort_by(|a, b| a.path.cmp(&b.path));
@@ -154,6 +159,32 @@ fn is_at_or_under(path: &str, dir: &str) -> bool {
 /// Past this many changed files `generated` is not looked up: 300,000 paths
 /// take `check-attr` about a second, a few hundred a few milliseconds.
 const MAX_ATTR_PATHS: usize = 20_000;
+
+/// Past this many changed files `mtime_ms` is not looked up, keeping huge
+/// bulk-change statuses fast.
+const MAX_MTIME_PATHS: usize = 10_000;
+
+/// Fill in `mtime_ms` from each working-tree file's metadata so the Changes
+/// view can sort by most recently modified. Best effort: deleted files and
+/// lists past [`MAX_MTIME_PATHS`] stay `None`.
+fn fill_mtime(root: &Path, changes: &mut [Change]) {
+    if changes.is_empty() || changes.len() > MAX_MTIME_PATHS {
+        return;
+    }
+    for c in changes.iter_mut() {
+        if c.kind == ChangeKind::Deleted {
+            continue;
+        }
+        let Ok(meta) = std::fs::symlink_metadata(root.join(&c.path)) else {
+            continue;
+        };
+        if let Ok(modified) = meta.modified()
+            && let Ok(dur) = modified.duration_since(std::time::UNIX_EPOCH)
+        {
+            c.mtime_ms = Some(dur.as_millis() as u64);
+        }
+    }
+}
 
 /// Fill in `generated` from `.gitattributes`, with one `git check-attr` for
 /// all changed paths. Best effort: on failure, or past [`MAX_ATTR_PATHS`],
@@ -282,6 +313,7 @@ fn parse_status_v2(out: &[u8]) -> Vec<Change> {
                         head_oid: None,
                         index_oid: None,
                         generated: None,
+                        mtime_ms: None,
                     });
                 }
             }
@@ -294,6 +326,7 @@ fn parse_status_v2(out: &[u8]) -> Vec<Change> {
                 head_oid: None,
                 index_oid: None,
                 generated: None,
+                mtime_ms: None,
             }),
             _ => {} // headers ('#') and ignored ('!')
         }
@@ -330,6 +363,7 @@ fn ordinary(parts: &[&str], path: &str, old_path: Option<String>) -> Change {
         head_oid: blob_oid(parts[3], parts[6]),
         index_oid: blob_oid(parts[4], parts[7]),
         generated: None,
+        mtime_ms: None,
     }
 }
 

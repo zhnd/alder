@@ -4,20 +4,45 @@ import { persist } from "zustand/middleware";
 import { sharedStorage } from "@/lib/state/storage";
 import { type ByWorktree, patchWorktree } from "@/lib/state/worktrees";
 
-/** A review comment on lines of a changed file, for the agent. */
+/** Lifecycle of a review comment: pending (to send), sent (awaiting verification), or resolved. */
+export type CommentStatus = "pending" | "sent" | "resolved";
+
+/** A review comment on lines, a whole file (`start === 0`), or the whole worktree (`path === ""`), for the agent. */
 export type ReviewComment = {
   id: string;
+  /** Root-relative file path, or `""` for a worktree-wide general comment. */
   path: string;
   /** New code (the worktree) or old code (HEAD, deleted lines). */
   side: "additions" | "deletions";
-  /** First and last line commented on, on that side. */
+  /** First and last line commented on, on that side (`0` for file-level or general comments). */
   start: number;
   end: number;
   text: string;
   /** The lines as they read when the comment was written: quoted to the agent, and compared to notice the code moved. */
   code: string;
   createdAt: number;
+  /** Omitted in older saved files: treated as `"pending"`. */
+  status?: CommentStatus;
+  /** Epoch ms when the comment was last copied/sent to an agent. */
+  sentAt?: number;
 };
+
+/** Status of a comment, defaulting legacy entries without `status` to `"pending"`. */
+export const commentStatus = (c: Pick<ReviewComment, "status">): CommentStatus => c.status ?? "pending";
+
+/** Unresolved comments (pending or sent, still awaiting action/verification). */
+export const isActiveComment = (c: Pick<ReviewComment, "status">): boolean => commentStatus(c) !== "resolved";
+
+/** Pending comments not yet sent to the agent. */
+export const isPendingComment = (c: Pick<ReviewComment, "status">): boolean => commentStatus(c) === "pending";
+
+/** Whether a comment targets a whole file rather than specific lines. */
+export const isFileComment = (c: Pick<ReviewComment, "path" | "start">): boolean => c.path !== "" && c.start === 0;
+
+/** Whether a comment targets the whole worktree rather than a specific file. */
+export const isGeneralComment = (c: Pick<ReviewComment, "path">): boolean => c.path === "";
+
+export type StatusSnapshot = { id: string; status?: CommentStatus; sentAt?: number };
 
 type CommentsState = { comments: ReviewComment[] };
 
@@ -30,18 +55,27 @@ type CommentsStore = {
   remove: (worktree: string, id: string) => void;
   /** The commented lines were found elsewhere in the file (the agent moved them): follow them. */
   move: (worktree: string, moves: { id: string; start: number; end: number }[]) => void;
+  /** Mark copied comments as sent to the agent (awaiting verification). */
+  markSent: (worktree: string, ids: string[]) => void;
+  /** Change one comment's lifecycle status. */
+  setStatus: (worktree: string, id: string, status: CommentStatus) => void;
+  /** Change several comments' lifecycle status at once. */
+  setStatusMany: (worktree: string, ids: string[], status: CommentStatus) => void;
+  /** Revert status changes (e.g. undo after copying to the agent). */
+  restoreStatuses: (worktree: string, snapshots: StatusSnapshot[]) => void;
   clear: (worktree: string) => void;
-  /** Remove several at once (those copied to the agent). */
+  /** Remove every comment with a given status (e.g. clear all resolved comments). */
+  clearStatus: (worktree: string, status: CommentStatus) => void;
+  /** Remove several at once. */
   removeMany: (worktree: string, ids: string[]) => void;
   /** Put back comments that were cleared (undo). */
   restore: (worktree: string, comments: ReviewComment[]) => void;
 };
 
 /**
- * Review comments on the Changes view's diffs, per worktree, until they are
- * copied to an agent and cleared. Saved by the app and shared by every
- * window (persist writes the whole store, so a window holding an old copy
- * would drop comments written in another).
+ * Review comments per worktree, across Changes, Files, and Compare views.
+ * Saved by the app and shared by every window (persist writes the whole store,
+ * so a window holding an old copy would drop comments written in another).
  */
 const shared = sharedStorage("changes-comments");
 
@@ -75,6 +109,55 @@ export const useCommentsStore = create<CommentsStore>()(
             });
             return changed ? { comments } : null;
           }),
+        markSent: (worktree, ids) =>
+          update(worktree, (s) => {
+            if (ids.length === 0) return null;
+            const target = new Set(ids);
+            const now = Date.now();
+            let changed = false;
+            const comments = s.comments.map((c) => {
+              if (!target.has(c.id)) return c;
+              changed = true;
+              return { ...c, status: "sent" as const, sentAt: now };
+            });
+            return changed ? { comments } : null;
+          }),
+        setStatus: (worktree, id, status) =>
+          update(worktree, (s) => {
+            const c = s.comments.find((x) => x.id === id);
+            if (!c || commentStatus(c) === status) return null;
+            const sentAt = status === "sent" ? (c.sentAt ?? Date.now()) : status === "pending" ? undefined : c.sentAt;
+            return {
+              comments: s.comments.map((x) => (x.id === id ? { ...x, status, sentAt } : x)),
+            };
+          }),
+        setStatusMany: (worktree, ids, status) =>
+          update(worktree, (s) => {
+            if (ids.length === 0) return null;
+            const target = new Set(ids);
+            const now = Date.now();
+            let changed = false;
+            const comments = s.comments.map((c) => {
+              if (!target.has(c.id) || commentStatus(c) === status) return c;
+              changed = true;
+              const sentAt = status === "sent" ? (c.sentAt ?? now) : status === "pending" ? undefined : c.sentAt;
+              return { ...c, status, sentAt };
+            });
+            return changed ? { comments } : null;
+          }),
+        restoreStatuses: (worktree, snapshots) =>
+          update(worktree, (s) => {
+            if (snapshots.length === 0) return null;
+            const map = new Map(snapshots.map((x) => [x.id, x]));
+            let changed = false;
+            const comments = s.comments.map((c) => {
+              const snap = map.get(c.id);
+              if (!snap) return c;
+              changed = true;
+              return { ...c, status: snap.status, sentAt: snap.sentAt };
+            });
+            return changed ? { comments } : null;
+          }),
         remove: (worktree, id) =>
           update(worktree, (s) =>
             s.comments.some((x) => x.id === id) ? { comments: s.comments.filter((x) => x.id !== id) } : null,
@@ -86,6 +169,11 @@ export const useCommentsStore = create<CommentsStore>()(
             return comments.length === s.comments.length ? null : { comments };
           }),
         clear: (worktree) => update(worktree, (s) => (s.comments.length > 0 ? { comments: [] } : null)),
+        clearStatus: (worktree, status) =>
+          update(worktree, (s) => {
+            const comments = s.comments.filter((c) => commentStatus(c) !== status);
+            return comments.length === s.comments.length ? null : { comments };
+          }),
         restore: (worktree, comments) =>
           update(worktree, (s) => {
             const have = new Set(s.comments.map((c) => c.id));

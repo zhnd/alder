@@ -6,6 +6,10 @@ type TestAnswers = { answers: boolean[]; asked: string[] };
 declare global {
   interface Window {
     __alderE2E?: TestAnswers;
+    /** Set by `windows.rs` in headless E2E runs so `show-window` keeps the window hidden. */
+    __alderE2EHeadless?: boolean;
+    /** Registered by `useEditing` in headless E2E runs so `typeInCode` can place the editor caret without a visible window. */
+    __alderFocusEditor?: (line: number) => boolean;
   }
 }
 

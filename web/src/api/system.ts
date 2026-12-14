@@ -30,4 +30,6 @@ export const systemApi = {
   onMenu: (on: (id: string) => void) => getCurrentWebviewWindow().listen<string>("menu", (e) => on(e.payload)),
   /** Install the downloaded update and start the new version. */
   restartToUpdate: () => call<void>("update_restart"),
+  /** Flush pending state files and exit the application cleanly. */
+  quitApp: () => call<void>("quit_app"),
 };

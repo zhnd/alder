@@ -26,6 +26,7 @@ import { Loading } from "@/modules/files/components/viewer-states";
 import { CommentCard } from "../comment-card";
 import { CommentThread } from "../comment-thread";
 import { CommentsPanel } from "../comments-panel";
+import { FileCommentsBanner } from "../file-comments-banner";
 import { useService } from "./use-service";
 
 /**
@@ -58,6 +59,7 @@ export function ChangeReview() {
     toggleReviewed,
     go,
     onOpenFile,
+    onAddFileComment,
     comments,
     outdated,
     showTip,
@@ -158,6 +160,20 @@ export function ChangeReview() {
           {isReviewed ? "取消已审阅标记" : "标记为已审阅并跳到下一个未阅文件"}
           <Kbd>R</Kbd>
         </TooltipContent>
+      </Tooltip>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="添加文件整体意见"
+            className="size-6.5 text-muted-foreground hover:text-foreground"
+            onClick={onAddFileComment}
+          >
+            <MessageSquarePlus className="size-3.5" />
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent>添加文件整体意见</TooltipContent>
       </Tooltip>
       <CommentsPanel variant="header" />
       {current.kind !== "deleted" && (
@@ -277,14 +293,13 @@ export function ChangeReview() {
       primary
       reviewMode
       banner={
-        partBanner || staleBanner || outdatedList || reviewTip ? (
-          <>
-            {partBanner}
-            {staleBanner}
-            {outdatedList}
-            {reviewTip}
-          </>
-        ) : undefined
+        <>
+          {partBanner}
+          {staleBanner}
+          <FileCommentsBanner worktree={worktree} path={current.path} />
+          {outdatedList}
+          {reviewTip}
+        </>
       }
       placeholder={placeholder || undefined}
       leading={leading}

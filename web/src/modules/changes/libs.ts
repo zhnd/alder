@@ -42,8 +42,8 @@ export function filterChanges(list: Change[], filter: string) {
   return q ? list.filter((c) => c.path.toLowerCase().includes(q)) : list;
 }
 
-/** Nested folders with single-child chains compacted ("web/src/modules"). */
-export function buildChangeTree(files: Change[]): ChangeDir {
+/** Nested folders with single-child chains compacted ("web/src/modules"). Optionally sorted by a recency timestamp desc. */
+export function buildChangeTree(files: Change[], recency?: (c: Change) => number): ChangeDir {
   const root: ChangeDir = { name: "", path: "", dirs: new Map(), files: [] };
   for (const f of files) {
     const parts = f.path.split("/");
@@ -67,7 +67,31 @@ export function buildChangeTree(files: Change[]): ChangeDir {
     }
     return d;
   };
-  return compact(root);
+  const compacted = compact(root);
+  if (!recency) return compacted;
+  const sortByRecency = (d: ChangeDir): number => {
+    let newest = 0;
+    const dirTimes = new Map<string, number>();
+    for (const [k, child] of d.dirs) {
+      const t = sortByRecency(child);
+      dirTimes.set(k, t);
+      if (t > newest) newest = t;
+    }
+    for (const f of d.files) {
+      const t = recency(f);
+      if (t > newest) newest = t;
+    }
+    d.files.sort((a, b) => recency(b) - recency(a) || a.path.localeCompare(b.path));
+    if (d.dirs.size > 1) {
+      const entries = [...d.dirs.entries()].sort(
+        ([ka], [kb]) => (dirTimes.get(kb) ?? 0) - (dirTimes.get(ka) ?? 0) || ka.localeCompare(kb),
+      );
+      d.dirs = new Map(entries);
+    }
+    return newest;
+  };
+  sortByRecency(compacted);
+  return compacted;
 }
 
 /** A group's visible rows in depth-first order, folders before files; `closed` holds `groupKey`s. */
@@ -109,10 +133,22 @@ export function stillReads(
   return splitLines(linesOf(fileDiff, side, c.start, c.end)).join("\n") === splitLines(c.code).join("\n");
 }
 
+/** Whether quoted code reads as lines `start`..`end` of plain file text, line endings aside. */
+export function stillReadsText(content: string, c: { start: number; end: number; code: string }) {
+  const lines = splitLines(content);
+  return lines.slice(c.start - 1, c.end).join("\n") === splitLines(c.code).join("\n");
+}
+
 /** Lines `start`..`end` (1-based, inclusive) of one side of a diff, with their newlines. */
 export function linesOf(fileDiff: FileDiffMetadata, side: "additions" | "deletions", start: number, end: number) {
   const lines = side === "additions" ? fileDiff.additionLines : fileDiff.deletionLines;
   return lines.slice(start - 1, end).join("");
+}
+
+/** Lines `start`..`end` (1-based, inclusive) of plain file text, with a trailing newline. */
+export function linesOfText(content: string, start: number, end: number) {
+  const slice = splitLines(content).slice(start - 1, end);
+  return slice.length > 0 ? `${slice.join("\n")}\n` : "";
 }
 
 /** Lock files package managers write: their diffs are long and rarely read. */

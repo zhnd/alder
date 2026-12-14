@@ -16,6 +16,8 @@ type ReviewedStore = {
   byWorktree: ByWorktree<ReviewedState>;
   /** Mark a file reviewed or not, by hand; either way it no longer waits for a second look. */
   mark: (worktree: string, path: string, reviewed: boolean) => void;
+  /** Mark multiple files reviewed or not in one store write (e.g. a whole folder or group). */
+  markMany: (worktree: string, paths: string[], reviewed: boolean) => void;
   /** The agent wrote to these files: their reviewed marks turn into "changed since reviewed". */
   stalePaths: (worktree: string, paths: string[]) => void;
   /** The change stream may have missed changes: every reviewed file may have changed. */
@@ -62,6 +64,20 @@ export const useReviewedStore = create<ReviewedStore>()(
               stale: without(s.stale, one),
             };
           }),
+        markMany: (worktree, paths, reviewed) => {
+          if (paths.length === 0) return;
+          const unique = [...new Set(paths)];
+          const set = new Set(unique);
+          update(worktree, (s) => {
+            const nextPaths = reviewed ? [...without(s.paths, set), ...unique] : without(s.paths, set);
+            const nextStale = without(s.stale, set);
+            if (nextPaths.length === s.paths.length && nextStale.length === (s.stale?.length ?? 0)) {
+              const same = nextPaths.every((p, i) => p === s.paths[i]);
+              if (same) return null;
+            }
+            return { paths: nextPaths, stale: nextStale };
+          });
+        },
         stalePaths: (worktree, paths) => {
           if (paths.length === 0) return;
           const touched = new Set(paths);

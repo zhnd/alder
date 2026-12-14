@@ -40,6 +40,8 @@ export type TestApp = {
   answer: (...answers: boolean[]) => Promise<void>;
   /** The messages of the dialogs answered so far. */
   asked: () => Promise<string[]>;
+  /** Restart the app process while keeping the same repository and data folder (Hot Exit test). */
+  restart: () => Promise<WebdriverIO.Browser>;
   close: () => Promise<void>;
 };
 
@@ -88,13 +90,17 @@ export async function startApp({ files, open, preferences }: Options): Promise<T
   });
   if (preferences) save("preferences", 1, preferences);
 
-  const child: ChildProcess = spawn(BINARY, [], {
-    env: { ...process.env, TAURI_WEBDRIVER_PORT: String(PORT), ALDER_E2E_DATA: data, ALDER_E2E_TRASH: trash },
-    stdio: process.env.E2E_APP_LOG ? "inherit" : "ignore",
-  });
-  const browser = await connect();
+  const spawnApp = () =>
+    spawn(BINARY, [], {
+      env: { ...process.env, TAURI_WEBDRIVER_PORT: String(PORT), ALDER_E2E_DATA: data, ALDER_E2E_TRASH: trash },
+      stdio: process.env.E2E_APP_LOG ? "inherit" : "ignore",
+    });
+  let child: ChildProcess = spawnApp();
+  let browser = await connect();
   return {
-    browser,
+    get browser() {
+      return browser;
+    },
     repo,
     trash,
     read: (path) => (existsSync(join(repo, path)) ? readFileSync(join(repo, path), "utf8") : null),
@@ -105,6 +111,15 @@ export async function startApp({ files, open, preferences }: Options): Promise<T
       }, answers);
     },
     asked: () => browser.execute(() => window.__alderE2E?.asked ?? []),
+    restart: async () => {
+      await browser.deleteSession().catch(() => {});
+      const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
+      child.kill();
+      await exited;
+      child = spawnApp();
+      browser = await connect();
+      return browser;
+    },
     close: async () => {
       await browser.deleteSession().catch(() => {});
       // by PID: only the instance this test started
@@ -135,7 +150,31 @@ export async function typeInCode(browser: WebdriverIO.Browser, text: string, lin
   const row = browser.$(`>>>[data-line='${line}']`);
   await row.waitForDisplayed({ timeout: 30_000 });
   await row.click();
+  // In a hidden WKWebView window, synthetic clicks do not trigger shadow-root `selectionchange`,
+  // so ask the mounted editor directly to place its caret on `line` before sending keys.
+  await browser.waitUntil(() => browser.execute((n: number) => window.__alderFocusEditor?.(n) ?? true, line), {
+    timeout: 5_000,
+    timeoutMsg: "editor did not attach for focus",
+  });
   await browser.keys(text);
+}
+
+/** Type into a React controlled textarea reliably even in a hidden WKWebView window. */
+export async function typeInTextarea(browser: WebdriverIO.Browser, selector: string, text: string) {
+  const box = browser.$(selector);
+  await box.waitForDisplayed();
+  await browser.execute(
+    (sel: string, val: string) => {
+      const el = document.querySelector<HTMLTextAreaElement>(sel);
+      if (!el) throw new Error(`typeInTextarea: missing ${sel}`);
+      el.focus();
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+      setter?.call(el, val);
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    },
+    selector,
+    text,
+  );
 }
 
 /** Wait until a condition holds (the app writes and refreshes asynchronously). */

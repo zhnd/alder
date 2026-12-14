@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type FileContent, keys } from "@/api";
 import { useCodeThemeType } from "@/lib/highlight";
 import { useCodeLineHeight, usePreferences } from "@/lib/state/preferences";
+import { useOpenFileComment, useSourceComments } from "@/modules/changes/use-review-comments";
 import { useIsGit } from "@/modules/workbench/worktree";
 
 import { useGoToDefinition } from "../../definition";
@@ -29,6 +30,11 @@ export function useService({ worktree, path, lines = null, onSelectLines, source
     queryFn: (): Promise<FileContent | null> => (source ? source.load() : api.file(worktree, path)),
   });
 
+  const fileContent = q.data?.kind === "text" ? q.data.content : null;
+  const canComment = !source && fileContent !== null;
+  const sourceComments = useSourceComments(worktree, path, canComment ? fileContent : null);
+  const openFileComment = useOpenFileComment(worktree);
+
   const { item, onItemEditChange, dirty, changedOnDisk, save, discard } = useEditing(
     worktree,
     path,
@@ -37,8 +43,17 @@ export function useService({ worktree, path, lines = null, onSelectLines, source
     !source,
     handle,
     scroller,
+    canComment ? sourceComments.annotations : undefined,
+    canComment ? sourceComments.signature : "",
   );
   const items = useMemo(() => (item ? [item] : []), [item]);
+
+  const onGutterUtilityClick = canComment
+    ? (range: SelectedLineRange) => {
+        sourceComments.onAdd(range);
+        requestAnimationFrame(() => handle.current?.setSelectedLines(null));
+      }
+    : undefined;
 
   // A selection the user just made by clicking line numbers: mirror it in the
   // URL, but don't scroll to it (it is already where they clicked).
@@ -98,6 +113,11 @@ export function useService({ worktree, path, lines = null, onSelectLines, source
     save: () => void save("manual"),
     overwrite: () => void save("force"),
     discard,
+    canComment,
+    fileContent,
+    outdatedComments: canComment ? sourceComments.outdated : [],
+    onGutterUtilityClick,
+    onAddFileComment: () => openFileComment(path),
   };
 }
 

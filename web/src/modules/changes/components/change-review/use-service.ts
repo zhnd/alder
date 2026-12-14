@@ -11,14 +11,14 @@ import { useOpenWorktree } from "@/modules/workbench/worktree";
 
 import { useChangesView, useChangesViewState } from "../../changes-view-store";
 import { commentsPrompt, sortComments } from "../../comment-prompt";
-import { useComments, useCommentsStore } from "../../comments-store";
+import { isPendingComment, useComments, useCommentsStore } from "../../comments-store";
 import { foldReason, partOf } from "../../libs";
 import { useReview } from "../../navigation";
 import { useReviewedPaths, useReviewedStore, useStalePaths } from "../../reviewed-store";
 import type { ChangeEntry } from "../../types";
 import { useCommentAnchors } from "../../use-comment-anchors";
 import { useMarkReviewed } from "../../use-mark-reviewed";
-import { useReviewComments } from "../../use-review-comments";
+import { useOpenFileComment, useReviewComments } from "../../use-review-comments";
 import { useVisibleChanges } from "../../use-visible-changes";
 import { isTyping } from "./libs";
 
@@ -61,8 +61,11 @@ export function useService() {
   const isStale = current ? staleList.includes(current.path) : false;
   const markReviewed = useMarkReviewed(worktree);
   const diffStyle = usePreferences((s) => s.diffStyle);
+  const promptFormat = usePreferences((s) => s.promptFormat);
   const setPreference = usePreferences((s) => s.set);
   const allComments = useComments(worktree);
+  const pendingComments = allComments.filter(isPendingComment);
+  const openFileComment = useOpenFileComment(worktree);
   const [tipDismissed, setTipDismissed] = useState(readTipDismissed);
 
   const dismissTip = () => {
@@ -144,21 +147,22 @@ export function useService() {
   /** Copy every pending comment of the worktree straight from the completion toast. */
   const copyAllComments = async () => {
     const store = useCommentsStore.getState();
-    const pending = sortComments(store.byWorktree[worktree]?.comments ?? []);
+    const pending = sortComments((store.byWorktree[worktree]?.comments ?? []).filter(isPendingComment));
     if (pending.length === 0) return;
     try {
-      await navigator.clipboard.writeText(commentsPrompt(worktree, pending));
+      await navigator.clipboard.writeText(commentsPrompt(worktree, pending, promptFormat));
     } catch (e) {
       toast.error("无法写入剪贴板", { description: e instanceof Error ? e.message : String(e) });
       return;
     }
-    store.removeMany(
+    const prev = pending.map((c) => ({ id: c.id, status: c.status, sentAt: c.sentAt }));
+    store.markSent(
       worktree,
       pending.map((c) => c.id),
     );
     toast.success(`已复制 ${pending.length} 条评论，粘贴给 agent 即可`, {
-      description: "评论已清空",
-      action: { label: "撤销", onClick: () => store.restore(worktree, pending) },
+      description: "已移入「待验证」，agent 改完后可逐条核验",
+      action: { label: "撤销", onClick: () => store.restoreStatuses(worktree, prev) },
     });
   };
 
@@ -181,10 +185,10 @@ export function useService() {
     // every file in the worktree is now reviewed: give crisp closure and surface pending comments
     const allReviewed = all.length > 0 && all.every((c) => done.has(c.path));
     if (allReviewed) {
-      const pending = allComments.length;
+      const pending = pendingComments.length;
       if (pending > 0) {
         toast.success(`全部 ${all.length} 个改动文件已审阅`, {
-          description: `还有 ${pending} 条评论待发给 agent`,
+          description: `还有 ${pending} 条待发评论`,
           action: { label: "复制为提示词", onClick: () => void copyAllComments() },
         });
       } else {
@@ -266,6 +270,7 @@ export function useService() {
     toggleReviewed,
     go,
     onOpenFile,
+    onAddFileComment: () => current && openFileComment(current.path),
     comments,
     outdated,
     showTip,

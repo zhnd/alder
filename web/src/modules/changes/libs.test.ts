@@ -32,6 +32,7 @@ const ch = (path: string, extra: Partial<Change> = {}): Change => ({
   head_oid: null,
   index_oid: null,
   generated: null,
+  mtime_ms: null,
   ...extra,
 });
 
@@ -58,6 +59,18 @@ test("filterChanges, buildChangeTree, flattenChangeTree, treeOrder, and holds", 
   assert.equal(filterChanges(files, "  SRC ").length, 2);
 
   const tree = buildChangeTree(files);
+  const recentTree = buildChangeTree(
+    [
+      ch("alpha/old.ts", { mtime_ms: 100 }),
+      ch("zeta/new.ts", { mtime_ms: 500 }),
+      ch("alpha/mid.ts", { mtime_ms: 300 }),
+    ],
+    (c) => c.mtime_ms ?? 0,
+  );
+  assert.deepEqual(
+    treeOrder(recentTree).map((c) => c.path),
+    ["zeta/new.ts", "alpha/mid.ts", "alpha/old.ts"],
+  );
   const webDir = tree.dirs.get("web");
   assert.ok(webDir);
   assert.equal(webDir.name, "web/src");
