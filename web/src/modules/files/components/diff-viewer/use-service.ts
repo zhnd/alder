@@ -81,6 +81,8 @@ export function useService({ worktree, path, oldPath, source, dialog, comments, 
 
   const newSide = q.data?.new;
   const newDiskText = newSide?.kind === "text" ? newSide.content : null;
+  const newDiskTextRef = useRef<string | null>(newDiskText);
+  newDiskTextRef.current = newDiskText;
   const canEdit = !!editable && !dialog && !!fileDiff && newSide?.kind === "text" && !newSide.lossy;
   const isEditing = editing && canEdit && style !== "fluid";
   const base = useDraftStore((s) => s.drafts[key]?.base);
@@ -118,7 +120,8 @@ export function useService({ worktree, path, oldPath, source, dialog, comments, 
       const ed = editorRef.current ?? handle.current?.getEditor(path);
       const draft = useDraftStore.getState().drafts[key];
       if (!ed || !draft) return;
-      if (mode === "auto" && newDiskText !== null && newDiskText !== draft.base) return;
+      const diskText = newDiskTextRef.current;
+      if (mode === "auto" && diskText !== null && diskText !== draft.base) return;
       const text = ed.getText();
       saving.current = saveDraft(qc, worktree, path, text, mode === "force" ? null : draft.base, {
         auto: mode === "auto",
@@ -132,7 +135,7 @@ export function useService({ worktree, path, oldPath, source, dialog, comments, 
         saving.current = null;
       }
     },
-    [qc, worktree, path, key, newDiskText],
+    [qc, worktree, path, key],
   );
 
   // Register active editor for ⌘S while editing inside DiffViewer, and flush any

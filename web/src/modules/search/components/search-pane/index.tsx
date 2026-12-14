@@ -172,7 +172,12 @@ export function SearchPane() {
       ) : !result.data ? (
         <PaneSkeleton rows={6} />
       ) : (
-        <Results key={`${q}|${JSON.stringify(opts)}`} data={result.data} stale={result.isFetching} onOpen={onOpen} />
+        <Results
+          key={`${worktree}|${q}|${JSON.stringify(opts)}`}
+          data={result.data}
+          stale={result.isFetching}
+          onOpen={onOpen}
+        />
       )}
     </div>
   );

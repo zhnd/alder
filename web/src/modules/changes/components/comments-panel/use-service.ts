@@ -44,6 +44,14 @@ export function useService() {
   const [writingGeneral, setWritingGeneral] = useState(false);
   // comments left out of the next copy; all pending go by default
   const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set());
+  const [worktreeFor, setWorktreeFor] = useState(worktree);
+  if (worktreeFor !== worktree) {
+    setWorktreeFor(worktree);
+    setOpen(false);
+    setTab("pending");
+    setWritingGeneral(false);
+    setSkipped(new Set());
+  }
 
   const pending = sortComments(comments.filter((c) => commentStatus(c) === "pending"));
   const sent = sortComments(comments.filter((c) => commentStatus(c) === "sent"));

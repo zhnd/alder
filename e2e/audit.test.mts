@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 
-import { startApp, type TestApp } from "./app.mts";
+import { eventually, startApp, type TestApp } from "./app.mts";
 
 let app: TestApp | undefined;
 afterEach(async () => {
@@ -66,4 +66,39 @@ test("modal dialog captures focus and blocks background review shortcuts", async
   await browser
     .$("button=标为已阅")
     .waitForDisplayed({ timeoutMsg: "pressing `r` inside SettingsDialog leaked to ChangeReview underneath" });
+});
+
+test("DiffViewer stays editable across consecutive saves without tearing down editorRef", async () => {
+  app = await startApp({ files: { "a.ts": "export const v = 1;\n" }, open: "a.ts" });
+  const { browser, write, read } = app;
+  write("a.ts", "export const v = 2;\n");
+
+  await browser.$('a[aria-label="改动"]').click();
+  await browser.$("button=标为已阅").waitForDisplayed({ timeout: 30_000 });
+  await browser.$('button[aria-label="在 diff 右侧直接编辑工作区文件"]').click();
+  await browser.$(">>>[contenteditable='true']").waitForDisplayed({ timeout: 10_000 });
+  await browser.$(">>>[data-line='1'][data-line-type='change-addition']").click();
+  await browser.waitUntil(() => browser.execute(() => window.__alderFocusEditor?.(1) ?? false), { timeout: 10_000 });
+
+  // First edit + save
+  await browser.keys("// first ");
+  await browser.$("button=未保存").waitForDisplayed();
+  await browser.$("button=未保存").click();
+  await eventually(browser, () => (read("a.ts") ?? "").includes("// first "), "first DiffViewer save failed");
+  await browser.$("button=未保存").waitForDisplayed({ reverse: true });
+
+  // Second edit + save in the SAME edit session (re-focus after clicking the Save button)
+  await browser.$(">>>[data-line='1'][data-line-type='change-addition']").click();
+  await browser.waitUntil(() => browser.execute(() => window.__alderFocusEditor?.(1) ?? false), { timeout: 5_000 });
+  await browser.keys("// second ");
+  await browser.$("button=未保存").waitForDisplayed({ timeoutMsg: "second edit after save did not mark dirty" });
+  await browser.$("button=未保存").click();
+  await eventually(
+    browser,
+    () => {
+      const text = read("a.ts") ?? "";
+      return text.includes("// first ") && text.includes("// second ");
+    },
+    "second DiffViewer save failed",
+  );
 });
