@@ -4,9 +4,9 @@ import { useCloseDetail, useDetailParams } from "../../navigation";
 
 export function useService() {
   const { worktree } = useWorktree();
-  const { commit, detailPath, revision, compare, committedOnly } = useDetailParams();
+  const { commit, detailPath, revision, compare, compareTo, committedOnly } = useDetailParams();
   const close = useCloseDetail();
   const open = !!worktree && (!!commit || (!!revision && !!detailPath) || (!!compare && !!detailPath));
   const onOpenChange = (o: boolean) => !o && close();
-  return { worktree, commit, detailPath, revision, compare, committedOnly, open, onOpenChange };
+  return { worktree, commit, detailPath, revision, compare, compareTo, committedOnly, open, onOpenChange };
 }

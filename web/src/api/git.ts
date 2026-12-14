@@ -25,8 +25,8 @@ import { call } from "./client";
 export const gitApi = {
   log: (worktree: string, scope: LogScope, skip: number, filter: LogFilter) =>
     call<LogPage>("git_log", { worktree, scope, skip, limit: 300, filter }),
-  compare: (worktree: string, base: string, withUncommitted: boolean) =>
-    call<Compare>("git_compare", { worktree, base, with_uncommitted: withUncommitted }),
+  compare: (worktree: string, base: string, withUncommitted: boolean, target: string | null = null) =>
+    call<Compare>("git_compare", { worktree, base, target, with_uncommitted: withUncommitted }),
   /** Where HEAD forked from `base`, and the ids of its own commits since. */
   forkPoint: (worktree: string, base: string) => call<ForkPoint>("git_fork_point", { worktree, base }),
   refs: (worktree: string, q: string) => call<RefLabel[]>("git_refs", { worktree, q }),

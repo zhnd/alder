@@ -8,15 +8,19 @@ export type Compare = {
  */
 base: string, 
 /**
- * Where this branch forked from `base`: the diff starts here.
+ * The target ref being compared (defaults to `"HEAD"`).
+ */
+target: string, 
+/**
+ * Where `target` forked from `base`: the diff starts here.
  */
 merge_base: string, 
 /**
- * Commits on HEAD not on base / on base not on HEAD.
+ * Commits on target not on base / on base not on target.
  */
 ahead: number, behind: number, 
 /**
- * `merge_base..HEAD`, newest first (capped).
+ * `merge_base..target`, newest first (capped).
  */
 commits: Array<CommitSummary>, commits_truncated: boolean, 
 /**

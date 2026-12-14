@@ -21,5 +21,6 @@ export function useService({ worktree, value, onChange }: Props) {
     setQ("");
   };
   const isSha = /^[0-9a-f]{7,40}$/i.test(value ?? "");
-  return { open, setOpen, q, setQ, refs, pick, isSha };
+  const querySha = /^[0-9a-f]{7,40}$/i.test(q.trim()) ? q.trim() : null;
+  return { open, setOpen, q, setQ, refs, pick, isSha, querySha };
 }

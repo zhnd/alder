@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ChevronsUpDown, Cloud, GitBranch, Tag } from "lucide-react";
+import { Check, ChevronsUpDown, Cloud, GitBranch, GitCommitHorizontal, Tag } from "lucide-react";
 import type { RefLabel } from "@/api";
 import { Button } from "@/components/ui/button";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
@@ -20,8 +20,8 @@ const icon = (r: RefLabel) =>
 
 /** Searchable ref picker: repos carry thousands of branches, so the app filters. */
 export function BasePicker(props: Props) {
-  const { value, suggestions } = props;
-  const { open, setOpen, q, setQ, refs, pick, isSha } = useService(props);
+  const { value, suggestions, placeholder = "选择分支", ariaLabel } = props;
+  const { open, setOpen, q, setQ, refs, pick, isSha, querySha } = useService(props);
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -29,16 +29,30 @@ export function BasePicker(props: Props) {
         <Button
           variant="outline"
           size="sm"
+          aria-label={ariaLabel}
           className="h-7 min-w-0 flex-1 justify-between gap-2 px-2 font-mono text-[12.5px]"
         >
-          <span className="truncate">{value ? (isSha ? value.slice(0, 10) : value) : "选择分支"}</span>
+          <span className="truncate">{value ? (isSha ? value.slice(0, 10) : value) : placeholder}</span>
           <ChevronsUpDown className="size-3 shrink-0 text-muted-foreground" />
         </Button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-80 p-0">
         <Command shouldFilter={false}>
-          <CommandInput value={q} onValueChange={setQ} placeholder="搜索分支或标签" />
+          <CommandInput value={q} onValueChange={setQ} placeholder="搜索分支、标签或输入提交号" />
           <CommandList>
+            {querySha && (
+              <CommandGroup heading="提交号">
+                <CommandItem
+                  value={`sha:${querySha}`}
+                  onSelect={() => pick(querySha)}
+                  className="font-mono text-[13px]"
+                >
+                  <GitCommitHorizontal className="size-3.5 shrink-0" />
+                  <span className="min-w-0 truncate">使用提交 {querySha.slice(0, 10)}</span>
+                  {querySha === value && <Check className="ml-auto size-3.5 shrink-0" />}
+                </CommandItem>
+              </CommandGroup>
+            )}
             {!q && suggestions.length > 0 && (
               <CommandGroup heading="常用">
                 {suggestions.map((s) => (

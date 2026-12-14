@@ -15,12 +15,14 @@ const ZERO_OID: &str = "0000000000000000000000000000000000000000";
 pub struct Compare {
     /// The ref compared against (e.g. origin/master).
     pub base: String,
-    /// Where this branch forked from `base`: the diff starts here.
+    /// The target ref being compared (defaults to `"HEAD"`).
+    pub target: String,
+    /// Where `target` forked from `base`: the diff starts here.
     pub merge_base: String,
-    /// Commits on HEAD not on base / on base not on HEAD.
+    /// Commits on target not on base / on base not on target.
     pub ahead: u64,
     pub behind: u64,
-    /// `merge_base..HEAD`, newest first (capped).
+    /// `merge_base..target`, newest first (capped).
     pub commits: Vec<CommitSummary>,
     pub commits_truncated: bool,
     /// Changed files. With `with_uncommitted`, a `new_oid` of all zeros means
@@ -29,19 +31,30 @@ pub struct Compare {
     pub with_uncommitted: bool,
 }
 
-/// What this branch (and, optionally, its uncommitted work) changed since it
-/// forked from `base`: the review question for an agent's worktree.
-pub fn compare(root: &Path, base: &str, with_uncommitted: bool) -> Result<Compare> {
+/// What `target` (default `HEAD`, and optionally its uncommitted work when
+/// comparing `HEAD`) changed since it forked from `base`.
+pub fn compare(
+    root: &Path,
+    base: &str,
+    target: Option<&str>,
+    with_uncommitted: bool,
+) -> Result<Compare> {
     let base = check_ref(base)?;
-    let merge_base = gitcli::run_string(root, &["merge-base", base, "HEAD"])
-        .map_err(|_| Error::BadRequest(format!("{base} has no common history with HEAD")))?;
+    let target_ref = match target.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(t) => check_ref(t)?,
+        None => "HEAD",
+    };
+    let with_uncommitted = with_uncommitted && target_ref == "HEAD";
+    let merge_base = gitcli::run_string(root, &["merge-base", base, target_ref]).map_err(|_| {
+        Error::BadRequest(format!("{base} has no common history with {target_ref}"))
+    })?;
     let counts = gitcli::run_string(
         root,
         &[
             "rev-list",
             "--left-right",
             "--count",
-            &format!("{base}...HEAD"),
+            &format!("{base}...{target_ref}"),
         ],
     )?;
     let mut n = counts
@@ -51,7 +64,7 @@ pub fn compare(root: &Path, base: &str, with_uncommitted: bool) -> Result<Compar
 
     const MAX_COMMITS: usize = 300;
     let fmt = format!("--format={SUMMARY_FMT}");
-    let range = format!("{merge_base}..HEAD");
+    let range = format!("{merge_base}..{target_ref}");
     let max = format!("--max-count={}", MAX_COMMITS + 1);
     let mut commits = parse_summaries(&gitcli::run_string(
         root,
@@ -116,11 +129,12 @@ pub fn compare(root: &Path, base: &str, with_uncommitted: bool) -> Result<Compar
         }
         files
     } else {
-        changed_files(root, Some(&merge_base), "HEAD")?
+        changed_files(root, Some(&merge_base), target_ref)?
     };
     files.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(Compare {
         base: base.to_string(),
+        target: target_ref.to_string(),
         merge_base,
         ahead,
         behind,
@@ -275,12 +289,48 @@ mod tests {
         // Recreate as untracked file on disk
         fs::write(root.join("a.txt"), "recreated\n").unwrap();
 
-        let cmp = compare(&root, "main", true).unwrap();
+        let cmp = compare(&root, "main", None, true).unwrap();
         let hits: Vec<&CommitFile> = cmp.files.iter().filter(|f| f.path == "a.txt").collect();
         assert_eq!(hits.len(), 1, "should not emit duplicate entries for a.txt");
         assert_eq!(hits[0].status, "M");
         assert_ne!(hits[0].old_oid, ZERO_OID);
         assert_eq!(hits[0].new_oid, ZERO_OID);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn compare_supports_arbitrary_target_ref_range() {
+        let root = std::env::temp_dir().join(format!("alder-compare-range-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        git(&root, &["init", "-q", "-b", "main"]);
+        fs::write(root.join("a.txt"), "base\n").unwrap();
+        git(&root, &["add", "."]);
+        git(&root, &["commit", "-qm", "base"]);
+        git(&root, &["checkout", "-qb", "feat-a"]);
+        fs::write(root.join("only-a.txt"), "a\n").unwrap();
+        git(&root, &["add", "."]);
+        git(&root, &["commit", "-qm", "commit on a"]);
+        git(&root, &["checkout", "-q", "main"]);
+        git(&root, &["checkout", "-qb", "feat-b"]);
+        fs::write(root.join("only-b.txt"), "b\n").unwrap();
+        git(&root, &["add", "."]);
+        git(&root, &["commit", "-qm", "commit on b"]);
+        // Uncommitted edit on feat-b must NOT leak when comparing main -> feat-a
+        fs::write(root.join("dirty.txt"), "wip\n").unwrap();
+
+        let cmp = compare(&root, "main", Some("feat-a"), true).unwrap();
+        assert_eq!(cmp.target, "feat-a");
+        assert!(!cmp.with_uncommitted);
+        assert_eq!(cmp.commits.len(), 1);
+        assert_eq!(cmp.commits[0].subject, "commit on a");
+        assert_eq!(
+            cmp.files
+                .iter()
+                .map(|f| f.path.as_str())
+                .collect::<Vec<_>>(),
+            vec!["only-a.txt"]
+        );
         let _ = fs::remove_dir_all(&root);
     }
 }

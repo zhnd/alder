@@ -25,6 +25,7 @@ export function useDetailParams() {
     detailPath: useLocationParam("detailPath"),
     revision: useLocationParam("revision"),
     compare: useLocationParam("compare"),
+    compareTo: useLocationParam("compareTo"),
     committedOnly: useLocationParam("committedOnly") === "1",
   };
 }
@@ -99,7 +100,7 @@ export function useCompareWith() {
   return useCallback(
     (ref: string) => {
       updateGitView(worktree, { main: "compare" });
-      navigate({ compare: ref, committedOnly: null, detailPath: null, commit: null }, "/git");
+      navigate({ compare: ref, compareTo: null, committedOnly: null, detailPath: null, commit: null }, "/git");
     },
     [navigate, worktree],
   );
