@@ -244,4 +244,57 @@ mod tests {
         assert_eq!(main.commits[0].parents.len(), 1);
         let _ = fs::remove_dir_all(&root);
     }
+
+    #[test]
+    fn utf8_case_insensitive_author_and_grep_search() {
+        let root = std::env::temp_dir().join(format!("alder-utf8-log-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        git(&root, &["init", "-q", "-b", "main"]);
+        fs::write(root.join("a.txt"), "1\n").unwrap();
+        git(&root, &["add", "."]);
+        let st = Command::new("git")
+            .args([
+                "-c",
+                "user.name=Émile Zola",
+                "-c",
+                "user.email=emile@example.com",
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "-qm",
+                "Fix Café rendering",
+            ])
+            .current_dir(&root)
+            .status()
+            .unwrap();
+        assert!(st.success());
+
+        let by_author = log(
+            &root,
+            LogScope::Current,
+            0,
+            10,
+            &LogFilter {
+                author: Some("émile".into()),
+                ..LogFilter::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(by_author.commits.len(), 1);
+
+        let by_grep = log(
+            &root,
+            LogScope::Current,
+            0,
+            10,
+            &LogFilter {
+                grep: Some("café".into()),
+                ..LogFilter::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(by_grep.commits.len(), 1);
+        let _ = fs::remove_dir_all(&root);
+    }
 }
