@@ -5,7 +5,7 @@
 @custom-variant dark (&:is(.dark *));
 
 /*
- * Canopy tokens. Values come from the Pierre themes the code view renders
+ * Alder tokens. Values come from the Pierre themes the code view renders
  * with, so chrome and code read as one surface:
  *   canvas  = editor.background      chrome = sideBar.background
  *   signal  = focusBorder (#009fff)  git-*  = gitDecoration.*
@@ -230,35 +230,35 @@
    variables: the CSS compiler rewrites light-dark() into a form that breaks
    inside custom properties. */
 :root {
-  --canopy-tint-light: 88%;
-  --canopy-tint-dark: 80%;
-  --canopy-word: 15%;
+  --alder-tint-light: 88%;
+  --alder-tint-dark: 80%;
+  --alder-word: 15%;
   --diffs-addition-color-override: var(--git-add);
   --diffs-deletion-color-override: var(--git-del);
-  --diffs-bg-addition-emphasis-override: color-mix(in srgb, var(--git-add) var(--canopy-word), transparent);
-  --diffs-bg-deletion-emphasis-override: color-mix(in srgb, var(--git-del) var(--canopy-word), transparent);
+  --diffs-bg-addition-emphasis-override: color-mix(in srgb, var(--git-add) var(--alder-word), transparent);
+  --diffs-bg-deletion-emphasis-override: color-mix(in srgb, var(--git-del) var(--alder-word), transparent);
   /* the fluid layout's line tint (modules/files/fluid.ts): the colour a changed line takes over the background */
-  --canopy-line-alpha: calc(100% - var(--canopy-tint-light));
+  --alder-line-alpha: calc(100% - var(--alder-tint-light));
 }
 :root.dark {
-  --canopy-word: 20%;
-  --canopy-line-alpha: calc(100% - var(--canopy-tint-dark));
+  --alder-word: 20%;
+  --alder-line-alpha: calc(100% - var(--alder-tint-dark));
 }
 :root[data-diff-intensity="soft"] {
-  --canopy-tint-light: 94%;
-  --canopy-tint-dark: 89%;
-  --canopy-word: 10%;
+  --alder-tint-light: 94%;
+  --alder-tint-dark: 89%;
+  --alder-word: 10%;
 }
 :root.dark[data-diff-intensity="soft"] {
-  --canopy-word: 14%;
+  --alder-word: 14%;
 }
 :root[data-diff-intensity="strong"] {
-  --canopy-tint-light: 80%;
-  --canopy-tint-dark: 70%;
-  --canopy-word: 24%;
+  --alder-tint-light: 80%;
+  --alder-tint-dark: 70%;
+  --alder-word: 24%;
 }
 :root.dark[data-diff-intensity="strong"] {
-  --canopy-word: 32%;
+  --alder-word: 32%;
 }
 
 /* blue and orange (Okabe-Ito), told apart with red-green colour blindness;
@@ -279,7 +279,7 @@
 }
 
 /* the "live" mark: the agent just touched this file */
-@keyframes canopy-touch {
+@keyframes alder-touch {
   0% {
     opacity: 1;
     transform: scale(1.6);
@@ -293,7 +293,7 @@
 }
 
 .touch-dot {
-  animation: canopy-touch 12s ease-out forwards;
+  animation: alder-touch 12s ease-out forwards;
 }
 
 /* Soft edge fades for horizontally overflowing tab strips */
@@ -476,7 +476,7 @@
 
 /*
  * The page draws the window's title bar (on macOS the window buttons sit over
- * its left end; crates/canopy/src/windows.rs). Tauri moves the window when a
+ * its left end; crates/alder/src/windows.rs). Tauri moves the window when a
  * press lands on an element marked `data-tauri-drag-region`, and zooms it on
  * a double click:
  * - the title bar is marked `deep`: a press anywhere in it moves the window,
@@ -492,7 +492,7 @@
   right: 0;
   height: 3rem;
 }
-/* the window buttons end 76px from the left edge (crates/canopy/src/windows.rs places them in the bar's middle) */
+/* the window buttons end 76px from the left edge (crates/alder/src/windows.rs places them in the bar's middle) */
 html[data-platform="macos"] .title-bar {
   padding-left: 84px;
 }

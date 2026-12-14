@@ -8,7 +8,7 @@ const config: NextConfig = {
   // `next dev` appends its own rules to AGENTS.md; web/AGENTS.md points to the bundled docs instead
   agentRules: false,
   experimental: { agentUpgrade: false },
-  // Plain static files in ./out, which the Tauri app loads (crates/canopy/tauri.conf.json
+  // Plain static files in ./out, which the Tauri app loads (crates/alder/tauri.conf.json
   // `frontendDist`); in development the app loads the dev server instead (`devUrl`).
   output: "export",
   // the app's development window opens the dev server at 127.0.0.1, which Next treats as another origin for hot reload

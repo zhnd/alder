@@ -1,6 +1,6 @@
 // Renders the app icon from its SVG source, then has the Tauri CLI make
-// every size and format the bundles need (crates/canopy/icons).
-// Run after changing the source: `pnpm --filter canopy-web icons`.
+// every size and format the bundles need (crates/alder/icons).
+// Run after changing the source: `pnpm --filter alder-web icons`.
 //
 // assets/icons/icon.svg is the tile with a transparent margin, as macOS
 // draws app icons.
@@ -17,20 +17,20 @@ const web = fileURLToPath(new URL("..", import.meta.url));
 const root = join(web, "..");
 const size = 1024;
 
-const scratch = await mkdtemp(join(tmpdir(), "canopy-icon-"));
+const scratch = await mkdtemp(join(tmpdir(), "alder-icon-"));
 const png = join(scratch, "icon.png");
 // rasterize at 2x the target size (the source is 512 units wide), then scale down
 await sharp(join(web, "assets/icons/icon.svg"), { density: (72 * size * 2) / 512 })
   .resize(size, size)
   .png()
   .toFile(png);
-execFileSync(join(root, "node_modules/.bin/tauri"), ["icon", png, "--output", join(root, "crates/canopy/icons")], {
+execFileSync(join(root, "node_modules/.bin/tauri"), ["icon", png, "--output", join(root, "crates/alder/icons")], {
   cwd: root,
   stdio: "inherit",
 });
 await rm(scratch, { recursive: true });
 // the CLI also makes mobile and Microsoft Store icons, which no bundle here uses
-const icons = join(root, "crates/canopy/icons");
+const icons = join(root, "crates/alder/icons");
 for (const name of await readdir(icons)) {
   if (
     name === "android" ||

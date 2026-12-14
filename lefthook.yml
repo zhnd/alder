@@ -33,4 +33,4 @@ pre-push:
       run: cargo clippy --all-targets -- -D warnings
     typecheck:
       glob: "web/**/*.{ts,tsx}"
-      run: pnpm --filter canopy-web typecheck
+      run: pnpm --filter alder-web typecheck

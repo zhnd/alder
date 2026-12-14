@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="web/assets/icons/icon.svg" width="96" height="96" alt="Canopy icon">
+  <img src="web/assets/icons/icon.svg" width="96" height="96" alt="Alder icon">
 </p>
 
-<h1 align="center">Canopy</h1>
+<h1 align="center">Alder</h1>
 
 <p align="center">
   <strong>Read what your coding agents changed, across every Git worktree.</strong><br>
@@ -19,12 +19,12 @@
 
 ---
 
-## Why Canopy?
+## Why Alder?
 
 Coding agents write code fast across multiple branches and worktrees; reviewing it shouldn't mean juggling ten terminal tabs or polluting your repo with draft PRs.
 
 - **Built for agent iteration** — Track what changed *since you last reviewed it*, anchor inline comments as agents edit files, and export selected comments as one structured prompt.
-- **Zero Git interference** — Canopy never stages, commits, or checks out branches, never writes inside `.git`, and runs `git` with `GIT_OPTIONAL_LOCKS=0` so it never blocks an agent's `index.lock`.
+- **Zero Git interference** — Alder never stages, commits, or checks out branches, never writes inside `.git`, and runs `git` with `GIT_OPTIONAL_LOCKS=0` so it never blocks an agent's `index.lock`.
 - **Monorepo scale** — Native `notify` filtering by `.gitignore`, incremental `git status` patching, and Rust-side Myers diffing (`gix::diff::blob`), tested on repositories with 1M+ files.
 
 ---
@@ -34,7 +34,7 @@ Coding agents write code fast across multiple branches and worktrees; reviewing 
 ### Multi-Project & Multi-Worktree Workspace
 - **Two-tier tabs** — Keep multiple Git repositories (or plain folders) open as project tabs, with each project's active worktrees as tabs beside them.
 - **Zero-cost inactive tabs** — Only the focused worktree is watched; inactive tabs still surface local unsent comment counts and files waiting for re-review with zero Git calls.
-- **On-demand status & missing detection** — Count uncommitted files across every worktree when asked, and gracefully recover if an agent removes a worktree outside Canopy.
+- **On-demand status & missing detection** — Count uncommitted files across every worktree when asked, and gracefully recover if an agent removes a worktree outside Alder.
 - **Plain folder support** — Non-Git directories work with the full file tree, `.gitignore` filtering, previews, search, and live updates.
 
 ### Focused Change Review & Diffs
@@ -71,25 +71,25 @@ Install via [Homebrew](https://brew.sh) (**recommended**, skips Gatekeeper quara
 ```sh
 brew tap zhnd/tap
 brew trust zhnd/tap
-brew install --cask --no-quarantine canopy
+brew install --cask --no-quarantine alder
 ```
 
-Or download `Canopy_<version>_aarch64.dmg` from the [latest release](https://github.com/zhnd/canopy/releases/latest) and drag **Canopy** to `/Applications`. Because Canopy is not Apple-notarized, clear the browser quarantine attribute once before opening:
+Or download `Alder_<version>_aarch64.dmg` from the [latest release](https://github.com/zhnd/alder/releases/latest) and drag **Alder** to `/Applications`. Because Alder is not Apple-notarized, clear the browser quarantine attribute once before opening:
 
 ```sh
-xattr -dr com.apple.quarantine /Applications/Canopy.app
+xattr -dr com.apple.quarantine /Applications/Alder.app
 ```
 
-*(Alternatively, open Canopy once, then click **Open Anyway** in **System Settings → Privacy & Security**.)*
+*(Alternatively, open Alder once, then click **Open Anyway** in **System Settings → Privacy & Security**.)*
 
 ### Windows (x64)
 
-Download `Canopy_<version>_x64-setup.exe` (NSIS installer) from the [latest release](https://github.com/zhnd/canopy/releases/latest).
+Download `Alder_<version>_x64-setup.exe` (NSIS installer) from the [latest release](https://github.com/zhnd/alder/releases/latest).
 
 ### Auto-Updates & Local Data
 
-- **Silent signed updates** — Installed builds check GitHub Releases (`latest.json`) in the background, verify signatures against the built-in minisign public key, and apply updates on restart or quit. On macOS, run Canopy from `/Applications` (not directly from a DMG or Downloads) so it can replace itself.
-- **Local-only state** — Single-instance app with zero telemetry or accounts. State and review snapshots live in plain JSON inside your OS app data directory (`~/Library/Application Support/io.github.zhnd.canopy/` on macOS, `%APPDATA%\io.github.zhnd.canopy\` on Windows), never inside your repositories.
+- **Silent signed updates** — Installed builds check GitHub Releases (`latest.json`) in the background, verify signatures against the built-in minisign public key, and apply updates on restart or quit. On macOS, run Alder from `/Applications` (not directly from a DMG or Downloads) so it can replace itself.
+- **Local-only state** — Single-instance app with zero telemetry or accounts. State and review snapshots live in plain JSON inside your OS app data directory (`~/Library/Application Support/io.github.zhnd.alder/` on macOS, `%APPDATA%\io.github.zhnd.alder\` on Windows), never inside your repositories.
 
 ---
 

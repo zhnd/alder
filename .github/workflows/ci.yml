@@ -48,11 +48,11 @@ jobs:
 
       - run: pnpm exec biome check
 
-      - run: pnpm --filter canopy-web typecheck
+      - run: pnpm --filter alder-web typecheck
 
-      - run: pnpm --filter canopy-web test
+      - run: pnpm --filter alder-web test
 
-      - run: pnpm --filter canopy-web build
+      - run: pnpm --filter alder-web build
 
   rust:
     name: Rust (${{ matrix.os }})

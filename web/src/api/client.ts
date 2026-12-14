@@ -34,12 +34,12 @@ export async function call<T>(command: string, args?: Record<string, unknown>): 
 }
 
 /**
- * A URL of the app's `canopy` scheme, which serves what `<img>` and the PDF
- * viewer load (crates/canopy/src/raw.rs): `canopy://localhost/<path>`, or
- * `http://canopy.localhost/<path>` on Windows.
+ * A URL of the app's `alder` scheme, which serves what `<img>` and the PDF
+ * viewer load (crates/alder/src/raw.rs): `alder://localhost/<path>`, or
+ * `http://alder.localhost/<path>` on Windows.
  */
 export const schemeUrl = (path: string, params: Record<string, string | null | undefined>) =>
-  `${convertFileSrc(path, "canopy")}?${qs(params)}`;
+  `${convertFileSrc(path, "alder")}?${qs(params)}`;
 
 const qs = (params: Record<string, string | null | undefined>) => {
   const s = new URLSearchParams();

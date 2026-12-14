@@ -18,6 +18,50 @@ dependencies = [
 ]
 
 [[package]]
+name = "alder"
+version = "0.1.1-rc.3"
+dependencies = [
+ "alder-core",
+ "fontdb",
+ "libc",
+ "mime_guess",
+ "parking_lot 0.13.0",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "tauri-plugin-opener",
+ "tauri-plugin-single-instance",
+ "tauri-plugin-updater",
+ "tauri-plugin-wdio-webdriver",
+ "tauri-plugin-window-state",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "ts-rs",
+]
+
+[[package]]
+name = "alder-core"
+version = "0.1.1-rc.3"
+dependencies = [
+ "gix",
+ "grep-matcher",
+ "grep-regex",
+ "grep-searcher",
+ "ignore",
+ "notify",
+ "parking_lot 0.13.0",
+ "serde",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "trash",
+ "ts-rs",
+]
+
+[[package]]
 name = "alloc-no-stdlib"
 version = "3.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -457,50 +501,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bbbad30e4b4c14a39e3cc8aed085a12a327257c316619c93581e017bc52be591"
 dependencies = [
  "serde_core",
-]
-
-[[package]]
-name = "canopy"
-version = "0.1.1-rc.3"
-dependencies = [
- "canopy-core",
- "fontdb",
- "libc",
- "mime_guess",
- "parking_lot 0.13.0",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
- "tauri-plugin-opener",
- "tauri-plugin-single-instance",
- "tauri-plugin-updater",
- "tauri-plugin-wdio-webdriver",
- "tauri-plugin-window-state",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "ts-rs",
-]
-
-[[package]]
-name = "canopy-core"
-version = "0.1.1-rc.3"
-dependencies = [
- "gix",
- "grep-matcher",
- "grep-regex",
- "grep-searcher",
- "ignore",
- "notify",
- "parking_lot 0.13.0",
- "serde",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "trash",
- "ts-rs",
 ]
 
 [[package]]

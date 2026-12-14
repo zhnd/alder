@@ -1,4 +1,4 @@
-# Canopy Web Agent Guide
+# Alder Web Agent Guide
 
 ## Scope
 

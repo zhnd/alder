@@ -12,7 +12,7 @@ import { call } from "@/api/client";
  * store, named after the store's `name` and holding its JSON (zustand
  * `persist` + `createJSONStorage`, as in the zustand docs' custom storage
  * example). The app reads them all at start and writes a store shortly
- * after it changes (crates/canopy/src/state.rs).
+ * after it changes (crates/alder/src/state.rs).
  */
 
 // one call at start for every store, made on first use: importing this module (as the build does) calls nothing

@@ -40,7 +40,7 @@ export const useLocationStore = create<LocationStore>()(
       },
       replaceAll: (params) => set({ params }),
     }),
-    { name: "canopy-location", version: 1, storage: createJSONStorage(() => sessionStorage) },
+    { name: "alder-location", version: 1, storage: createJSONStorage(() => sessionStorage) },
   ),
 );
 

@@ -23,7 +23,7 @@ import { useService } from "./use-service";
 /**
  * The "+" after the project tabs: every saved project, to open one as a tab
  * (the open ones first, the shown one checked), and the ways to add a
- * repository. A project can be removed from Canopy here; its files stay.
+ * repository. A project can be removed from Alder here; its files stay.
  */
 export function ProjectPicker() {
   const { open, setOpen, project, opened, others, adder, remove, select, escapeKeyDown } = useService();
@@ -45,8 +45,8 @@ export function ProjectPicker() {
       {p.id === project && <Check className="size-3.5 shrink-0 text-foreground" aria-label="当前项目" />}
       <button
         type="button"
-        aria-label={`从 Canopy 移除 ${p.name}`}
-        title="从 Canopy 移除（不删除文件）"
+        aria-label={`从 Alder 移除 ${p.name}`}
+        title="从 Alder 移除（不删除文件）"
         className="invisible rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground group-hover:visible group-data-[selected=true]:visible"
         onPointerDown={(e) => e.stopPropagation()}
         onClick={(e) => {

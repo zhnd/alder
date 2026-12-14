@@ -6,7 +6,7 @@
  *  Copyright (c) Microsoft Corporation. All rights reserved.
  *  Licensed under the MIT License (https://github.com/microsoft/vscode/blob/main/LICENSE.txt).
  *
- *  Changes for Canopy: pure data instead of DOM (paths/circles returned as
+ *  Changes for Alder: pure data instead of DOM (paths/circles returned as
  *  values and drawn by React), parents looked up through a Map instead of a
  *  linear scan (100k-commit repos), theme colors replaced by fixed hues,
  *  incoming/outgoing pseudo-items dropped.

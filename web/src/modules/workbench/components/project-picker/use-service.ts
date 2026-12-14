@@ -30,7 +30,7 @@ export function useService() {
     removeProject(p.path);
     closeTabs([p.id]);
     if (p.id === project) goTo(null);
-    toast(`已移除 ${p.name}`, { description: "只是从 Canopy 移除，磁盘上的文件不受影响" });
+    toast(`已移除 ${p.name}`, { description: "只是从 Alder 移除，磁盘上的文件不受影响" });
   };
 
   // while typing a path, Escape gives up the path, not the whole menu
