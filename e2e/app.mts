@@ -190,16 +190,17 @@ export async function typeInTextarea(browser: WebdriverIO.Browser, selector: str
   );
 }
 
-/** Type into a React controlled input reliably even in a hidden WKWebView window. */
+/** Type into a React controlled input or textarea reliably even in a hidden WKWebView window. */
 export async function typeInInput(browser: WebdriverIO.Browser, selector: string, text: string) {
   const box = browser.$(selector);
   await box.waitForDisplayed();
   await browser.execute(
     (sel: string, val: string) => {
-      const el = document.querySelector<HTMLInputElement>(sel);
+      const el = document.querySelector<HTMLInputElement | HTMLTextAreaElement>(sel);
       if (!el) throw new Error(`typeInInput: missing ${sel}`);
       el.focus();
-      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+      const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
       setter?.call(el, val);
       el.dispatchEvent(new Event("input", { bubbles: true }));
     },

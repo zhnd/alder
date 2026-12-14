@@ -18,18 +18,20 @@ export function useService() {
   const actions = useGitActions();
   const navigate = useNavigate();
   const detail = useDetailParams();
-  // the base and "committed only" are in the location (`compare`, `committedOnly`), with the file open from it (`detailPath`)
-  const compare = { base: detail.compare, committedOnly: detail.committedOnly };
-  const onCompare = (c: { base: string | null; committedOnly: boolean }) =>
-    navigate({ compare: c.base, committedOnly: c.committedOnly ? "1" : null });
+  // the base, optional target ref, and "committed only" live in the location (`compare`, `compareTo`, `committedOnly`)
+  const compare = { base: detail.compare, target: detail.compareTo, committedOnly: detail.committedOnly };
+  const onCompare = (c: { base: string | null; target: string | null; committedOnly: boolean }) =>
+    navigate({ compare: c.base, compareTo: c.target, committedOnly: c.committedOnly ? "1" : null });
   const selectedPath = detail.compare && !detail.commit ? detail.detailPath : null;
-  const onOpenFile = (base: string, path: string) => navigate({ compare: base, detailPath: path, commit: null });
+  const onOpenFile = (base: string, path: string) =>
+    navigate({ compare: base, compareTo: compare.target, detailPath: path, commit: null });
   const repo = useQuery(queries.repo(worktree));
   const base = compare.base ?? repo.data?.default_base ?? null;
-  const withUncommitted = !compare.committedOnly;
+  const target = compare.target;
+  const withUncommitted = !compare.committedOnly && !target;
   const q = useQuery({
-    queryKey: keys.compare(worktree, base ?? "", withUncommitted),
-    queryFn: () => api.compare(worktree, base!, withUncommitted),
+    queryKey: keys.compare(worktree, base ?? "", withUncommitted, target),
+    queryFn: () => api.compare(worktree, base!, withUncommitted, target),
     enabled: !!base,
     retry: false,
   });
@@ -38,6 +40,7 @@ export function useService() {
   const { add, del } = diffStats(d?.files ?? []);
   const suggestions = [repo.data?.default_base].filter((x): x is string => !!x);
   const onBaseChange = (b: string) => onCompare({ ...compare, base: b });
+  const onTargetChange = (t: string | null) => onCompare({ base, target: t, committedOnly: t !== null });
   const onWithUncommittedChange = (on: boolean) => onCompare({ ...compare, base, committedOnly: !on });
 
   const reviewedList = useReviewedPaths(worktree);
@@ -73,6 +76,7 @@ export function useService() {
     onOpenFile,
     repoLoading: repo.isLoading,
     base,
+    target,
     withUncommitted,
     error: q.error,
     d,
@@ -82,6 +86,7 @@ export function useService() {
     del,
     suggestions,
     onBaseChange,
+    onTargetChange,
     onWithUncommittedChange,
     reviewed,
     stale,

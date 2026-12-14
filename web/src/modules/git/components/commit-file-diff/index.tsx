@@ -1,8 +1,21 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, FileCode2, FileStack, GitCommitHorizontal, X } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  FileCode2,
+  FileStack,
+  GitCommitHorizontal,
+  MessageSquarePlus,
+  X,
+} from "lucide-react";
 
 import { TimeLabel } from "@/components/time-label";
+import { Button } from "@/components/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { CommentThread } from "@/modules/changes/components/comment-thread";
+import { CommentsPanel } from "@/modules/changes/components/comments-panel";
+import { FileCommentsBanner } from "@/modules/changes/components/file-comments-banner";
 import { DiffViewer } from "@/modules/files/components/diff-viewer";
 
 import { StripButton } from "../strip-button";
@@ -16,7 +29,19 @@ import { useService } from "./use-service";
  */
 export function CommitFileDiff(props: Props) {
   const { worktree, sha, path } = props;
-  const { onOpenCommit, onOpenRevision, onClose, detail, files, index, file, source, step } = useService(props);
+  const {
+    onOpenCommit,
+    onOpenRevision,
+    onClose,
+    detail,
+    files,
+    index,
+    file,
+    source,
+    step,
+    comments,
+    onAddFileComment,
+  } = useService(props);
 
   const banner = (
     <div className="flex h-9 shrink-0 items-center gap-2 border-b border-border/70 bg-muted/60 px-3 text-[13px]">
@@ -65,13 +90,55 @@ export function CommitFileDiff(props: Props) {
     </div>
   );
 
+  const actions = (
+    <>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="添加文件整体意见"
+            className="size-6.5 text-muted-foreground hover:text-foreground"
+            onClick={onAddFileComment}
+          >
+            <MessageSquarePlus className="size-3.5" />
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent>添加文件整体意见</TooltipContent>
+      </Tooltip>
+      <CommentsPanel variant="header" />
+    </>
+  );
+
   return (
     <DiffViewer
       worktree={worktree}
       path={path}
       oldPath={file?.old_path ?? null}
       source={source}
-      banner={banner}
+      banner={
+        <>
+          {banner}
+          <FileCommentsBanner worktree={worktree} path={path} />
+        </>
+      }
+      actions={actions}
+      comments={
+        comments
+          ? {
+              ...comments,
+              render: (annotation, fileDiff) => (
+                <CommentThread
+                  worktree={worktree}
+                  path={path}
+                  side={annotation.side}
+                  line={annotation.lineNumber}
+                  fileDiff={fileDiff}
+                />
+              ),
+            }
+          : undefined
+      }
       dialog
     />
   );

@@ -90,10 +90,11 @@ pub async fn git_compare(
     core: Core<'_>,
     worktree: String,
     base: String,
+    target: Option<String>,
     with_uncommitted: bool,
 ) -> CommandResult<history::Compare> {
     with_root(core, worktree, move |_, root| {
-        history::compare(root, &base, with_uncommitted)
+        history::compare(root, &base, target.as_deref(), with_uncommitted)
     })
     .await
 }

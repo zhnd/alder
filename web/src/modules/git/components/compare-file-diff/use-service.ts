@@ -5,7 +5,7 @@ import { api, keys } from "@/api";
 import { useNavigate } from "@/lib/state/location";
 import { useReviewedPaths } from "@/modules/changes/reviewed-store";
 import { useMarkReviewed } from "@/modules/changes/use-mark-reviewed";
-import { useReviewComments } from "@/modules/changes/use-review-comments";
+import { useOpenFileComment, useReviewComments } from "@/modules/changes/use-review-comments";
 import type { DiffComments, DiffSource } from "@/modules/files/components/diff-viewer";
 
 import { NULL_OID } from "../../constants";
@@ -15,17 +15,17 @@ import type { Props } from "./types";
 
 const NO_OUTDATED: never[] = [];
 
-export function useService({ worktree, base, committedOnly, path }: Props) {
+export function useService({ worktree, base, target, committedOnly, path }: Props) {
   const navigate = useNavigate();
   const onOpenFile = (p: string) => navigate({ detailPath: p });
   const openCommit = useOpenCommit();
   const onOpenCommit = (other: string) => openCommit(other);
   const onClose = useCloseDetail();
   const qc = useQueryClient();
-  const withUncommitted = !committedOnly;
+  const withUncommitted = !committedOnly && !target;
   const comparison = useQuery({
-    queryKey: keys.compare(worktree, base, withUncommitted),
-    queryFn: () => api.compare(worktree, base, withUncommitted),
+    queryKey: keys.compare(worktree, base, withUncommitted, target),
+    queryFn: () => api.compare(worktree, base, withUncommitted, target),
   });
   const files = comparison.data?.files ?? [];
   const index = files.findIndex((f) => f.path === path);
@@ -37,11 +37,11 @@ export function useService({ worktree, base, committedOnly, path }: Props) {
 
   const source = useMemo(
     (): DiffSource => ({
-      queryKey: ["compareFileDiff", worktree, base, withUncommitted, path],
+      queryKey: ["compareFileDiff", worktree, base, target ?? "", withUncommitted, path],
       load: async () => {
         const d = await qc.fetchQuery({
-          queryKey: keys.compare(worktree, base, withUncommitted),
-          queryFn: () => api.compare(worktree, base, withUncommitted),
+          queryKey: keys.compare(worktree, base, withUncommitted, target),
+          queryFn: () => api.compare(worktree, base, withUncommitted, target),
         });
         const f = d.files.find((x) => x.path === path);
         if (!f) throw new Error(`和 ${base} 相比，这个文件没有改动`);
@@ -53,7 +53,7 @@ export function useService({ worktree, base, committedOnly, path }: Props) {
       // an all-zero id is a side that does not exist, or (compared with uncommitted changes) the worktree
       images: file && { old: blobId(file.old_oid), new: blobId(file.new_oid) },
     }),
-    [qc, worktree, base, withUncommitted, path, file],
+    [qc, worktree, base, target, withUncommitted, path, file],
   );
 
   const step = (dir: 1 | -1) => {
@@ -79,6 +79,7 @@ export function useService({ worktree, base, committedOnly, path }: Props) {
   };
 
   // Review comments on the new side so users can review and comment on a full agent branch
+  const openFileComment = useOpenFileComment(worktree);
   const review = useReviewComments(worktree, path, NO_OUTDATED);
   const comments = useMemo(
     (): Omit<DiffComments, "render"> | undefined =>
@@ -136,5 +137,6 @@ export function useService({ worktree, base, committedOnly, path }: Props) {
     isReviewed,
     toggleReviewed,
     comments,
+    onAddFileComment: () => openFileComment(path),
   };
 }

@@ -3,12 +3,15 @@ import { useEffect, useEffectEvent, useMemo } from "react";
 
 import { api, keys } from "@/api";
 import { useNavigate } from "@/lib/state/location";
-import type { DiffSource } from "@/modules/files/components/diff-viewer";
+import { useOpenFileComment, useReviewComments } from "@/modules/changes/use-review-comments";
+import type { DiffComments, DiffSource } from "@/modules/files/components/diff-viewer";
 
 import { NULL_OID } from "../../constants";
 import { blobId } from "../../libs";
 import { useCloseDetail, useOpenCommit, useOpenRevision } from "../../navigation";
 import type { Props } from "./types";
+
+const NO_OUTDATED: never[] = [];
 
 export function useService({ worktree, sha, path }: Props) {
   const navigate = useNavigate();
@@ -77,5 +80,33 @@ export function useService({ worktree, sha, path }: Props) {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  return { onOpenCommit, onOpenRevision, onClose, detail, files, index, file, source, step };
+  const openFileComment = useOpenFileComment(worktree);
+  const review = useReviewComments(worktree, path, NO_OUTDATED);
+  const comments = useMemo(
+    (): Omit<DiffComments, "render"> | undefined =>
+      file && file.status !== "D"
+        ? {
+            annotations: review.annotations.filter((a) => a.side === "additions"),
+            signature: `commit:${sha}:${review.signature}`,
+            onAdd: (range, fileDiff) => {
+              if ((range.side ?? "additions") === "additions") review.onAdd(range, fileDiff);
+            },
+          }
+        : undefined,
+    [file, sha, review],
+  );
+
+  return {
+    onOpenCommit,
+    onOpenRevision,
+    onClose,
+    detail,
+    files,
+    index,
+    file,
+    source,
+    step,
+    comments,
+    onAddFileComment: () => openFileComment(path),
+  };
 }

@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, test } from "node:test";
 
-import { eventually, startApp, type TestApp } from "./app.mts";
+import { eventually, startApp, type TestApp, typeInInput } from "./app.mts";
 
 let app: TestApp | undefined;
 afterEach(async () => {
@@ -281,4 +281,101 @@ test("agent-turn checkpoints filter Changes to files edited since capture and di
     timeout: 5_000,
     timeoutMsg: "exiting checkpoint mode did not restore full HEAD changes",
   });
+});
+
+test("Compare view supports arbitrary A..B ref ranges and single-commit diffs support review comments", async () => {
+  app = await startApp({ files: { "base.txt": "base\n" }, open: "base.txt" });
+  const { browser, repo, write } = app;
+  const git = (...args: string[]) =>
+    execFileSync("git", args, {
+      cwd: repo,
+      stdio: "pipe",
+      env: {
+        ...process.env,
+        GIT_AUTHOR_NAME: "Test",
+        GIT_AUTHOR_EMAIL: "t@e",
+        GIT_COMMITTER_NAME: "Test",
+        GIT_COMMITTER_EMAIL: "t@e",
+      },
+    });
+
+  // Create branch feat-a with only-a.txt
+  git("checkout", "-b", "feat-a");
+  write("only-a.txt", "from feat-a\n");
+  git("add", "only-a.txt");
+  git("commit", "-m", "feat-a change");
+
+  // Create branch feat-b from main with only-b.txt plus an uncommitted file
+  git("checkout", "main");
+  git("checkout", "-b", "feat-b");
+  write("only-b.txt", "from feat-b\n");
+  git("add", "only-b.txt");
+  git("commit", "-m", "feat-b change");
+  write("dirty.txt", "uncommitted\n");
+
+  // Open Git view -> Compare tab
+  await browser.$('a[aria-label="提交图与文件历史"]').click();
+  await browser.$("button=对比").waitForDisplayed({ timeout: 30_000 });
+  await browser.$("button=对比").click();
+
+  // Select base = main
+  await browser.$('button[aria-label="选择基准分支"]').waitForDisplayed();
+  await browser.$('button[aria-label="选择基准分支"]').click();
+  await typeInInput(browser, 'input[placeholder*="提交号"]', "main");
+  const mainItem = browser.$('//*[@cmdk-item]//span[text()="main"]');
+  await mainItem.waitForDisplayed();
+  await mainItem.click();
+
+  // Select target = feat-a (even though checked-out branch is feat-b with dirty.txt)
+  await browser.$('button[aria-label="选择对比目标"]').click();
+  await typeInInput(browser, 'input[placeholder*="提交号"]', "feat-a");
+  const featAItem = browser.$('//*[@cmdk-item]//span[text()="feat-a"]');
+  await featAItem.waitForDisplayed();
+  await featAItem.click();
+
+  // Range main..feat-a should show only-a.txt and exclude only-b.txt & dirty.txt
+  await browser.waitUntil(
+    () =>
+      browser.execute(() => {
+        const text = document.body.textContent ?? "";
+        return text.includes("only-a.txt") && !text.includes("only-b.txt") && !text.includes("dirty.txt");
+      }),
+    { timeout: 10_000, timeoutMsg: "A..B compare range did not isolate main..feat-a" },
+  );
+
+  // Open only-a.txt from CompareView -> dialog banner shows main → feat-a
+  await browser.$("span=only-a.txt").click();
+  await browser.$('[role="dialog"][aria-modal="true"]').waitForDisplayed({ timeout: 10_000 });
+  await browser.waitUntil(
+    () =>
+      browser.execute(() => {
+        const dlg = document.querySelector('[role="dialog"][aria-modal="true"]');
+        const text = dlg?.textContent ?? "";
+        return text.includes("main") && text.includes("feat-a");
+      }),
+    { timeout: 5_000, timeoutMsg: "CompareFileDiff banner did not display target ref feat-a" },
+  );
+  await browser.$('button[aria-label="关闭对比"]').click();
+
+  // Switch to commit graph, select feat-b commit, open only-b.txt in CommitFileDiff, and add a review comment
+  await browser.$("button=提交图").click();
+  await browser.$("span*=feat-b change").waitForDisplayed({ timeout: 10_000 });
+  await browser.$("span*=feat-b change").click();
+  await browser.$("span=only-b.txt").waitForDisplayed({ timeout: 10_000 });
+  await browser.$("span=only-b.txt").click();
+
+  const fileCommentBtn = browser.$('[role="dialog"][aria-modal="true"] button[aria-label="添加文件整体意见"]');
+  await fileCommentBtn.waitForDisplayed({ timeout: 10_000 });
+  await fileCommentBtn.click();
+  await typeInInput(browser, 'textarea[aria-label="评论内容"]', "commit diff review feedback");
+  await browser.$("button=评论").click();
+
+  await browser.waitUntil(
+    () =>
+      browser.execute(() => {
+        const dlg = document.querySelector('[role="dialog"][aria-modal="true"]');
+        return (dlg?.textContent ?? "").includes("commit diff review feedback");
+      }),
+    { timeout: 5_000, timeoutMsg: "review comment did not render inside CommitFileDiff" },
+  );
 });

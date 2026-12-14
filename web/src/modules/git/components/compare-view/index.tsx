@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, History, MessageSquare, PanelRight } from "lucide-react";
+import { Check, History, MessageSquare, PanelRight, X } from "lucide-react";
 
 import { PaneMessage, PaneSkeleton } from "@/components/pane";
 import { Button } from "@/components/ui/button";
@@ -37,6 +37,7 @@ export function CompareView() {
     onOpenFile,
     repoLoading,
     base,
+    target,
     withUncommitted,
     error,
     d,
@@ -46,6 +47,7 @@ export function CompareView() {
     del,
     suggestions,
     onBaseChange,
+    onTargetChange,
     onWithUncommittedChange,
     reviewed,
     stale,
@@ -57,19 +59,57 @@ export function CompareView() {
       <div className="@container flex min-h-11 min-w-0 shrink-0 flex-wrap items-center gap-x-2.5 gap-y-1.5 border-b border-border/70 px-3 py-1.5 text-[13px]">
         <GitMainSwitch />
         <span className="shrink-0 text-muted-foreground">基准</span>
-        <div className="flex w-44 min-w-0 @[820px]:w-56">
-          <BasePicker worktree={worktree} value={base} suggestions={suggestions} onChange={onBaseChange} />
-        </div>
-        <label htmlFor="compare-with-uncommitted" className="flex shrink-0 items-center gap-2 text-muted-foreground">
-          <Switch
-            id="compare-with-uncommitted"
-            size="sm"
-            checked={withUncommitted}
-            onCheckedChange={onWithUncommittedChange}
+        <div className="flex w-40 min-w-0 @[920px]:w-48">
+          <BasePicker
+            worktree={worktree}
+            value={base}
+            suggestions={suggestions}
+            ariaLabel="选择基准分支"
+            onChange={onBaseChange}
           />
-          <span className="hidden @[740px]:inline">包含未提交的改动</span>
-          <span className="@[740px]:hidden">含未提交</span>
-        </label>
+        </div>
+        <span className="shrink-0 text-muted-foreground" aria-hidden>
+          →
+        </span>
+        <span className="shrink-0 text-muted-foreground">目标</span>
+        <div className="flex w-40 min-w-0 items-center gap-1 @[920px]:w-48">
+          <BasePicker
+            worktree={worktree}
+            value={target}
+            suggestions={suggestions}
+            placeholder="工作区 / HEAD"
+            ariaLabel="选择对比目标"
+            onChange={(t) => onTargetChange(t)}
+          />
+          {target && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="重置对比目标为工作区"
+                  className="size-7 shrink-0 text-muted-foreground hover:text-foreground"
+                  onClick={() => onTargetChange(null)}
+                >
+                  <X className="size-3.5" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>回到对比当前工作区 / HEAD</TooltipContent>
+            </Tooltip>
+          )}
+        </div>
+        {!target && (
+          <label htmlFor="compare-with-uncommitted" className="flex shrink-0 items-center gap-2 text-muted-foreground">
+            <Switch
+              id="compare-with-uncommitted"
+              size="sm"
+              checked={withUncommitted}
+              onCheckedChange={onWithUncommittedChange}
+            />
+            <span className="hidden @[860px]:inline">包含未提交的改动</span>
+            <span className="@[860px]:hidden">含未提交</span>
+          </label>
+        )}
         <div className="ml-auto flex min-w-0 items-center gap-2">
           {d && (
             // narrow windows cut the words, never the merge-base commit: it is the only way to open it here
@@ -137,7 +177,7 @@ export function CompareView() {
                 </span>
               </div>
               {d.files.length === 0 ? (
-                <PaneMessage>和 {d.base} 没有差别</PaneMessage>
+                <PaneMessage>{target ? `${d.base} 到 ${d.target} 没有差别` : `和 ${d.base} 没有差别`}</PaneMessage>
               ) : (
                 <ChangedFiles
                   className="px-1.5 py-1.5"
@@ -200,7 +240,9 @@ export function CompareView() {
                 {d.commits_truncated ? "+" : ""} 个提交
               </div>
               {d.commits.length === 0 ? (
-                <PaneMessage>没有新提交，改动都还没提交</PaneMessage>
+                <PaneMessage>
+                  {target ? `${d.base} 到 ${d.target} 之间没有新提交` : "没有新提交，改动都还没提交"}
+                </PaneMessage>
               ) : (
                 <VirtualList
                   className="px-1.5 py-1.5"
