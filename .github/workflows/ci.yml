@@ -1,15 +1,9 @@
-# Run web checks on Ubuntu and Rust checks on macOS + Windows for pull requests,
-# manual runs, and as the pre-release verification gate via workflow_call.
+# Run web checks on Ubuntu and Rust checks on macOS + Windows as the pre-release
+# verification gate via workflow_call (and on manual workflow_dispatch).
 
 name: CI
 
 on:
-  pull_request:
-    paths-ignore:
-      - "README.md"
-      - "docs/**"
-      - "AGENTS.md"
-      - "**/AGENTS.md"
   workflow_call:
     inputs:
       ref:
