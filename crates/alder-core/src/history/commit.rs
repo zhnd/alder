@@ -205,8 +205,8 @@ pub fn commit_patch(
     args.extend(diff_base_args(first.as_deref(), sha));
     let validated;
     if let Some(p) = path {
-        paths::join(root, p)?; // lexical check: it is a pathspec, not a disk path
-        validated = p.to_string();
+        let clean = paths::normalize_rel(root, p)?; // lexical check: it is a pathspec, not a disk path
+        validated = format!(":(literal){clean}");
         args.extend(["--", validated.as_str()]);
     }
     let out = gitcli::run(root, &args)?;

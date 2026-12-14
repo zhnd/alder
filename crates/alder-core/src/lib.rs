@@ -263,13 +263,13 @@ impl Alder {
     }
 
     fn bytes_at(&self, root: &Path, rev: &str, path: &str) -> Result<Option<Vec<u8>>> {
-        paths::join(root, path)?;
+        let clean = paths::normalize_rel(root, path)?;
         let ok = !rev.is_empty()
             && !rev.starts_with('-')
             && rev.len() <= 256
             && rev
                 .chars()
-                .all(|c| c.is_ascii_alphanumeric() || "._/-~^@".contains(c));
+                .all(|c| c.is_ascii_alphanumeric() || "._/-~^@+".contains(c));
         if !ok {
             return Err(Error::BadRequest(format!("invalid revision: {rev}")));
         }
@@ -282,10 +282,10 @@ impl Alder {
             .peel_to_commit()
             .map_err(Error::git)?;
         let tree = commit.tree().map_err(Error::git)?;
-        let Some(entry) = tree.lookup_entry_by_path(path).map_err(Error::git)? else {
+        let Some(entry) = tree.lookup_entry_by_path(&clean).map_err(Error::git)? else {
             return Ok(None);
         };
-        if !entry.mode().is_blob() {
+        if !(entry.mode().is_blob() || entry.mode().is_link()) {
             return Ok(None);
         }
         let obj = entry.object().map_err(Error::git)?;

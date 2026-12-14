@@ -21,6 +21,13 @@ pub fn join(root: &Path, rel: &str) -> Result<PathBuf> {
     Ok(root.join(rel_path))
 }
 
+/// Validate `rel` lexically and return a normalized root-relative string
+/// (leading `/` stripped) safe to pass to git CLI pathspecs and `gix` tree lookups.
+pub fn normalize_rel(root: &Path, rel: &str) -> Result<String> {
+    join(root, rel)?;
+    Ok(rel.trim_start_matches('/').to_string())
+}
+
 /// Join and resolve symlinks; the result must stay inside `root`.
 /// Returns `Ok(None)` when the path does not exist.
 pub fn resolve(root: &Path, rel: &str) -> Result<Option<PathBuf>> {

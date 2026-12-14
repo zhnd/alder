@@ -62,6 +62,7 @@ pub fn list_dir(root: &Path, rel: &str) -> Result<Vec<DirEntry>> {
         .max_depth(Some(1))
         .hidden(false) // show dotfiles; only gitignored paths are hidden
         .follow_links(false)
+        .require_git(crate::worktree::in_repository(root))
         .filter_entry(|e| e.file_name() != ".git")
         .build();
     for item in walker {

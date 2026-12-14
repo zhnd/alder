@@ -239,9 +239,8 @@ pub fn diff(
     rel: &str,
     old_rel: Option<&str>,
 ) -> Result<FileDiff> {
-    let old_lookup = old_rel.unwrap_or(rel);
-    paths::join(root, old_lookup)?; // lexical validation only; it is a tree path, not a disk path
-    let old = head_blob(repo, old_lookup)?.map(classify);
+    let old_lookup = paths::normalize_rel(root, old_rel.unwrap_or(rel))?;
+    let old = head_blob(repo, &old_lookup)?.map(classify);
     Ok(FileDiff::new(
         rel.to_string(),
         old_rel.map(str::to_string),
@@ -251,7 +250,24 @@ pub fn diff(
 }
 
 /// The working tree's file at `rel`; `None` when there is no file there.
+/// Symlinks are read as their target path (matching git's 120000 link blob)
+/// rather than following them outside or across the worktree.
 pub fn worktree_file(root: &Path, rel: &str) -> Result<Option<FileContent>> {
+    let joined = paths::join(root, rel)?;
+    if let Ok(meta) = std::fs::symlink_metadata(&joined)
+        && meta.file_type().is_symlink()
+    {
+        // Confirm the symlink's parent resides inside `root` before reading its target
+        let _ = paths::resolve_entry(root, rel)?;
+        let target = std::fs::read_link(&joined)?;
+        let content = target.to_string_lossy().into_owned();
+        let size = content.len() as u64;
+        return Ok(Some(FileContent::Text {
+            content,
+            size,
+            lossy: false,
+        }));
+    }
     Ok(match paths::resolve(root, rel)? {
         Some(p) if p.is_file() => Some(read_path(&p)?),
         _ => None,
@@ -266,7 +282,7 @@ fn head_blob(repo: &gix::Repository, rel: &str) -> Result<Option<Vec<u8>>> {
     let Some(entry) = tree.lookup_entry_by_path(rel).map_err(Error::git)? else {
         return Ok(None);
     };
-    if !entry.mode().is_blob() {
+    if !(entry.mode().is_blob() || entry.mode().is_link()) {
         return Ok(None);
     }
     let object = entry.object().map_err(Error::git)?;
