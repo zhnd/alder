@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 
-import { type Change, keys } from "@/api";
+import { api, type Change, keys } from "@/api";
 import { type PromptFormat, usePreferences } from "@/lib/state/preferences";
 import { useDiffNav } from "@/modules/files/diff-nav-store";
 import { useOpenFile } from "@/modules/files/navigation";
@@ -124,10 +124,16 @@ export function useService() {
       return;
     }
     const prev = snapshotOf(chosen);
+    const nextRound = comments.reduce((m, c) => Math.max(m, c.round ?? 0), 0) + 1;
     markSent(
       worktree,
       chosen.map((c) => c.id),
     );
+    // Automatically snapshot a turn checkpoint so the next round can diff against this send point.
+    void api
+      .checkpointCreate(worktree, `第 ${nextRound} 轮发送`)
+      .then(() => qc.invalidateQueries({ queryKey: keys.checkpoints(worktree) }))
+      .catch(() => {});
     setOpen(false);
     toast.success(`已复制 ${chosen.length} 条评论，粘贴给 agent 即可`, {
       description: "已移入「待验证」，agent 改完后可逐条核验",

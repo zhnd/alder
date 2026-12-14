@@ -6,6 +6,7 @@ import {
   ChevronLeft,
   ChevronRight,
   FileText,
+  Flag,
   FoldVertical,
   GitCompareArrows,
   History,
@@ -42,6 +43,9 @@ export function ChangeReview() {
   const {
     worktree,
     changes,
+    checkpointId,
+    checkpoint,
+    exitCheckpoint,
     totalCount,
     clearFilters,
     index,
@@ -77,6 +81,21 @@ export function ChangeReview() {
         </EmptyHeader>
         <Button variant="outline" size="sm" onClick={clearFilters}>
           显示全部改动
+        </Button>
+      </Empty>
+    ) : checkpointId && checkpoint ? (
+      <Empty className="border-0">
+        <EmptyHeader className="gap-2">
+          <Flag className="size-8 stroke-[1.2] text-signal/60" aria-hidden />
+          <EmptyTitle className="text-[16px] font-semibold tracking-tight">
+            自「{checkpoint.label}」以来没有新改动
+          </EmptyTitle>
+          <EmptyDescription className="text-[13.5px]">
+            agent 继续修改文件后，这一轮的改动会实时出现在这里
+          </EmptyDescription>
+        </EmptyHeader>
+        <Button variant="outline" size="sm" onClick={exitCheckpoint}>
+          回到相对 HEAD
         </Button>
       </Empty>
     ) : (
@@ -256,7 +275,24 @@ export function ChangeReview() {
     </div>
   );
 
-  const partBanner = part && !sinceReview && (
+  const checkpointBanner = checkpointId && checkpoint && (
+    <div className="flex h-8 shrink-0 items-center gap-2 border-b border-border/70 bg-signal-soft/45 px-4 text-[12.5px] text-muted-foreground">
+      <Flag className="size-3.5 shrink-0 text-signal" />
+      <span className="truncate">
+        正查看自检查点 <strong className="font-medium text-foreground">「{checkpoint.label}」</strong>（
+        {relTime(Math.floor(checkpoint.created_at / 1000))}）以来的改动
+      </span>
+      <button
+        type="button"
+        onClick={exitCheckpoint}
+        className="ml-auto shrink-0 rounded px-1.5 py-0.5 text-signal hover:bg-chrome-hover"
+      >
+        回到相对 HEAD
+      </button>
+    </div>
+  );
+
+  const partBanner = !checkpointId && part && !sinceReview && (
     <div className="flex h-8 shrink-0 items-center gap-2 border-b border-border/70 px-4 text-[12.5px] text-muted-foreground">
       <GitCompareArrows className="size-3.5 shrink-0" />
       <span className="truncate">
@@ -302,18 +338,19 @@ export function ChangeReview() {
 
   return (
     <DiffViewer
-      key={`${worktree}:${group}:${current.path}:${sinceReview ? "since-review" : "review"}`}
+      key={`${worktree}:${group}:${current.path}:${checkpointId ? `cp:${checkpointId}` : sinceReview ? "since-review" : "review"}`}
       worktree={worktree}
       path={current.path}
-      oldPath={sinceReview || part === "unstaged" ? null : current.old_path}
+      oldPath={checkpointId || sinceReview || part === "unstaged" ? null : current.old_path}
       source={source}
       editable={part !== "staged" && current.kind !== "deleted"}
       primary
       reviewMode
       banner={
         <>
+          {checkpointBanner}
           {partBanner}
-          {staleBanner}
+          {!checkpointId && staleBanner}
           <FileCommentsBanner worktree={worktree} path={current.path} />
           {outdatedList}
           {reviewTip}

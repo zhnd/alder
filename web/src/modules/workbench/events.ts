@@ -38,7 +38,7 @@ export function useWorktreeEvents(worktree: string | null) {
     const invalidateAll = () => {
       staleReviewed();
       if (held(null)) return;
-      for (const k of ["paths", "file", "changes", "diff", "search"]) {
+      for (const k of ["paths", "file", "changes", "checkpointDiff", "diff", "search"]) {
         qc.invalidateQueries({ queryKey: [k, worktree] });
       }
     };
@@ -57,6 +57,7 @@ export function useWorktreeEvents(worktree: string | null) {
         if (held(null)) return;
         // commit / add / checkout: status and HEAD-side of diffs move
         qc.invalidateQueries({ queryKey: keys.changes(worktree) });
+        qc.invalidateQueries({ queryKey: ["checkpointDiff", worktree] });
         qc.invalidateQueries({ queryKey: ["diff", worktree] });
         // new commits / moved refs
         qc.invalidateQueries({ queryKey: ["log", worktree] });
@@ -78,6 +79,7 @@ export function useWorktreeEvents(worktree: string | null) {
       if (held(ev.paths)) return;
       qc.invalidateQueries({ queryKey: ["compare", worktree] }); // worktree side of a compare moved
       qc.invalidateQueries({ queryKey: keys.changes(worktree) });
+      qc.invalidateQueries({ queryKey: ["checkpointDiff", worktree] });
       qc.invalidateQueries({ queryKey: keys.paths(worktree) }); // cached by the app unless files appeared/vanished
       qc.invalidateQueries({ queryKey: ["search", worktree] });
       for (const p of ev.paths) {

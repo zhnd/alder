@@ -235,3 +235,50 @@ test("DiffViewer reverts a single hunk safely with conflict check and undo", asy
     "undo after hunk revert did not restore hunk 2",
   );
 });
+
+test("agent-turn checkpoints filter Changes to files edited since capture and diff against the checkpoint", async () => {
+  app = await startApp({
+    files: { "a.txt": "base-a\n", "keep.txt": "base-keep\n" },
+    open: "a.txt",
+  });
+  const { browser, write } = app;
+  // Round 1 changes: both a.txt and keep.txt modified
+  write("a.txt", "round-1-a\n");
+  write("keep.txt", "round-1-keep\n");
+
+  await browser.$('a[aria-label="改动"]').click();
+  await browser.$("button=标为已阅").waitForDisplayed({ timeout: 30_000 });
+
+  // Capture a checkpoint after round 1
+  await browser.$('button[aria-label="记录检查点"]').click();
+  const cpBtn = browser.$("button*=检查点 #1");
+  await cpBtn.waitForDisplayed({ timeout: 5_000, timeoutMsg: "checkpoint chip did not appear" });
+
+  // Round 2: agent edits only a.txt and adds new.txt (keep.txt untouched since checkpoint)
+  write("a.txt", "round-2-a\n");
+  write("new.txt", "round-2-new\n");
+
+  // Switch Changes sidebar to diff against Checkpoint #1
+  await cpBtn.click();
+  await browser.$("strong*=检查点 #1").waitForDisplayed({
+    timeout: 5_000,
+    timeoutMsg: "checkpoint banner did not appear in ChangeReview",
+  });
+
+  // Sidebar should show a.txt and new.txt, and hide keep.txt (unchanged since checkpoint)
+  await browser.waitUntil(
+    () =>
+      browser.execute(() => {
+        const text = document.body.textContent ?? "";
+        return text.includes("a.txt") && text.includes("new.txt") && !text.includes("keep.txt");
+      }),
+    { timeout: 10_000, timeoutMsg: "checkpoint filter did not narrow files to round 2 changes only" },
+  );
+
+  // Returning to HEAD restores keep.txt
+  await browser.$("button=回到相对 HEAD").click();
+  await browser.waitUntil(() => browser.execute(() => (document.body.textContent ?? "").includes("keep.txt")), {
+    timeout: 5_000,
+    timeoutMsg: "exiting checkpoint mode did not restore full HEAD changes",
+  });
+});

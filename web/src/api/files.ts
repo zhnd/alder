@@ -1,6 +1,8 @@
 // A worktree's files: the path list, one file, git status and a file's diff.
 
 import type { Change } from "@/generated/Change";
+import type { CheckpointDiff } from "@/generated/CheckpointDiff";
+import type { CheckpointSummary } from "@/generated/CheckpointSummary";
 import type { FileContent } from "@/generated/FileContent";
 import type { FileDiff } from "@/generated/FileDiff";
 import type { PathList } from "@/generated/PathList";
@@ -54,4 +56,16 @@ export const reviewApi = {
     call<SinceReview | null>("diff_since_review", { worktree, path }),
   /** Which of the reviewed `paths` read otherwise than when they were reviewed. */
   snapshotsChanged: (worktree: string, paths: string[]) => call<string[]>("snapshots_changed", { worktree, paths }),
+  /** Capture a worktree-wide turn checkpoint in app data (never writes inside .git). */
+  checkpointCreate: (worktree: string, label: string | null = null) =>
+    call<CheckpointSummary>("checkpoint_create", { worktree, label }),
+  /** List saved checkpoints for this worktree, newest first. */
+  checkpointList: (worktree: string) => call<CheckpointSummary[]>("checkpoint_list", { worktree }),
+  /** Files that changed between a checkpoint and the current working tree. */
+  checkpointDiff: (worktree: string, id: string) => call<CheckpointDiff>("checkpoint_diff", { worktree, id }),
+  /** Diff of one file between a checkpoint and the current working tree. */
+  checkpointFileDiff: (worktree: string, id: string, path: string) =>
+    call<FileDiff>("checkpoint_file_diff", { worktree, id, path }),
+  /** Delete a saved checkpoint. */
+  checkpointDrop: (worktree: string, id: string) => call<void>("checkpoint_drop", { worktree, id }),
 };

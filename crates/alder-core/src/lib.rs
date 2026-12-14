@@ -346,6 +346,48 @@ impl Alder {
         ))
     }
 
+    /// Current HEAD commit sha, or `None` on an unborn branch / plain folder.
+    pub fn head_sha(&self, root: &Path) -> Result<Option<String>> {
+        if !worktree::in_repository(root) {
+            return Ok(None);
+        }
+        let repo = self.repo(root)?;
+        Ok(repo.head_commit().ok().map(|c| c.id().to_string()))
+    }
+
+    /// Root-relative paths changed between two commit shas (`git diff-tree -r --name-only -z`).
+    pub fn changed_paths_between(&self, root: &Path, from: &str, to: &str) -> Result<Vec<String>> {
+        if !worktree::in_repository(root) {
+            return Ok(Vec::new());
+        }
+        let ok = |s: &str| {
+            !s.is_empty()
+                && !s.starts_with('-')
+                && s.len() <= 64
+                && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        };
+        if !ok(from) || !ok(to) {
+            return Err(Error::BadRequest("invalid commit revision".into()));
+        }
+        let out = gitcli::run(
+            root,
+            &[
+                "diff-tree",
+                "-r",
+                "--no-commit-id",
+                "--name-only",
+                "-z",
+                from,
+                to,
+            ],
+        )?;
+        Ok(out
+            .split(|b| *b == 0)
+            .filter(|s| !s.is_empty())
+            .map(|s| String::from_utf8_lossy(s).into_owned())
+            .collect())
+    }
+
     /// The working tree's file against a text the page kept (the file as
     /// it was reviewed); `old` `None` is a file that did not exist then.
     pub fn diff_against(

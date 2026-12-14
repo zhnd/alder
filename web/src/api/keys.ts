@@ -11,6 +11,8 @@ export const keys = {
   paths: (worktree: string) => ["paths", worktree] as const,
   file: (worktree: string, path: string) => ["file", worktree, path] as const,
   changes: (worktree: string) => ["changes", worktree] as const,
+  checkpoints: (worktree: string) => ["checkpoints", worktree] as const,
+  checkpointDiff: (worktree: string, id: string) => ["checkpointDiff", worktree, id] as const,
   diff: (worktree: string, path: string) => ["diff", worktree, path] as const,
   search: (worktree: string, q: string, o: SearchOptions) => ["search", worktree, q, o] as const,
   log: (worktree: string, scope: LogScope, filter: LogFilter = {}) => ["log", worktree, scope, filter] as const,
