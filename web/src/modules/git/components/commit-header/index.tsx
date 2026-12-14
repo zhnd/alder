@@ -10,6 +10,9 @@ import { RefBadge } from "../ref-badge";
 import type { Props } from "./types";
 import { useService } from "./use-service";
 
+const MAX_REFS = 8;
+const MAX_INLINE_FILES = 200;
+
 export function CommitHeader(props: Props) {
   const { c, truncated, loadingPatch, showFiles = true, onOpenCommit, onFile, onOpenFile } = props;
   const { copied, stash, body, add, del, copy } = useService(props);
@@ -17,10 +20,13 @@ export function CommitHeader(props: Props) {
   return (
     <header className="mx-auto max-w-4xl px-8 pt-6 pb-5">
       {c.refs.length > 0 && (
-        <div className="mb-3 flex flex-wrap gap-1.5">
-          {c.refs.map((r) => (
+        <div className="mb-3 flex flex-wrap items-center gap-1.5">
+          {c.refs.slice(0, MAX_REFS).map((r) => (
             <RefBadge key={`${r.kind}:${r.name}`} r={r} />
           ))}
+          {c.refs.length > MAX_REFS && (
+            <span className="text-[11.5px] text-muted-foreground">+{c.refs.length - MAX_REFS}</span>
+          )}
         </div>
       )}
       <h1 className="font-heading text-[22px] leading-snug font-semibold tracking-[-0.005em]">{c.subject}</h1>
@@ -72,10 +78,16 @@ export function CommitHeader(props: Props) {
             {stash && <span className="font-normal">相对保存时所在的提交</span>}
           </h2>
           <ul className="rounded-lg border">
-            {c.files.map((f) => (
+            {c.files.slice(0, MAX_INLINE_FILES).map((f) => (
               <CommitFileRow key={f.path} f={f} onClick={() => onFile(f.path)} onOpen={() => onOpenFile(f.path)} />
             ))}
           </ul>
+          {c.files.length > MAX_INLINE_FILES && (
+            <p className="mt-2 text-[12px] text-muted-foreground">
+              仅内联显示前 {MAX_INLINE_FILES} 个文件（共 {c.files.length.toLocaleString()}{" "}
+              个），展开左侧文件栏可浏览全部
+            </p>
+          )}
         </section>
       ) : (
         (c.parents.length > 1 || stash) && (

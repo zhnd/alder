@@ -93,8 +93,10 @@ export function QuickOpen() {
             ) : symbolHits.length === 0 ? (
               <div className="py-6 text-center text-sm text-muted-foreground">没有匹配的符号</div>
             ) : (
-              <CommandGroup heading={`${currentPath.split("/").pop()} 中的符号（${symbolHits.length}）`}>
-                {symbolHits.map((s) => {
+              <CommandGroup
+                heading={`${currentPath.split("/").pop()} 中的符号（${symbolHits.length > 100 ? `前 100 / ${symbolHits.length}` : symbolHits.length}）`}
+              >
+                {symbolHits.slice(0, 100).map((s) => {
                   const badge = SYMBOL_BADGE[s.kind];
                   return (
                     <CommandItem

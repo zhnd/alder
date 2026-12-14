@@ -6,7 +6,7 @@ import { usePreferences } from "@/lib/state/preferences";
 import { useTouches } from "@/modules/workbench/activity";
 
 import { useChangesViewState } from "./changes-view-store";
-import { isActiveComment, useComments } from "./comments-store";
+import { isActiveComment, type ReviewComment, useComments } from "./comments-store";
 import { GROUPS } from "./constants";
 import { buildChangeTree, filterChanges, groupsOf, treeOrder } from "./libs";
 import { useReviewedGroup, useReviewedPath } from "./navigation";
@@ -14,6 +14,9 @@ import { useReviewedPaths, useStalePaths } from "./reviewed-store";
 import type { ChangeDir, ChangeEntry, ChangeGroup } from "./types";
 
 const NONE: Change[] = [];
+const EMPTY_STRINGS: readonly string[] = [];
+const EMPTY_COMMENTS: readonly ReviewComment[] = [];
+const EMPTY_TOUCHES = new Map<string, number>();
 
 export type VisibleGroup = {
   group: ChangeGroup;
@@ -48,24 +51,29 @@ export function useVisibleChanges(worktree: string) {
     return m;
   }, [touches]);
 
+  const activeReviewed = statusFilter === "unreviewed" ? reviewedPaths : EMPTY_STRINGS;
+  const activeStale = statusFilter === "stale" ? stalePaths : EMPTY_STRINGS;
+  const activeComments = statusFilter === "commented" ? comments : EMPTY_COMMENTS;
+  const activeTouches = sortOrder === "recent" ? touchAt : EMPTY_TOUCHES;
+
   const filtered = useMemo(() => {
     let list = filterChanges(all, filter);
     if (statusFilter === "unreviewed") {
-      const reviewed = new Set(reviewedPaths);
+      const reviewed = new Set(activeReviewed);
       list = list.filter((c) => !reviewed.has(c.path));
     } else if (statusFilter === "stale") {
-      const stale = new Set(stalePaths);
+      const stale = new Set(activeStale);
       list = list.filter((c) => stale.has(c.path));
     } else if (statusFilter === "commented") {
-      const commented = new Set(comments.filter(isActiveComment).map((c) => c.path));
+      const commented = new Set(activeComments.filter(isActiveComment).map((c) => c.path));
       list = list.filter((c) => commented.has(c.path));
     }
     return list;
-  }, [all, filter, statusFilter, reviewedPaths, stalePaths, comments]);
+  }, [all, filter, statusFilter, activeReviewed, activeStale, activeComments]);
 
   const groups = useMemo((): VisibleGroup[] => {
     const recency =
-      sortOrder === "recent" ? (c: Change) => Math.max(touchAt.get(c.path) ?? 0, c.mtime_ms ?? 0) : undefined;
+      sortOrder === "recent" ? (c: Change) => Math.max(activeTouches.get(c.path) ?? 0, c.mtime_ms ?? 0) : undefined;
     const byGroup = new Map<ChangeGroup, Change[]>(GROUPS.map((g) => [g, []]));
     for (const c of filtered) for (const g of groupsOf(c)) byGroup.get(g)?.push(c);
     return GROUPS.flatMap((g) => {
@@ -74,7 +82,7 @@ export function useVisibleChanges(worktree: string) {
       const list = recency ? [...raw].sort((a, b) => recency(b) - recency(a) || a.path.localeCompare(b.path)) : raw;
       return [{ group: g, list, tree: view === "tree" ? buildChangeTree(list, recency) : null }];
     });
-  }, [filtered, view, sortOrder, touchAt]);
+  }, [filtered, view, sortOrder, activeTouches]);
 
   const files = useMemo(
     (): ChangeEntry[] =>
