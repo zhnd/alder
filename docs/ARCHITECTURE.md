@@ -309,8 +309,8 @@ Commands are called with `invoke(name, args)` (`web/src/api`); arguments keep th
 | `git_compare` | changes and commits since the fork from a base ref |
 | `git_fork_point` | where HEAD forked from a base ref, ahead / behind, and the ids of HEAD's own commits (capped), for the graph's fork point |
 | `git_refs` · `git_repo` | ref search (compare base picker) · web URL, default base, upstream status |
-| `git_branches` · `git_remote_branches` · `git_tags` | local branches · remote branches · tags (the latter two filtered, with totals) |
-| `git_stashes` · `git_contributors` | stashes · contributors |
+| `git_branches` · `git_remote_branches` · `git_tags` | local branches · remote branches · tags (all filtered in Rust, capped with totals) |
+| `git_stashes` · `git_contributors` | stashes · contributors (with `truncated` and `limit` when history exceeds 20,000 commits) |
 | `reveal` | select a worktree's file in Finder |
 | `fonts` | the installed font families, each marked monospaced or not |
 | `quit_app` | flush pending state files (including Hot Exit drafts) and exit the application |

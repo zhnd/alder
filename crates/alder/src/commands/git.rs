@@ -203,7 +203,7 @@ pub async fn git_contributors(
     core: Core<'_>,
     worktree: String,
     days: Option<u32>,
-) -> CommandResult<Vec<history::Contributor>> {
+) -> CommandResult<history::Contributors> {
     with_root(core, worktree, move |_, root| {
         history::contributors(root, days)
     })
