@@ -6,7 +6,7 @@ import type { CommitDetail } from "@/generated/CommitDetail";
 import type { CommitPatch } from "@/generated/CommitPatch";
 import type { CommitSummary } from "@/generated/CommitSummary";
 import type { Compare } from "@/generated/Compare";
-import type { Contributor } from "@/generated/Contributor";
+import type { Contributors } from "@/generated/Contributors";
 import type { FileContent } from "@/generated/FileContent";
 import type { FileDiff } from "@/generated/FileDiff";
 import type { FileHistoryPage } from "@/generated/FileHistoryPage";
@@ -35,7 +35,7 @@ export const gitApi = {
   remoteBranches: (worktree: string, q: string) => call<Listing<BranchInfo>>("git_remote_branches", { worktree, q }),
   tags: (worktree: string, q: string) => call<Listing<TagInfo>>("git_tags", { worktree, q }),
   stashes: (worktree: string) => call<StashInfo[]>("git_stashes", { worktree }),
-  contributors: (worktree: string, days: number | null) => call<Contributor[]>("git_contributors", { worktree, days }),
+  contributors: (worktree: string, days: number | null) => call<Contributors>("git_contributors", { worktree, days }),
   lineHistory: (worktree: string, path: string, start: number, end: number) =>
     call<CommitSummary[]>("git_line_history", { worktree, path, start, end }),
   /** File content at a revision; null when the file did not exist there. */

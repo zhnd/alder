@@ -504,10 +504,26 @@ pub struct Contributor {
     pub last: i64,
 }
 
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(export)]
+pub struct Contributors {
+    pub items: Vec<Contributor>,
+    /// True when the branch history exceeded `limit` commits and only the most
+    /// recent `limit` commits were counted.
+    pub truncated: bool,
+    /// Maximum number of commits scanned.
+    pub limit: usize,
+}
+
 /// Authors of the current branch's history (mailmap applied), most commits first.
-pub fn contributors(root: &Path, days: Option<u32>) -> Result<Vec<Contributor>> {
+pub fn contributors(root: &Path, days: Option<u32>) -> Result<Contributors> {
+    contributors_limited(root, days, MAX_CONTRIBUTOR_COMMITS)
+}
+
+fn contributors_limited(root: &Path, days: Option<u32>, limit: usize) -> Result<Contributors> {
+    let limit = limit.max(1);
     let since = days.map(|d| format!("--since={d}.days"));
-    let max_count = format!("--max-count={MAX_CONTRIBUTOR_COMMITS}");
+    let max_count = format!("--max-count={}", limit + 1);
     let mut args = vec![
         "log",
         "--use-mailmap",
@@ -520,11 +536,18 @@ pub fn contributors(root: &Path, days: Option<u32>) -> Result<Vec<Contributor>> 
     args.extend(["HEAD", "--"]);
     let out = gitcli::run_string(root, &args)?;
     let mut by: HashMap<String, Contributor> = HashMap::new();
+    let mut seen = 0usize;
+    let mut truncated = false;
     for l in out.lines() {
         let f: Vec<&str> = l.split('\x1f').collect();
         if f.len() < 3 {
             continue;
         }
+        if seen >= limit {
+            truncated = true;
+            break;
+        }
+        seen += 1;
         let t: i64 = f[2].parse().unwrap_or(0);
         let key = f[1].to_lowercase();
         let c = by.entry(key).or_insert_with(|| Contributor {
@@ -538,9 +561,13 @@ pub fn contributors(root: &Path, days: Option<u32>) -> Result<Vec<Contributor>> 
         c.first = c.first.min(t);
         c.last = c.last.max(t);
     }
-    let mut list: Vec<Contributor> = by.into_values().collect();
-    list.sort_by(|a, b| b.commits.cmp(&a.commits).then(b.last.cmp(&a.last)));
-    Ok(list)
+    let mut items: Vec<Contributor> = by.into_values().collect();
+    items.sort_by(|a, b| b.commits.cmp(&a.commits).then(b.last.cmp(&a.last)));
+    Ok(Contributors {
+        items,
+        truncated,
+        limit,
+    })
 }
 
 #[derive(Debug, Serialize, ts_rs::TS)]
@@ -683,6 +710,31 @@ mod tests {
         assert_eq!(found_total, 1);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].name, "newer-1");
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn contributors_reports_truncation_when_history_exceeds_limit() {
+        let root = std::env::temp_dir().join(format!("alder-contrib-cap-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        git(&root, &["init", "-q", "-b", "main"]);
+        for i in 1..=3 {
+            fs::write(root.join("a.txt"), format!("{i}\n")).unwrap();
+            git(&root, &["add", "."]);
+            git(&root, &["commit", "-qm", &format!("c{i}")]);
+        }
+
+        let capped = contributors_limited(&root, None, 2).unwrap();
+        assert!(capped.truncated);
+        assert_eq!(capped.limit, 2);
+        assert_eq!(capped.items[0].commits, 2);
+
+        let full = contributors_limited(&root, None, 5).unwrap();
+        assert!(!full.truncated);
+        assert_eq!(full.limit, 5);
+        assert_eq!(full.items[0].commits, 3);
 
         let _ = fs::remove_dir_all(&root);
     }

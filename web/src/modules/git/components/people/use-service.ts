@@ -12,8 +12,11 @@ export function useService({ worktree }: Props) {
     queryFn: () => api.contributors(worktree, days),
     staleTime: 5 * 60_000,
   });
-  const max = r.data?.[0]?.commits ?? 1;
+  const items = r.data?.items ?? [];
+  const truncated = r.data?.truncated ?? false;
+  const sampledLimit = r.data?.limit ?? 0;
+  const max = items[0]?.commits ?? 1;
   const [limit, setLimit] = useState(30);
   const showMore = () => setLimit((l) => l + 100);
-  return { days, setDays, r, max, limit, showMore };
+  return { days, setDays, r, items, truncated, sampledLimit, max, limit, showMore };
 }
