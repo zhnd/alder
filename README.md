@@ -123,12 +123,12 @@ Download `Alder_<version>_x64-setup.exe` (NSIS installer) from the [latest relea
 
 ```sh
 pnpm install            # Install JS deps & Lefthook git hooks
-pnpm dev                # Start Next.js dev server (:3300) + Tauri app via dekit
+pnpm dev                # Start Next.js dev server (:3300) + Tauri app with hot reload
 pnpm check              # cargo fmt --check, clippy -D warnings, biome check, tsc --noEmit
 pnpm format             # Auto-format Rust & TypeScript (rustfmt + Biome)
 pnpm test               # Run Rust unit tests (cargo test) + web unit tests (node --test)
 pnpm generate-types     # Regenerate web/src/generated from Rust ts-rs types
-pnpm e2e                # Build e2e binary & run WebDriver tests (requires dev web server)
+pnpm e2e                # Build e2e binary & run headless WebDriver tests (auto-starts web server)
 pnpm build              # Build release bundle (set TAURI_SIGNING_PRIVATE_KEY or --no-bundle)
 ```
 

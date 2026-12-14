@@ -5,6 +5,7 @@
   "build": {
     "devUrl": "http://127.0.0.1:3300",
     "frontendDist": "../../web/out",
+    "beforeDevCommand": "pnpm --filter alder-web dev",
     "beforeBuildCommand": "pnpm --filter alder-web build"
   },
   "app": {

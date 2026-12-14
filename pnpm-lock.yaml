@@ -11,9 +11,6 @@ importers:
       '@biomejs/biome':
         specifier: 2.6.10
         version: 2.6.10
-      '@dekit/cli':
-        specifier: ^0.11.0
-        version: 0.11.0
       '@tauri-apps/cli':
         specifier: 2.13.0
         version: 2.13.0
@@ -366,36 +363,6 @@ packages:
 
   '@chevrotain/utils@13.2.0':
     resolution: {integrity: sha512-SzKYY68rseOrb9KILVzPsl6SjkQtdWw01SRGB5aCVI5kFcHltQsOYV3JB0Ffst72DgkvHCyDQ0NLwxtmCCf97Q==}
-
-  '@dekit/cli@0.11.0':
-    resolution: {integrity: sha512-518XlBEnucKmEFGwHbvE6omQuSaV80DWaUca0gSNRb2ydDelgah+G4JZfOdyYmMT924dBQ6rreqH5wQRu6Vjlg==}
-    engines: {node: '>=16'}
-    hasBin: true
-
-  '@dekit/dekit-darwin-arm64@0.11.0':
-    resolution: {integrity: sha512-gV7b74wvoun86hQFNTG/1TtUNcQIx97Ex0avJyCcQQLksgESjx5m4VGpbn6U6K3z5Y44hlren6ZqpYpfLbbvWA==}
-    cpu: [arm64]
-    os: [darwin]
-
-  '@dekit/dekit-darwin-x64@0.11.0':
-    resolution: {integrity: sha512-S+McHXZM/n5pd/9kczl65iN4BE/7dHgEw0OTJGPy4FBdNgLUEdo53HOvDiqsRJeujokGDQ9BguQ/4Ck5wTwD4g==}
-    cpu: [x64]
-    os: [darwin]
-
-  '@dekit/dekit-linux-arm64@0.11.0':
-    resolution: {integrity: sha512-FWT0JN7iP/GrTD+AOuZyuBuofVcTH6UhKWDzZXjJzFrhxIZyC/ae5jzceKjGA6yxhtt6tWurya1vwROBC2T7nA==}
-    cpu: [arm64]
-    os: [linux]
-
-  '@dekit/dekit-linux-x64@0.11.0':
-    resolution: {integrity: sha512-WkrijOuJ6HwiZSREuopR1kSbJRlTFbaFku4Iy5vDLDJCOpmeoMR+cz+Ig5Yr0h+cRf0D2dD86EnN8Oxk4hYo+Q==}
-    cpu: [x64]
-    os: [linux]
-
-  '@dekit/dekit-win32-x64@0.11.0':
-    resolution: {integrity: sha512-gWcIQhjaaT8WhtxYpCYPp9TZMB9TW3PXAHDxyQTvUVDzOAdbCV7gvqdLelJt8fk5NBTI/KPvkxr+bVKKOtn8hg==}
-    cpu: [x64]
-    os: [win32]
 
   '@dotenvx/dotenvx@1.75.1':
     resolution: {integrity: sha512-/BITOC9dmS/edY2zQwZNicQ059O6RKabtQfyEafV0nGtfYRNHYy1DIPiYVcov40+tob9hfmBnbR963dS+EQ1DQ==}
@@ -4564,29 +4531,6 @@ snapshots:
   '@chevrotain/types@13.2.0': {}
 
   '@chevrotain/utils@13.2.0': {}
-
-  '@dekit/cli@0.11.0':
-    optionalDependencies:
-      '@dekit/dekit-darwin-arm64': 0.11.0
-      '@dekit/dekit-darwin-x64': 0.11.0
-      '@dekit/dekit-linux-arm64': 0.11.0
-      '@dekit/dekit-linux-x64': 0.11.0
-      '@dekit/dekit-win32-x64': 0.11.0
-
-  '@dekit/dekit-darwin-arm64@0.11.0':
-    optional: true
-
-  '@dekit/dekit-darwin-x64@0.11.0':
-    optional: true
-
-  '@dekit/dekit-linux-arm64@0.11.0':
-    optional: true
-
-  '@dekit/dekit-linux-x64@0.11.0':
-    optional: true
-
-  '@dekit/dekit-win32-x64@0.11.0':
-    optional: true
 
   '@dotenvx/dotenvx@1.75.1':
     dependencies:
