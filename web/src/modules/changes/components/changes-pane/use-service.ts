@@ -1,8 +1,9 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import { api, type Change } from "@/api";
+import { api, type Change, keys } from "@/api";
 import { useEditor } from "@/lib/editor-links";
 import { type Preferences, usePreferences } from "@/lib/state/preferences";
 import { useOpenFile, useRevealInExplorer } from "@/modules/files/navigation";
@@ -30,9 +31,14 @@ export function useService() {
   const openFileComment = useOpenFileComment(worktree);
   const editor = useEditor();
 
+  const qc = useQueryClient();
   const onOpen = useCallback((change: Change, group: ChangeGroup) => review(change.path, group), [review]);
   const {
     changes,
+    checkpointId,
+    checkpoint,
+    checkpointLoading,
+    checkpointError,
     all,
     filter,
     statusFilter,
@@ -43,6 +49,46 @@ export function useService() {
     groups,
     current,
   } = useVisibleChanges(worktree);
+
+  const checkpointsQ = useQuery({
+    queryKey: keys.checkpoints(worktree),
+    queryFn: () => api.checkpointList(worktree),
+  });
+  const checkpoints = checkpointsQ.data ?? [];
+  const setCheckpointIdAction = useChangesView((s) => s.setCheckpointId);
+  const setCheckpointId = useCallback(
+    (id: string | null) => setCheckpointIdAction(worktree, id),
+    [setCheckpointIdAction, worktree],
+  );
+  const [creatingCheckpoint, setCreatingCheckpoint] = useState(false);
+  const onCreateCheckpoint = useCallback(async () => {
+    if (creatingCheckpoint) return;
+    setCreatingCheckpoint(true);
+    try {
+      const cp = await api.checkpointCreate(worktree, null);
+      await qc.invalidateQueries({ queryKey: keys.checkpoints(worktree) });
+      toast.success(`已记录「${cp.label}」`, {
+        description: cp.file_count > 0 ? `已保存 ${cp.file_count} 个改动文件作为基准` : "以当前干净工作区为基准",
+      });
+    } catch (e) {
+      toast.error("记录检查点失败", { description: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setCreatingCheckpoint(false);
+    }
+  }, [creatingCheckpoint, worktree, qc]);
+
+  const onDropCheckpoint = useCallback(
+    async (id: string) => {
+      try {
+        await api.checkpointDrop(worktree, id);
+        if (checkpointId === id) setCheckpointId(null);
+        await qc.invalidateQueries({ queryKey: keys.checkpoints(worktree) });
+      } catch (e) {
+        toast.error("删除检查点失败", { description: e instanceof Error ? e.message : String(e) });
+      }
+    },
+    [worktree, checkpointId, setCheckpointId, qc],
+  );
   // the row under review: the file in the location as its group shows it, else the side bar's first
   const selected = current ? groupKey(current.group, current.change.path) : null;
   const touches = useTouches(worktree);
@@ -227,6 +273,15 @@ export function useService() {
   return {
     worktree,
     changes,
+    checkpoints,
+    checkpointId,
+    checkpoint,
+    checkpointLoading,
+    checkpointError,
+    setCheckpointId,
+    creatingCheckpoint,
+    onCreateCheckpoint: () => void onCreateCheckpoint(),
+    onDropCheckpoint: (id: string) => void onDropCheckpoint(id),
     onOpen,
     openFile,
     showFileHistory,

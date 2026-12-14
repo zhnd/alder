@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDownAZ, Clock, RotateCcw } from "lucide-react";
+import { ArrowDownAZ, BookmarkPlus, Clock, Flag, RotateCcw, X } from "lucide-react";
 
 import { ListContextMenu } from "@/components/list-context-menu";
 import { PaneHeader, PaneMessage, PaneSkeleton } from "@/components/pane";
@@ -32,6 +32,15 @@ export function ChangesPane() {
   const {
     worktree,
     changes,
+    checkpoints,
+    checkpointId,
+    checkpoint,
+    checkpointLoading,
+    checkpointError,
+    setCheckpointId,
+    creatingCheckpoint,
+    onCreateCheckpoint,
+    onDropCheckpoint,
     onOpen,
     openFile,
     showFileHistory,
@@ -159,7 +168,7 @@ export function ChangesPane() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <PaneHeader title="改动" hint={count === 0 ? "相对 HEAD，含未跟踪" : undefined}>
+      <PaneHeader title="改动" hint={count === 0 && !checkpointId ? "相对 HEAD，含未跟踪" : undefined}>
         {count > 0 && (
           <span className="text-xs text-muted-foreground tabular-nums">
             {reviewedCount > 0 ? (
@@ -171,6 +180,20 @@ export function ChangesPane() {
             )}
           </span>
         )}
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              aria-label="记录检查点"
+              disabled={creatingCheckpoint}
+              onClick={onCreateCheckpoint}
+              className="flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-chrome-hover hover:text-foreground disabled:opacity-40"
+            >
+              <BookmarkPlus className="size-3.5" />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent>记录当前改动为轮次检查点（之后可只看自检查点以来的改动）</TooltipContent>
+        </Tooltip>
         {count > 0 && (
           <Tooltip>
             <TooltipTrigger asChild>
@@ -194,13 +217,64 @@ export function ChangesPane() {
         )}
         {count > 0 && <FileViewToggle view={fileView} onChange={setFileView} />}
       </PaneHeader>
-      {changes.error ? (
+      {checkpoints.length > 0 && (
+        <div className="flex items-center gap-1 overflow-x-auto border-b border-border/60 px-2.5 py-1.5 [scrollbar-width:none]">
+          <button
+            type="button"
+            onClick={() => setCheckpointId(null)}
+            aria-pressed={checkpointId === null}
+            className={cn(
+              CHIP_BTN,
+              checkpointId === null
+                ? "bg-chrome-active font-medium text-foreground"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            相对 HEAD
+          </button>
+          {checkpoints.slice(0, 6).map((cp) => {
+            const active = checkpointId === cp.id;
+            return (
+              <span
+                key={cp.id}
+                className={cn(
+                  "group/cp flex h-5 shrink-0 items-center rounded transition-colors",
+                  active ? "bg-signal-soft text-signal" : "text-muted-foreground hover:bg-chrome-hover",
+                )}
+              >
+                <button
+                  type="button"
+                  onClick={() => setCheckpointId(active ? null : cp.id)}
+                  aria-pressed={active}
+                  title={`查看自「${cp.label}」以来的所有文件改动`}
+                  className={cn("flex h-5 items-center gap-1 px-1.5 text-[11.5px]", active && "font-medium")}
+                >
+                  <Flag className="size-2.5 shrink-0" />
+                  <span className="max-w-28 truncate">{cp.label}</span>
+                </button>
+                <button
+                  type="button"
+                  aria-label={`删除 ${cp.label}`}
+                  title="删除检查点"
+                  onClick={() => onDropCheckpoint(cp.id)}
+                  className="mr-0.5 flex size-4 items-center justify-center rounded opacity-0 hover:bg-chrome-active hover:text-foreground group-hover/cp:opacity-100 focus-visible:opacity-100"
+                >
+                  <X className="size-2.5" />
+                </button>
+              </span>
+            );
+          })}
+        </div>
+      )}
+      {checkpointError ? (
+        <PaneMessage tone="error">读取检查点失败：{checkpointError.message}</PaneMessage>
+      ) : changes.error ? (
         <PaneMessage tone="error">读取改动失败：{changes.error.message}</PaneMessage>
-      ) : !changes.data ? (
+      ) : !changes.data || checkpointLoading ? (
         <PaneSkeleton rows={7} />
       ) : count === 0 ? (
         // the main area says it in full; here one quiet line
-        <PaneMessage>没有改动</PaneMessage>
+        <PaneMessage>{checkpoint ? `自「${checkpoint.label}」以来没有新改动` : "没有改动"}</PaneMessage>
       ) : (
         <>
           <ChangesFilter value={filter} onChange={setFilter} />

@@ -299,6 +299,7 @@ Commands are called with `invoke(name, args)` (`web/src/api`); arguments keep th
 | `snapshot_save` · `snapshot_drop` · `snapshot_drop_worktree` | keep a reviewed file's text · forget it · forget a worktree's |
 | `diff_since_review` | the kept text against the working tree's file, answered as `diff` is, with when it was reviewed and whether it reads the same again; `null` without a kept copy |
 | `snapshots_changed` | which of the given reviewed paths read otherwise than their kept copies (asked after a time nobody watched the worktree) |
+| `checkpoint_create` · `checkpoint_list` · `checkpoint_diff` · `checkpoint_file_diff` · `checkpoint_drop` | worktree-wide agent-turn checkpoints stored in app data (never in `.git`): capture current changed files · list checkpoints · list files changed since a checkpoint · diff one file against a checkpoint · delete a checkpoint |
 | `search` · `search_cancel` | content search (with Rust-side `path_filter` and `changed_only` scope), grouped by file, with match ranges · stop the search with that id |
 | `watch` · `unwatch` | send the worktree's changes to a Channel (`{scope: files|git|resync, paths}`) · stop |
 | `git_log` | commits (scope, page, filters: message, author, path, hash, branch; first parents only) |

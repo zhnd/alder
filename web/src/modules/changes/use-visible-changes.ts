@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 
-import { type Change, queries } from "@/api";
+import { api, type Change, keys, queries } from "@/api";
 import { usePreferences } from "@/lib/state/preferences";
 import { useTouches } from "@/modules/workbench/activity";
 
@@ -35,7 +35,12 @@ export type VisibleGroup = {
  */
 export function useVisibleChanges(worktree: string) {
   const changes = useQuery(queries.changes(worktree));
-  const { filter, statusFilter, sortOrder, closed, closedGroups } = useChangesViewState(worktree);
+  const { filter, statusFilter, sortOrder, closed, closedGroups, checkpointId } = useChangesViewState(worktree);
+  const checkpointQ = useQuery({
+    queryKey: keys.checkpointDiff(worktree, checkpointId ?? ""),
+    queryFn: () => api.checkpointDiff(worktree, checkpointId ?? ""),
+    enabled: checkpointId !== null,
+  });
   const view = usePreferences((s) => s.fileView);
   const reviewedPaths = useReviewedPaths(worktree);
   const stalePaths = useStalePaths(worktree);
@@ -43,7 +48,27 @@ export function useVisibleChanges(worktree: string) {
   const touches = useTouches(worktree);
   const path = useReviewedPath();
   const group = useReviewedGroup();
-  const all = changes.data ?? NONE;
+  const gitAll = changes.data ?? NONE;
+  const all = useMemo(() => {
+    if (!checkpointId) return gitAll;
+    const cpFiles = checkpointQ.data?.files;
+    if (!cpFiles) return NONE;
+    const byPath = new Map(gitAll.map((c) => [c.path, c]));
+    return cpFiles.map((f): Change => {
+      const existing = byPath.get(f.path);
+      return {
+        path: f.path,
+        old_path: null,
+        kind: f.kind,
+        staged: null,
+        unstaged: f.kind,
+        head_oid: null,
+        index_oid: null,
+        generated: existing?.generated ?? null,
+        mtime_ms: existing?.mtime_ms ?? null,
+      };
+    });
+  }, [checkpointId, checkpointQ.data, gitAll]);
 
   const touchAt = useMemo(() => {
     const m = new Map<string, number>();
@@ -104,6 +129,10 @@ export function useVisibleChanges(worktree: string) {
 
   return {
     changes,
+    checkpointId,
+    checkpoint: checkpointQ.data?.checkpoint ?? null,
+    checkpointLoading: checkpointId !== null && checkpointQ.isPending,
+    checkpointError: checkpointId !== null ? checkpointQ.error : null,
     all,
     filter,
     statusFilter,

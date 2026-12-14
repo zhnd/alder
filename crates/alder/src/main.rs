@@ -26,7 +26,7 @@ use tauri_plugin_window_state::StateFlags;
 use tauri_plugin_single_instance as _;
 use tracing_subscriber::EnvFilter;
 
-use commands::review::Snapshots;
+use commands::review::{Checkpoints, Snapshots};
 use commands::search::Searches;
 use commands::watch::Watches;
 use state::StateFiles;
@@ -91,8 +91,10 @@ fn main() {
             let reviewed_json = state_files.get_value("changes-reviewed");
             let reviewed_file_exists = state_files.dir().join("changes-reviewed.json").exists();
             let snapshots = Snapshots::new(data.join("snapshots"));
+            let checkpoints = Checkpoints::new(data.join("checkpoints"));
             app.manage(state_files);
             app.manage(snapshots.clone());
+            app.manage(checkpoints);
             tauri::async_runtime::spawn_blocking(move || {
                 let stats = snapshots.prune(reviewed_json.as_deref(), reviewed_file_exists);
                 if stats.files > 0 || stats.dirs > 0 {
@@ -141,6 +143,11 @@ fn main() {
             commands::review::snapshot_drop_worktree,
             commands::review::diff_since_review,
             commands::review::snapshots_changed,
+            commands::review::checkpoint_create,
+            commands::review::checkpoint_list,
+            commands::review::checkpoint_diff,
+            commands::review::checkpoint_file_diff,
+            commands::review::checkpoint_drop,
             commands::search::search,
             commands::search::search_cancel,
             commands::watch::watch,

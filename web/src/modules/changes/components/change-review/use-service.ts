@@ -37,14 +37,16 @@ export function useService() {
   const worktree = useOpenWorktree();
   // stepping follows the side bar: its filter, status filter, and tree order when it shows a tree
   // the entry under review: the one in the location (even if the filter hides it), else the side bar's first
-  const { changes, all, files, current: entry } = useVisibleChanges(worktree);
+  const { changes, checkpointId, checkpoint, all, files, current: entry } = useVisibleChanges(worktree);
   const select = useReview();
   const setFilter = useChangesView((s) => s.setFilter);
   const setStatusFilter = useChangesView((s) => s.setStatusFilter);
+  const setCheckpointId = useChangesView((s) => s.setCheckpointId);
   const clearFilters = () => {
     setFilter(worktree, "");
     setStatusFilter(worktree, "all");
   };
+  const exitCheckpoint = () => setCheckpointId(worktree, null);
   const reveal = useChangesView((s) => s.reveal);
   const unfoldAction = useChangesView((s) => s.unfold);
   const setWholeChangeAction = useChangesView((s) => s.setWholeChange);
@@ -103,6 +105,12 @@ export function useService() {
   const headOid = current?.head_oid ?? null;
   const indexOid = current?.index_oid ?? null;
   const source = useMemo((): DiffSource | undefined => {
+    if (checkpointId) {
+      return {
+        queryKey: [...keys.diff(worktree, currentPath), "checkpoint", checkpointId],
+        load: () => api.checkpointFileDiff(worktree, checkpointId, currentPath),
+      };
+    }
     if (sinceReview) {
       if (!sinceDiff) return undefined;
       return {
@@ -125,7 +133,18 @@ export function useService() {
         images: { old: indexOid, new: null },
       };
     return undefined;
-  }, [sinceReview, sinceDiff, worktree, currentPath, currentOldPath, since.dataUpdatedAt, part, headOid, indexOid]);
+  }, [
+    checkpointId,
+    sinceReview,
+    sinceDiff,
+    worktree,
+    currentPath,
+    currentOldPath,
+    since.dataUpdatedAt,
+    part,
+    headOid,
+    indexOid,
+  ]);
 
   const fold = current && !unfolded.includes(current.path) ? foldReason(current.path, current.generated) : null;
   const unfold = () => current && unfoldAction(worktree, current.path);
@@ -256,6 +275,9 @@ export function useService() {
   return {
     worktree,
     changes: changes.data,
+    checkpointId,
+    checkpoint,
+    exitCheckpoint,
     totalCount: all.length,
     clearFilters,
     index,
