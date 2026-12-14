@@ -21,10 +21,17 @@ fn git_command(cwd: &Path, args: &[&str]) -> Command {
         .arg(cwd)
         // read-only tool: never take index.lock, so we can't block the agent's git
         .env("GIT_OPTIONAL_LOCKS", "0")
-        // keep git's porcelain/tracking output (e.g. ahead/behind/gone) in English
-        .env("LC_ALL", "C")
+        // keep git's messages and tracking strings (ahead/behind/gone) in English
+        // without forcing LC_CTYPE=C, which breaks UTF-8 case folding in --grep/--author
+        .env_remove("LC_ALL")
+        .env("LC_MESSAGES", "C")
+        .env("LANGUAGE", "C")
         .args(["-c", "core.quotepath=off"])
         .args(args);
+    #[cfg(target_os = "macos")]
+    if std::env::var_os("LC_CTYPE").is_none() && std::env::var_os("LANG").is_none() {
+        cmd.env("LC_CTYPE", "UTF-8");
+    }
     #[cfg(windows)]
     cmd.creation_flags(CREATE_NO_WINDOW);
     cmd
