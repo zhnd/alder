@@ -19,7 +19,7 @@ dependencies = [
 
 [[package]]
 name = "alder"
-version = "0.1.1-rc.4"
+version = "0.1.1"
 dependencies = [
  "alder-core",
  "fontdb",
@@ -46,7 +46,7 @@ dependencies = [
 
 [[package]]
 name = "alder-core"
-version = "0.1.1-rc.4"
+version = "0.1.1"
 dependencies = [
  "gix",
  "grep-matcher",
