@@ -2,14 +2,16 @@
 
 import type { DiffLineAnnotation, FileDiffMetadata } from "@pierre/diffs";
 import { Editor as CodeEditor } from "@pierre/diffs/edit";
-import { CodeView, type CodeViewAnnotationArgs, EditProvider } from "@pierre/diffs/react";
+import { CodeView, type CodeViewAnnotationArgs, type CodeViewDiffItem, EditProvider } from "@pierre/diffs/react";
 import { ArrowDown, ArrowUp, Info, Pencil, Pilcrow, Undo2 } from "lucide-react";
+import type { ComponentProps } from "react";
 
 import { Segmented } from "@/components/segmented";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuCheckboxItem } from "@/components/ui/dropdown-menu";
 import { codeOptions } from "@/lib/highlight";
 import type { Preferences } from "@/lib/state/preferences";
+import { cn } from "@/lib/utils";
 
 import { tokenClickOption } from "../../libs";
 import { FluidDiff } from "../fluid-diff";
@@ -24,6 +26,10 @@ import { useService } from "./use-service";
 export { COMMIT_DIFF_LAYOUTS } from "./constants";
 export type { DiffComments, DiffSource } from "./types";
 export { useDiffStyle } from "./use-service";
+
+const EMPTY_ITEMS: CodeViewDiffItem[] = [];
+const createCodeEditor: ComponentProps<typeof EditProvider>["createEditor"] = (type, options, key) =>
+  new CodeEditor(type, options, key);
 
 export function DiffViewer(props: Props) {
   const { path, worktree, banner, leading, actions, modeSwitch, comments, placeholder, primary, reviewMode } = props;
@@ -214,85 +220,100 @@ export function DiffViewer(props: Props) {
         )}
       </ViewerHeader>
       {fluidCommentBanner}
-      {q.error ? (
-        <Unviewable title="读取 diff 失败" detail={q.error.message} />
-      ) : !q.data ? (
-        <Loading />
-      ) : image && !placeholder ? (
-        <ImageDiff {...image} />
-      ) : reason ? (
-        <Unviewable title={`${reason}，无法显示 diff`} />
-      ) : placeholder ? (
-        placeholder
-      ) : unchanged === "whitespace" ? (
-        <NoLineChanges
-          title="只有空白变动"
-          detail="已忽略空白（git diff -w）：去掉空白后，两边一样。"
-          action={
-            <Button variant="outline" size="sm" onClick={toggleIgnoreWhitespace}>
-              显示空白变动
-            </Button>
-          }
-        />
-      ) : unchanged === "renamed" ? (
-        <NoLineChanges title="只改了文件名" detail={`内容没变：${props.oldPath} → ${path}`} />
-      ) : unchanged ? (
-        <NoLineChanges
-          title={{ created: "新建了一个空文件", removed: "删除了一个空文件", same: "内容没有变化" }[unchanged]}
-        />
-      ) : fluid && fileDiff ? (
-        <FluidDiff
-          worktree={worktree}
-          path={path}
-          oldName={props.oldPath ?? path}
-          diff={fileDiff}
-          version={version}
-          only={stats?.created ? "new" : stats?.removed ? "old" : undefined}
-          at={at}
-          target={fluidTarget}
-          lineTarget={fluidLineTarget}
-          comments={comments}
-        />
-      ) : (
-        <EditProvider createEditor={(type, options, key) => new CodeEditor(type, options, key)}>
-          <CodeView
-            ref={handle}
-            containerRef={setScroller}
-            // CodeView's root is its own (virtualized) scroll container
-            className="min-h-0 flex-1 overflow-auto outline-none focus-visible:outline-none"
-            items={items}
-            onItemEditChange={isEditing ? onItemEditChange : undefined}
-            // every item of this view is a diff, so each annotation comes with its file diff
-            renderAnnotation={
-              comments
-                ? (...[annotation, data]: CodeViewAnnotationArgs<undefined>) =>
-                    comments.render(annotation as DiffLineAnnotation, data as FileDiffMetadata)
-                : undefined
+      {(() => {
+        const loading = !q.error && !q.data;
+        const overlay = q.error ? (
+          <Unviewable title="读取 diff 失败" detail={q.error.message} />
+        ) : loading ? (
+          <Loading />
+        ) : image && !placeholder ? (
+          <ImageDiff {...image} />
+        ) : reason ? (
+          <Unviewable title={`${reason}，无法显示 diff`} />
+        ) : placeholder ? (
+          placeholder
+        ) : unchanged === "whitespace" ? (
+          <NoLineChanges
+            title="只有空白变动"
+            detail="已忽略空白（git diff -w）：去掉空白后，两边一样。"
+            action={
+              <Button variant="outline" size="sm" onClick={toggleIgnoreWhitespace}>
+                显示空白变动
+              </Button>
             }
-            options={{
-              ...codeOptions,
-              themeType,
-              // keep the virtualizer's row height in sync with the CSS line height
-              itemMetrics: { lineHeight },
-              diffStyle: style === "unified" ? "unified" : "split",
-              // comments: a "+" beside the hovered line's number; drag it over lines to comment on several
-              enableGutterUtility: !!comments,
-              onGutterUtilityClick,
-              overflow: wrap ? "wrap" : "scroll",
-              disableFileHeader: true,
-              lineHoverHighlight: "both",
-              // VS Code diff editor: word-level highlights, gutter bars, unchanged
-              // regions collapsed behind "N 行未修改" separators that expand
-              lineDiffType: inline,
-              diffIndicators: indicators,
-              hunkSeparators: "line-info",
-              expansionLineCount: 20,
-              enableLineSelection: true,
-              onTokenClick: tokenClickOption(path, goToDefinition, findReferences),
-            }}
           />
-        </EditProvider>
-      )}
+        ) : unchanged === "renamed" ? (
+          <NoLineChanges title="只改了文件名" detail={`内容没变：${props.oldPath} → ${path}`} />
+        ) : unchanged ? (
+          <NoLineChanges
+            title={{ created: "新建了一个空文件", removed: "删除了一个空文件", same: "内容没有变化" }[unchanged]}
+          />
+        ) : fluid && fileDiff ? (
+          <FluidDiff
+            worktree={worktree}
+            path={path}
+            oldName={props.oldPath ?? path}
+            diff={fileDiff}
+            version={version}
+            only={stats?.created ? "new" : stats?.removed ? "old" : undefined}
+            at={at}
+            target={fluidTarget}
+            lineTarget={fluidLineTarget}
+            comments={comments}
+          />
+        ) : null;
+        const showCodeView = overlay === null;
+        return (
+          <div className="relative flex min-h-0 flex-1 flex-col">
+            <EditProvider createEditor={createCodeEditor}>
+              <CodeView
+                ref={handle}
+                containerRef={setScroller}
+                // Keep CodeView mounted across file switches and brief loads so WebKit reuses its compositing layers.
+                className={cn(
+                  "min-h-0 flex-1 overflow-auto outline-none focus-visible:outline-none",
+                  !showCodeView && !loading && "hidden",
+                )}
+                items={showCodeView ? items : EMPTY_ITEMS}
+                onItemEditChange={isEditing ? onItemEditChange : undefined}
+                // every item of this view is a diff, so each annotation comes with its file diff
+                renderAnnotation={
+                  comments
+                    ? (...[annotation, data]: CodeViewAnnotationArgs<undefined>) =>
+                        comments.render(annotation as DiffLineAnnotation, data as FileDiffMetadata)
+                    : undefined
+                }
+                options={{
+                  ...codeOptions,
+                  themeType,
+                  // keep the virtualizer's row height in sync with the CSS line height
+                  itemMetrics: { lineHeight },
+                  diffStyle: style === "unified" ? "unified" : "split",
+                  // comments: a "+" beside the hovered line's number; drag it over lines to comment on several
+                  enableGutterUtility: !!comments,
+                  onGutterUtilityClick,
+                  overflow: wrap ? "wrap" : "scroll",
+                  disableFileHeader: true,
+                  lineHoverHighlight: "both",
+                  // VS Code diff editor: word-level highlights, gutter bars, unchanged
+                  // regions collapsed behind "N 行未修改" separators that expand
+                  lineDiffType: inline,
+                  diffIndicators: indicators,
+                  hunkSeparators: "line-info",
+                  expansionLineCount: 20,
+                  enableLineSelection: true,
+                  onTokenClick: tokenClickOption(path, goToDefinition, findReferences),
+                }}
+              />
+            </EditProvider>
+            {overlay && (
+              <div className={cn("flex min-h-0 flex-1 flex-col", loading && "absolute inset-0 bg-island")}>
+                {overlay}
+              </div>
+            )}
+          </div>
+        );
+      })()}
     </>
   );
 }

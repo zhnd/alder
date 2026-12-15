@@ -1,13 +1,35 @@
 "use client";
 
+import { useWorkerPool } from "@pierre/diffs/react";
 import { type Query, useQueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { api, type ChangeEvent, keys } from "@/api";
+import { evictPathHighlights, evictWorktreeHighlights } from "@/lib/highlight-cache";
 import { useCommentsStore } from "@/modules/changes/comments-store";
 import { useReviewedStore } from "@/modules/changes/reviewed-store";
 import { recordTouches } from "./activity";
 import { useConnection } from "./connection-store";
 import { useLivePause } from "./live-pause-store";
+
+/** Query roots that hold megabytes of paths, file contents, diffs, or patches. */
+const HEAVY_QUERY_ROOTS = new Set([
+  "paths",
+  "fuzzyPaths",
+  "file",
+  "diff",
+  "lineChanges",
+  "patch",
+  "blame",
+  "search",
+  "log",
+  "blob",
+  "fileAt",
+  "blobDiff",
+  "checkpointDiff",
+]);
+
+/** Drop inactive caches after the window stays hidden this long so backgrounded windows shrink cleanly. */
+const HIDDEN_TRIM_MS = 60_000;
 
 /**
  * Subscribe to the worktree's change stream and invalidate exactly the
@@ -16,6 +38,9 @@ import { useLivePause } from "./live-pause-store";
  */
 export function useWorktreeEvents(worktree: string | null) {
   const qc = useQueryClient();
+  const pool = useWorkerPool();
+  const poolRef = useRef(pool);
+  poolRef.current = pool;
 
   useEffect(() => {
     if (!worktree) return;
@@ -38,7 +63,8 @@ export function useWorktreeEvents(worktree: string | null) {
     const invalidateAll = () => {
       staleReviewed();
       if (held(null)) return;
-      for (const k of ["paths", "file", "changes", "checkpointDiff", "diff", "search"]) {
+      evictWorktreeHighlights(poolRef.current, worktree);
+      for (const k of ["paths", "fuzzyPaths", "file", "changes", "checkpointDiff", "diff", "lineChanges", "search"]) {
         qc.invalidateQueries({ queryKey: [k, worktree] });
       }
     };
@@ -56,9 +82,11 @@ export function useWorktreeEvents(worktree: string | null) {
       if (ev.scope === "git") {
         if (held(null)) return;
         // commit / add / checkout: status and HEAD-side of diffs move
+        evictWorktreeHighlights(poolRef.current, worktree);
         qc.invalidateQueries({ queryKey: keys.changes(worktree) });
         qc.invalidateQueries({ queryKey: ["checkpointDiff", worktree] });
         qc.invalidateQueries({ queryKey: ["diff", worktree] });
+        qc.invalidateQueries({ queryKey: ["lineChanges", worktree] });
         // new commits / moved refs
         qc.invalidateQueries({ queryKey: ["log", worktree] });
         qc.invalidateQueries({ queryKey: ["compare", worktree] });
@@ -77,14 +105,17 @@ export function useWorktreeEvents(worktree: string | null) {
       useReviewedStore.getState().stalePaths(worktree, ev.paths);
       useCommentsStore.getState().markFileTouched(worktree, ev.paths);
       if (held(ev.paths)) return;
+      evictPathHighlights(poolRef.current, worktree, ev.paths);
       qc.invalidateQueries({ queryKey: ["compare", worktree] }); // worktree side of a compare moved
       qc.invalidateQueries({ queryKey: keys.changes(worktree) });
       qc.invalidateQueries({ queryKey: ["checkpointDiff", worktree] });
       qc.invalidateQueries({ queryKey: keys.paths(worktree) }); // cached by the app unless files appeared/vanished
+      qc.invalidateQueries({ queryKey: ["fuzzyPaths", worktree] });
       qc.invalidateQueries({ queryKey: ["search", worktree] });
       for (const p of ev.paths) {
         qc.invalidateQueries({ queryKey: keys.file(worktree, p) });
         qc.invalidateQueries({ queryKey: keys.diff(worktree, p) });
+        qc.invalidateQueries({ queryKey: keys.lineChanges(worktree, p) });
         qc.invalidateQueries({ queryKey: keys.blame(worktree, p) });
       }
     };
@@ -136,13 +167,38 @@ export function useWorktreeEvents(worktree: string | null) {
     };
     connect();
 
+    const trimInactive = () => {
+      evictWorktreeHighlights(poolRef.current, worktree);
+      qc.removeQueries({
+        predicate: (q) =>
+          q.getObserversCount() === 0 &&
+          q.queryKey[1] === worktree &&
+          typeof q.queryKey[0] === "string" &&
+          HEAVY_QUERY_ROOTS.has(q.queryKey[0]),
+      });
+    };
+
+    let hiddenTimer: ReturnType<typeof setTimeout> | undefined;
+    const onVisibility = () => {
+      clearTimeout(hiddenTimer);
+      if (document.visibilityState === "hidden") {
+        hiddenTimer = setTimeout(trimInactive, HIDDEN_TRIM_MS);
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+
     return () => {
       stopped = true;
+      document.removeEventListener("visibilitychange", onVisibility);
+      clearTimeout(hiddenTimer);
       unsubscribePause();
       useLivePause.getState().reset();
       clearTimeout(retry);
       unwatch?.();
       setLive(true);
+      // Drop the leaving worktree's highlight ASTs and any inactive heavy query payloads
+      // so switching across worktrees does not accumulate multiple path indexes or diffs.
+      trimInactive();
     };
   }, [worktree, qc]);
 }

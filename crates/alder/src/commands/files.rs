@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use alder_core::projects::Project;
 use alder_core::worktree::Worktree;
-use alder_core::{fs, git, pathlist};
+use alder_core::{fs, fuzzy, git, linediff, pathlist};
 
 use super::Core;
 use crate::error::{CommandResult, blocking};
@@ -52,6 +52,19 @@ pub async fn paths(
         Ok((known != Some(list.version)).then_some(list))
     })
     .await
+}
+
+/// Fuzzy-search worktree file paths in Rust so Quick Open avoids loading
+/// hundreds of thousands of paths into the webview.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn fuzzy_paths(
+    core: Core<'_>,
+    worktree: String,
+    query: String,
+    limit: Option<usize>,
+) -> CommandResult<fuzzy::FuzzyPathResult> {
+    let c = Arc::clone(&core);
+    blocking(move || c.fuzzy_paths(&c.authorize(&worktree)?, &query, limit.unwrap_or(60))).await
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -146,6 +159,19 @@ pub async fn diff(
 ) -> CommandResult<git::FileDiff> {
     let c = Arc::clone(&core);
     blocking(move || c.diff(&c.authorize(&worktree)?, &path, old_path.as_deref())).await
+}
+
+/// Only the changed line blocks against HEAD (for the source view's gutter bars),
+/// without sending old/new file texts over IPC.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn line_changes(
+    core: Core<'_>,
+    worktree: String,
+    path: String,
+    old_path: Option<String>,
+) -> CommandResult<Option<linediff::LineChanges>> {
+    let c = Arc::clone(&core);
+    blocking(move || c.line_changes(&c.authorize(&worktree)?, &path, old_path.as_deref())).await
 }
 
 /// `~/code/app` -> `$HOME/code/app`.

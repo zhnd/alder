@@ -50,7 +50,6 @@ export function ChangeReview() {
     clearFilters,
     index,
     current,
-    group,
     part,
     count,
     isReviewed,
@@ -338,7 +337,7 @@ export function ChangeReview() {
 
   return (
     <DiffViewer
-      key={`${worktree}:${group}:${current.path}:${checkpointId ? `cp:${checkpointId}` : sinceReview ? "since-review" : "review"}`}
+      key={`${worktree}:review`}
       worktree={worktree}
       path={current.path}
       oldPath={checkpointId || sinceReview || part === "unstaged" ? null : current.old_path}

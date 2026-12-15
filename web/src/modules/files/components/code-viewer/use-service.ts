@@ -32,16 +32,17 @@ export function useService({ worktree, path, lines = null, onSelectLines, source
     queryFn: (): Promise<FileContent | null> => (source ? source.load() : api.file(worktree, path)),
   });
 
-  // Git gutter diff indicators for working-tree files that have changes against HEAD
+  // Git gutter diff indicators for working-tree files that have changes against HEAD;
+  // fetch only the changed line ranges (not both full file texts) to avoid duplicating megabytes in memory.
   const changesQ = useQuery({ ...queries.changes(worktree), enabled: !source && git });
   const fileChange = !source && git ? changesQ.data?.find((c) => c.path === path && c.kind !== "deleted") : undefined;
-  const diffQ = useQuery({
-    queryKey: keys.diff(worktree, path),
-    queryFn: () => api.diff(worktree, path, fileChange?.old_path ?? null),
+  const lineChangesQ = useQuery({
+    queryKey: keys.lineChanges(worktree, path),
+    queryFn: () => api.lineChanges(worktree, path, fileChange?.old_path ?? null),
     enabled: !!fileChange,
   });
-  const gutterCss = useMemo(() => gutterDiffCss(diffQ.data?.changes?.exact), [diffQ.data?.changes?.exact]);
-  const diffStops = useMemo(() => gutterDiffStops(diffQ.data?.changes?.exact), [diffQ.data?.changes?.exact]);
+  const gutterCss = useMemo(() => gutterDiffCss(lineChangesQ.data?.exact), [lineChangesQ.data?.exact]);
+  const diffStops = useMemo(() => gutterDiffStops(lineChangesQ.data?.exact), [lineChangesQ.data?.exact]);
   const stopIdx = useRef(-1);
 
   // F7 / Shift+F7: step through Git diff hunks directly inside Files source view
@@ -105,6 +106,19 @@ export function useService({ worktree, path, lines = null, onSelectLines, source
     },
     [onSelectLines],
   );
+
+  // Reset scroll and user-pick tracking only when switching to another file in the reused CodeView.
+  const fileTarget = `${worktree}\0${path}`;
+  const lastFileTarget = useRef(fileTarget);
+  useEffect(() => {
+    if (lastFileTarget.current === fileTarget) return;
+    lastFileTarget.current = fileTarget;
+    userPick.current = null;
+    if (!lines && scroller) {
+      scroller.scrollTop = 0;
+      scroller.scrollLeft = 0;
+    }
+  }, [fileTarget, scroller, lines]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: the range's numbers, not the object the URL parse makes each render
   useEffect(() => {
@@ -200,6 +214,12 @@ function useLineBlame(worktree: string, path: string, enabled: boolean, scroller
     scroller.addEventListener("scroll", clear, { passive: true });
     return () => scroller.removeEventListener("scroll", clear);
   }, [scroller, clear]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: clear hovered element reference when switching files
+  useEffect(() => {
+    clear();
+    hovered.current = null;
+  }, [path, clear]);
 
   const onLineEnter = ({ lineNumber, lineElement }: { lineNumber: number; lineElement: HTMLElement }) => {
     if (!enabled) return;

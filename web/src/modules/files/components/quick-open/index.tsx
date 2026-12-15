@@ -34,7 +34,7 @@ export function QuickOpen() {
     currentPath,
     open,
     onOpen,
-    paths,
+    totalFiles,
     recent,
     recentChanged,
     input,
@@ -144,7 +144,7 @@ export function QuickOpen() {
                 </span>
               </CommandItem>
             </CommandGroup>
-          ) : !paths ? (
+          ) : totalFiles === null ? (
             <div className="py-6 text-center text-sm text-muted-foreground">正在读取文件列表…</div>
           ) : !query ? (
             recent.length > 0 || recentChanged.length > 0 ? (
@@ -211,7 +211,7 @@ export function QuickOpen() {
           <span className="ml-auto">
             {mode === "symbol"
               ? `${symbolHits.length.toLocaleString()} 个符号`
-              : paths && `${paths.paths.length.toLocaleString()} 个文件`}
+              : totalFiles !== null && `${totalFiles.toLocaleString()} 个文件`}
           </span>
         </div>
       </Command>

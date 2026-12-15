@@ -5,6 +5,7 @@
 
 mod error;
 pub mod fs;
+pub mod fuzzy;
 pub mod git;
 mod gitcli;
 pub mod history;
@@ -195,6 +196,18 @@ impl Alder {
         Ok(fresh)
     }
 
+    /// Fuzzy-search non-directory paths in the cached `PathList` without
+    /// sending the entire path list to the webview.
+    pub fn fuzzy_paths(
+        &self,
+        root: &Path,
+        query: &str,
+        limit: usize,
+    ) -> Result<fuzzy::FuzzyPathResult> {
+        let list = self.all_paths(root)?;
+        Ok(fuzzy::filter_paths(&list.paths, query, limit))
+    }
+
     /// Changes against HEAD; none in a plain folder.
     pub fn changes(&self, root: &Path) -> Result<Arc<Vec<git::Change>>> {
         if !worktree::in_repository(root) {
@@ -321,6 +334,17 @@ impl Alder {
     pub fn diff(&self, root: &Path, rel: &str, old_rel: Option<&str>) -> Result<git::FileDiff> {
         let repo = self.repo(root)?;
         git::diff(&repo, root, rel, old_rel)
+    }
+
+    /// Only the changed line blocks between HEAD and the working tree for `rel`,
+    /// omitting both file texts (used by the source view's gutter bars).
+    pub fn line_changes(
+        &self,
+        root: &Path,
+        rel: &str,
+        old_rel: Option<&str>,
+    ) -> Result<Option<linediff::LineChanges>> {
+        Ok(self.diff(root, rel, old_rel)?.changes)
     }
 
     /// A file's diff between two blobs, or a blob and the working tree (a

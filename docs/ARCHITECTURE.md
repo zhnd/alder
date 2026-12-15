@@ -288,6 +288,7 @@ Commands are called with `invoke(name, args)` (`web/src/api`); arguments keep th
 | `project` | the project at a path: name, canonical path of the main worktree (any subfolder works; `~` allowed) and whether it is a git repository; a folder outside any repository is a plain project of its own; fails when the folder is gone or git refuses the repository |
 | `worktrees` | the worktrees of the project at that path; a plain folder's one worktree is the folder |
 | `paths` | every path of the tree, presorted; `null` when it is still the version the page passed (`known`) |
+| `fuzzy_paths` | fuzzy-search file paths in Rust against the cached path list (top `limit` hits with UTF-16 highlight positions + total file count), so Quick Open never copies huge path lists into WebKit |
 | `tree` | one directory level (for lazy loading; unused by the UI today) |
 | `file` | file content: `text` (with `lossy` when it was not valid UTF-8), `binary` or `too_large` |
 | `write_file` | save an existing file's text from the editor (not inside `.git`, at most 4 MB); with `expected`, only if the file still reads so, else it fails with the code `file_changed` |
@@ -296,6 +297,7 @@ Commands are called with `invoke(name, args)` (`web/src/api`); arguments keep th
 | `trash_paths` | move files and folders to the system trash |
 | `changes` | changes against HEAD (none in a plain folder), untracked files included, each with what is staged and what is not (`staged` / `unstaged`, from `git status`'s two letters), HEAD and index blob ids, `.gitattributes`' `linguist-generated` (skipped past 20,000 changed files), and working-tree `mtime_ms` for recent-edit sorting (skipped past 10,000 changed files) |
 | `diff` | both sides of a changed file and the lines that changed (`changes`, with and without whitespace) |
+| `line_changes` | only the changed line ranges against HEAD (omitting both file texts), for the source view's gutter diff bars |
 | `snapshot_save` · `snapshot_drop` · `snapshot_drop_worktree` | keep a reviewed file's text · forget it · forget a worktree's |
 | `diff_since_review` | the kept text against the working tree's file, answered as `diff` is, with when it was reviewed and whether it reads the same again; `null` without a kept copy |
 | `snapshots_changed` | which of the given reviewed paths read otherwise than their kept copies (asked after a time nobody watched the worktree) |

@@ -1,6 +1,6 @@
 import { type FileTreeBatchOperation, preparePresortedFileTreeInput } from "@pierre/trees";
 import { useFileTree } from "@pierre/trees/react";
-import { type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useRef } from "react";
 import { toast } from "sonner";
 
 import { useFileOps } from "../../file-ops";
@@ -26,17 +26,32 @@ export function useService({ worktree, list, changes, selected, reveal, collapse
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
 
-  // Options are read once, at creation; everything later goes through model methods.
-  const [initial] = useState(() => ({
-    // the app already sorted in trees' order: skip the client-side sort
-    preparedInput: preparePresortedFileTreeInput(list.paths),
-    initialSelectedPaths: selected ? [selected] : [],
-    initialExpandedPaths: ancestors(selected),
-    gitStatus: toGitStatus(changes),
-  }));
+  // Options are read once by `useFileTree` on mount; store the initial prepared
+  // input in a ref and clear it right after mount so a 300k-path structure is
+  // not pinned in React state for the lifetime of the tree.
+  const initialRef = useRef<{
+    preparedInput: ReturnType<typeof preparePresortedFileTreeInput>;
+    initialSelectedPaths: string[];
+    initialExpandedPaths: string[];
+    gitStatus: ReturnType<typeof toGitStatus>;
+  } | null>(null);
+  const mountedRef = useRef(false);
+  if (!mountedRef.current && initialRef.current === null) {
+    initialRef.current = {
+      // the app already sorted in trees' order: skip the client-side sort
+      preparedInput: preparePresortedFileTreeInput(list.paths),
+      initialSelectedPaths: selected ? [selected] : [],
+      initialExpandedPaths: ancestors(selected),
+      gitStatus: toGitStatus(changes),
+    };
+  }
+  useEffect(() => {
+    mountedRef.current = true;
+    initialRef.current = null;
+  }, []);
 
   const { model } = useFileTree({
-    ...initial,
+    ...(initialRef.current ?? { paths: [] }),
     search: true,
     fileTreeSearchMode: "hide-non-matches",
     // VS Code-like: coloured file icons, compact folders, sticky folder rows
@@ -82,19 +97,18 @@ export function useService({ worktree, list, changes, selected, reveal, collapse
   // Agent created / deleted files: apply the difference instead of rebuilding.
   // What the tree already shows is left alone: our own renames and new files
   // are in it before the path list catches up.
-  // built once: `useRef(new Set(...))` would build (and drop) a set of every path on each render
-  const [initialPaths] = useState(() => new Set(list.paths));
-  const known = useRef(initialPaths);
+  // Keep only the array reference (`lastPaths`) instead of a permanent Set of
+  // every path; build temporary Sets only when the list actually changes.
   const lastPaths = useRef(list.paths);
   useEffect(() => {
     if (list.paths === lastPaths.current) return;
-    lastPaths.current = list.paths;
+    const prev = new Set(lastPaths.current);
     const next = new Set(list.paths);
+    lastPaths.current = list.paths;
     const added: string[] = [];
     const removed: string[] = [];
-    for (const p of known.current) if (!next.has(p)) removed.push(p);
-    for (const p of next) if (!known.current.has(p)) added.push(p);
-    known.current = next;
+    for (const p of prev) if (!next.has(p)) removed.push(p);
+    for (const p of next) if (!prev.has(p)) added.push(p);
     if (added.length === 0 && removed.length === 0) return;
     const addedDirs = new Set<string>();
     for (const a of added) for (const d of ancestors(a)) addedDirs.add(`${d}/`);

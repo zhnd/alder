@@ -9,11 +9,13 @@ export const keys = {
   projects: ["projects"] as const,
   worktrees: (projectPath: string) => ["worktrees", projectPath] as const,
   paths: (worktree: string) => ["paths", worktree] as const,
+  fuzzyPaths: (worktree: string, query: string) => ["fuzzyPaths", worktree, query] as const,
   file: (worktree: string, path: string) => ["file", worktree, path] as const,
   changes: (worktree: string) => ["changes", worktree] as const,
   checkpoints: (worktree: string) => ["checkpoints", worktree] as const,
   checkpointDiff: (worktree: string, id: string) => ["checkpointDiff", worktree, id] as const,
   diff: (worktree: string, path: string) => ["diff", worktree, path] as const,
+  lineChanges: (worktree: string, path: string) => ["lineChanges", worktree, path] as const,
   search: (worktree: string, q: string, o: SearchOptions) => ["search", worktree, q, o] as const,
   log: (worktree: string, scope: LogScope, filter: LogFilter = {}) => ["log", worktree, scope, filter] as const,
   compare: (worktree: string, base: string, withUncommitted: boolean, target: string | null = null) =>

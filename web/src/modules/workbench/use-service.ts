@@ -30,6 +30,9 @@ export function useService() {
         queries: {
           // Freshness comes from the change stream (events.ts), not polling.
           staleTime: Infinity,
+          // Reclaim inactive file/diff/patch/path payloads after 60 s instead of the 5 min default;
+          // active mounted views stay pinned regardless of gcTime.
+          gcTime: 60_000,
           refetchOnWindowFocus: false,
           // once, but not when the app says the project or worktree is gone
           retry: (failures, error) => failures < 1 && !(error instanceof ApiError && error.code),
