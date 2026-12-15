@@ -45,7 +45,7 @@ export function useEditing(
   const versionSeq = useRef(0);
   const annotationsRef = useRef(annotations);
   annotationsRef.current = annotations;
-  const lastSig = useRef(annotationSig);
+  const lastSig = useRef(`${path}:${annotationSig}`);
   /** The disk text the shown item was read from: where the next edits start. */
   const loaded = useRef("");
   const editor = useRef<Editable | null>(null);
@@ -73,10 +73,11 @@ export function useEditing(
 
   // Sync inline comment threads into the CodeView item without losing any unsaved editor edits
   useEffect(() => {
-    if (lastSig.current === annotationSig) return;
-    lastSig.current = annotationSig;
+    const sig = `${path}:${annotationSig}`;
+    if (lastSig.current === sig) return;
+    lastSig.current = sig;
     const cur = shown.current;
-    if (!cur) return;
+    if (!cur || cur.id !== path) return;
     const live = handle.current?.getEditor(path)?.getText() ?? cur.file.contents;
     const version = ++versionSeq.current;
     const next: CodeViewFileItem = {
@@ -101,9 +102,9 @@ export function useEditing(
     const store = useDraftStore.getState();
     const draft = store.drafts[key];
     // edits live in this mounted editor: they win over what the disk says now
-    if (shown.current && draft && store.mounted[key]) return;
+    if (shown.current?.id === path && draft && store.mounted[key]) return;
     // the editor already shows this text (our own save, read back)
-    if (shown.current && handle.current?.getEditor(path)?.getText() === data.content) return;
+    if (shown.current?.id === path && handle.current?.getEditor(path)?.getText() === data.content) return;
     if (draft) store.setMounted(key, true);
     loaded.current = data.content;
     show(draft?.text ?? data.content, dataUpdatedAt);
@@ -207,6 +208,8 @@ export function useEditing(
       const store = useDraftStore.getState();
       const ed = editor.current ?? handle.current?.getEditor(path);
       const draft = store.drafts[key];
+      editor.current = null;
+      if (shown.current?.id === path) shown.current = null;
       store.setMounted(key, false);
       if (!ed || !draft) return;
       const text = ed.getText();

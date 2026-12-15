@@ -278,7 +278,7 @@
   --caution-soft: rgb(244 114 182 / 0.16);
 }
 
-/* the "live" mark: the agent just touched this file */
+/* the "live" mark: the agent just touched this file; hide at 100% so WebKit drops the composited layer */
 @keyframes alder-touch {
   0% {
     opacity: 1;
@@ -289,6 +289,7 @@
   }
   100% {
     opacity: 0;
+    visibility: hidden;
   }
 }
 
@@ -499,4 +500,11 @@ html[data-platform="macos"] .title-bar {
 /* Keep a drag handle on the right even when worktree tabs fill the bar */
 .title-bar-spacer {
   min-width: 1.5rem;
+}
+
+/* Full-screen backdrop-filter allocates a ~30 MB @2x offscreen IOSurface in WebKit on macOS;
+   use a clean translucent scrim instead without modifying shadcn primitives in components/ui/. */
+[data-slot="dialog-overlay"] {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }

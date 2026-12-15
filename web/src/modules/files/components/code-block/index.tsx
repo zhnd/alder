@@ -2,7 +2,7 @@
 
 import { File } from "@pierre/diffs/react";
 
-import { codeFileName } from "./libs";
+import { codeCacheKey, codeFileName } from "./libs";
 import type { Props } from "./types";
 import { useService } from "./use-service";
 
@@ -11,7 +11,7 @@ export function CodeBlock({ code, lang }: Props) {
   const { options } = useService();
   return (
     <div className="md-code">
-      <File file={{ name: codeFileName(lang), contents: code, cacheKey: `md:${lang}:${code}` }} options={options} />
+      <File file={{ name: codeFileName(lang), contents: code, cacheKey: codeCacheKey(lang, code) }} options={options} />
     </div>
   );
 }

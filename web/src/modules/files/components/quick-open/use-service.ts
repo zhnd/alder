@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { type KeyboardEvent, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 
 import { api, keys, queries } from "@/api";
@@ -7,7 +7,7 @@ import { useIsGit, useOpenWorktree } from "@/modules/workbench/worktree";
 
 import { draftKey, useDraftStore } from "../../draft-store";
 import { useEditorStore } from "../../editor-store";
-import { fuzzyFilter, splitLineSuffix } from "../../fuzzy";
+import { splitLineSuffix } from "../../fuzzy";
 import { useFileParams, useOpenFile } from "../../navigation";
 import { useQuickOpenStore } from "../../quick-open-store";
 import { extractSymbols, filterSymbols } from "../../symbols";
@@ -27,8 +27,8 @@ export function useService() {
     onOpenChange(false);
     openFile(path, line);
   };
-  // Only fetch/subscribe to the full 1M-path index while Quick Open is actually open
-  const paths = useQuery({ ...queries.paths(worktree), enabled: open });
+  // Fuzzy matching runs in Rust (`alder-core`) against its cached path list,
+  // so Quick Open never pulls hundreds of thousands of paths into WebKit.
   const changes = useQuery({ ...queries.changes(worktree), enabled: open });
   const recent = useEditorStore((s) => s.byWorktree[worktree]?.recent ?? EMPTY_RECENT);
   const [input, setInput] = useState("");
@@ -117,11 +117,15 @@ export function useService() {
   };
   const { query, line } = mode === "file" ? parse(deferred) : { query: "", line: null };
   const gotoLineOnly = query === "" && line !== null && currentPath !== null;
-  // cmdk's own filter is far too slow for 30k entries: we rank, it renders
-  const hits = useMemo(
-    () => (paths.data && query ? fuzzyFilter(paths.data.paths, query, 60) : []),
-    [paths.data, query],
-  );
+  const fuzzy = useQuery({
+    queryKey: keys.fuzzyPaths(worktree, query),
+    queryFn: () => api.fuzzyPaths(worktree, query, 60),
+    enabled: open && mode === "file",
+    placeholderData: keepPreviousData,
+    gcTime: 10_000,
+  });
+  const hits = query ? (fuzzy.data?.hits ?? []) : [];
+  const totalFiles = fuzzy.data?.total ?? null;
 
   // When the input is empty, show recently opened files first, then changed files.
   const recentChanged = useMemo(() => {
@@ -157,7 +161,7 @@ export function useService() {
     currentPath,
     open,
     onOpen,
-    paths: paths.data,
+    totalFiles,
     recent,
     recentChanged,
     input,

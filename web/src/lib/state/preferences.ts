@@ -70,7 +70,7 @@ const shared = sharedStorage("preferences");
 export const usePreferences = create<PreferencesStore>()(
   persist(
     (set, get) => ({
-      wrap: false,
+      wrap: true,
       blame: false,
       diffStyle: "split",
       fileView: "list",

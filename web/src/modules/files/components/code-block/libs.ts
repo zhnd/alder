@@ -13,3 +13,15 @@ export function codeFileName(lang: string | null): string {
   const ext = LANGUAGE_EXTENSION.get(key) ?? (key === "shell" || key === "console" ? "sh" : null);
   return ext ? `snippet.${ext}` : "snippet.txt";
 }
+
+/** Compact hash key so fenced code blocks do not pin their entire source string as an LRU map key. */
+export function codeCacheKey(lang: string | null, code: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (let i = 0; i < code.length; i++) {
+    const c = code.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 0x01000193);
+    h2 = Math.imul(h2 ^ (c + i), 0x85ebca6b);
+  }
+  return `md:${lang ?? ""}:${code.length}:${(h1 >>> 0).toString(36)}${(h2 >>> 0).toString(36)}`;
+}

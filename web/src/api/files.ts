@@ -5,6 +5,8 @@ import type { CheckpointDiff } from "@/generated/CheckpointDiff";
 import type { CheckpointSummary } from "@/generated/CheckpointSummary";
 import type { FileContent } from "@/generated/FileContent";
 import type { FileDiff } from "@/generated/FileDiff";
+import type { FuzzyPathResult } from "@/generated/FuzzyPathResult";
+import type { LineChanges } from "@/generated/LineChanges";
 import type { PathList } from "@/generated/PathList";
 import type { SinceReview } from "@/generated/SinceReview";
 
@@ -16,6 +18,9 @@ export type RawSource = { version?: number; revision?: string; oid?: string };
 export const filesApi = {
   /** The path list; `null` when it is still version `known`, the one the caller has. */
   paths: (worktree: string, known: number | null = null) => call<PathList | null>("paths", { worktree, known }),
+  /** Fuzzy-search file paths in Rust so Quick Open avoids loading the full path list into WebKit. */
+  fuzzyPaths: (worktree: string, query: string, limit = 60) =>
+    call<FuzzyPathResult>("fuzzy_paths", { worktree, query, limit }),
   /**
    * A file's bytes as a URL, for `<img>` and the PDF viewer. `version`
    * changes the URL when the file changed, so the webview loads it again.
@@ -37,6 +42,9 @@ export const filesApi = {
   /** The working tree's file against HEAD, with the lines that changed. */
   diff: (worktree: string, path: string, old_path: string | null) =>
     call<FileDiff>("diff", { worktree, path, old_path }),
+  /** Only the changed line ranges against HEAD (for the source view's gutter bars), without file texts. */
+  lineChanges: (worktree: string, path: string, old_path: string | null) =>
+    call<LineChanges | null>("line_changes", { worktree, path, old_path }),
 };
 
 /**

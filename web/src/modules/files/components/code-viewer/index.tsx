@@ -1,10 +1,12 @@
 "use client";
 
 import { Editor as CodeEditor } from "@pierre/diffs/edit";
-import { CodeView, type CodeViewAnnotationArgs, EditProvider } from "@pierre/diffs/react";
+import { CodeView, type CodeViewAnnotationArgs, type CodeViewFileItem, EditProvider } from "@pierre/diffs/react";
 import { MessageSquarePlus, MessageSquareWarning } from "lucide-react";
+import type { ComponentProps } from "react";
 
 import { codeOptions } from "@/lib/highlight";
+import { cn } from "@/lib/utils";
 import { CommentCard } from "@/modules/changes/components/comment-card";
 import { CommentThread } from "@/modules/changes/components/comment-thread";
 import { FileCommentsBanner } from "@/modules/changes/components/file-comments-banner";
@@ -19,6 +21,10 @@ import type { Props } from "./types";
 import { useService } from "./use-service";
 
 export type { FileSource } from "./types";
+
+const EMPTY_ITEMS: CodeViewFileItem[] = [];
+const createCodeEditor: ComponentProps<typeof EditProvider>["createEditor"] = (type, options, key) =>
+  new CodeEditor(type, options, key);
 
 export function CodeViewer(props: Props) {
   const { worktree, path, source, banner, modeSwitch } = props;
@@ -134,61 +140,74 @@ export function CodeViewer(props: Props) {
           </div>
         </details>
       )}
-      {q.error ? (
-        <Unviewable title="读取失败" detail={q.error.message} />
-      ) : q.data === undefined ? (
-        <Loading />
-      ) : q.data === null ? (
-        <Unviewable title="这个版本里还没有这个文件" />
-      ) : reason ? (
-        <Unviewable title={reason} detail="Alder 只显示文本文件" />
-      ) : (
-        <div className="flex min-h-0 flex-1">
-          {blameOn && <BlameGutter worktree={worktree} path={path} scroller={scroller} />}
-          <EditProvider createEditor={(type, options, key) => new CodeEditor(type, options, key)}>
-            <CodeView
-              ref={handle}
-              containerRef={setScroller}
-              // CodeView's root is its own (virtualized) scroll container
-              className="min-h-0 min-w-0 flex-1 overflow-auto outline-none focus-visible:outline-none"
-              items={items}
-              onItemEditChange={onItemEditChange}
-              renderAnnotation={
-                canComment
-                  ? (...[annotation]: CodeViewAnnotationArgs<undefined>) => (
-                      <CommentThread
-                        worktree={worktree}
-                        path={path}
-                        side="additions"
-                        line={annotation.lineNumber}
-                        fileContent={fileContent ?? undefined}
-                      />
-                    )
-                  : undefined
-              }
-              options={{
-                ...codeOptions,
-                unsafeCSS: gutterCss ? `${CODE_CSS}\n${gutterCss}` : CODE_CSS,
-                themeType,
-                // keep the virtualizer's row height in sync with the CSS line height
-                itemMetrics: { lineHeight },
-                // blame rows are positioned by line height: no wrapping while it shows
-                overflow: wrap && !blameOn ? "wrap" : "scroll",
-                disableFileHeader: true,
-                lineHoverHighlight: "both",
-                enableGutterUtility: canComment,
-                onGutterUtilityClick,
-                // VS Code: click a line number to select it, shift-click to extend
-                enableLineSelection: true,
-                onLineSelected,
-                onLineEnter,
-                onLineLeave,
-                onTokenClick: tokenClickOption(path, goToDefinition, findReferences),
-              }}
-            />
-          </EditProvider>
-        </div>
-      )}
+      {(() => {
+        const loading = !q.error && q.data === undefined;
+        const overlay = q.error ? (
+          <Unviewable title="读取失败" detail={q.error.message} />
+        ) : loading ? (
+          <Loading />
+        ) : q.data === null ? (
+          <Unviewable title="这个版本里还没有这个文件" />
+        ) : reason ? (
+          <Unviewable title={reason} detail="Alder 只显示文本文件" />
+        ) : null;
+        const showCodeView = overlay === null;
+        return (
+          <div className="relative flex min-h-0 flex-1">
+            {showCodeView && blameOn && <BlameGutter worktree={worktree} path={path} scroller={scroller} />}
+            <EditProvider createEditor={createCodeEditor}>
+              <CodeView
+                ref={handle}
+                containerRef={setScroller}
+                // Keep CodeView mounted across file switches and brief loads so WebKit reuses its compositing layers.
+                className={cn(
+                  "min-h-0 min-w-0 flex-1 overflow-auto outline-none focus-visible:outline-none",
+                  !showCodeView && !loading && "hidden",
+                )}
+                items={showCodeView ? items : EMPTY_ITEMS}
+                onItemEditChange={onItemEditChange}
+                renderAnnotation={
+                  canComment
+                    ? (...[annotation]: CodeViewAnnotationArgs<undefined>) => (
+                        <CommentThread
+                          worktree={worktree}
+                          path={path}
+                          side="additions"
+                          line={annotation.lineNumber}
+                          fileContent={fileContent ?? undefined}
+                        />
+                      )
+                    : undefined
+                }
+                options={{
+                  ...codeOptions,
+                  unsafeCSS: gutterCss ? `${CODE_CSS}\n${gutterCss}` : CODE_CSS,
+                  themeType,
+                  // keep the virtualizer's row height in sync with the CSS line height
+                  itemMetrics: { lineHeight },
+                  // blame rows are positioned by line height: no wrapping while it shows
+                  overflow: wrap && !blameOn ? "wrap" : "scroll",
+                  disableFileHeader: true,
+                  lineHoverHighlight: "both",
+                  enableGutterUtility: canComment,
+                  onGutterUtilityClick,
+                  // VS Code: click a line number to select it, shift-click to extend
+                  enableLineSelection: true,
+                  onLineSelected,
+                  onLineEnter,
+                  onLineLeave,
+                  onTokenClick: tokenClickOption(path, goToDefinition, findReferences),
+                }}
+              />
+            </EditProvider>
+            {overlay && (
+              <div className={cn("flex min-h-0 flex-1 flex-col", loading && "absolute inset-0 bg-island")}>
+                {overlay}
+              </div>
+            )}
+          </div>
+        );
+      })()}
     </>
   );
 }

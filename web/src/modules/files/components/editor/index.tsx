@@ -77,7 +77,7 @@ export function Editor() {
       {path ? (
         mode === "diff" ? (
           <DiffViewer
-            key={`${worktree}:${path}:diff`}
+            key={`${worktree}:diff`}
             worktree={worktree}
             path={path}
             oldPath={oldPath}
@@ -132,7 +132,7 @@ export function Editor() {
           />
         ) : (
           <CodeViewer
-            key={`${worktree}:${path}`}
+            key={`${worktree}:code`}
             worktree={worktree}
             path={path}
             lines={lines}

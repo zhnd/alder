@@ -1,7 +1,7 @@
 import type { SelectedLineRange } from "@pierre/diffs";
 import type { CodeViewDiffItem } from "@pierre/diffs/react";
 import { useQuery } from "@tanstack/react-query";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { api, type FileContent, keys } from "@/api";
 import { diffFiles, diffSignature, lineDiffType } from "@/lib/diff-options";
@@ -67,12 +67,26 @@ export function useService({ worktree, path, oldPath, source, dialog, comments, 
   const edit = useDiffEditing({ worktree, path, canEdit, style, setStyle, fileDiff, newDiskText, handle });
 
   // CodeView keeps an item it shows until the item's version changes: count every
-  // change of the diff (new data, other diff settings), comments, or edit toggle.
+  // change of the file, source, diff data, diff settings, comments, or edit toggle.
   const contentKey = edit.isEditing
     ? `edit:${worktree}:${path}`
-    : `${q.dataUpdatedAt}:${signature}:${comments?.signature ?? ""}`;
+    : `${sourceKey}:${path}:${q.dataUpdatedAt}:${signature}:${comments?.signature ?? ""}`;
   const [revision, setRevision] = useState({ key: contentKey, n: 1 });
   if (revision.key !== contentKey) setRevision({ key: contentKey, n: revision.n + 1 });
+
+  // Reusing DiffViewer across files keeps CodeView's DOM & compositing layers alive;
+  // reset scroll and line selection only when switching to another file or diff source.
+  const diffTarget = `${worktree}\0${path}\0${sourceKey}`;
+  const lastDiffTarget = useRef(diffTarget);
+  useEffect(() => {
+    if (lastDiffTarget.current === diffTarget) return;
+    lastDiffTarget.current = diffTarget;
+    handle.current?.clearSelectedLines();
+    if (scroller) {
+      scroller.scrollTop = 0;
+      scroller.scrollLeft = 0;
+    }
+  }, [diffTarget, scroller]);
   const annotations = comments?.annotations;
   const items = useMemo(
     (): CodeViewDiffItem[] =>

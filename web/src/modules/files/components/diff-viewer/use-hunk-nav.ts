@@ -65,6 +65,12 @@ export function useHunkNav({
     side: "additions" | "deletions";
     seq: number;
   } | null>(null);
+  const [targetFor, setTargetFor] = useState(`${worktree}\n${path}`);
+  if (targetFor !== `${worktree}\n${path}`) {
+    setTargetFor(`${worktree}\n${path}`);
+    setFluidTarget(null);
+    setFluidLineTarget(null);
+  }
 
   const go = useCallback(
     (dir: 1 | -1) => {
