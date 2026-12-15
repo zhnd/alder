@@ -1,6 +1,13 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
-import { fontFamilyValue, fontNames, isFontInstalled } from "@/lib/fonts";
+import {
+  ensureLocalFont,
+  fontFamilyValue,
+  fontNames,
+  isFontAvailable,
+  isFontPending,
+  useFontLoadVersion,
+} from "@/lib/fonts";
 import { usePreferences } from "@/lib/state/preferences";
 
 import { type FontOption, slotConfig } from "../../constants";
@@ -10,6 +17,7 @@ import type { FontPickerProps } from "./types";
 export function useService({ slot }: FontPickerProps) {
   const cfg = slotConfig(slot);
   const font = usePreferences((s) => s[cfg.setting]);
+  useFontLoadVersion();
   const [open, setOpen] = useState(false);
   const onOpenChange = (next: boolean) => {
     // the machine's fonts, read the first time a list opens
@@ -24,7 +32,10 @@ export function useService({ slot }: FontPickerProps) {
       : (named.find((o) => o.value === font)?.label ?? font);
   // a chosen name this machine does not have falls back to the default: say so
   const first = fontNames(font)[0] ?? "";
-  const missing = first !== "" && !isFontInstalled(first);
+  useEffect(() => {
+    if (first) void ensureLocalFont(first);
+  }, [first]);
+  const missing = first !== "" && !isFontPending(first) && !isFontAvailable(first);
 
   return {
     open,

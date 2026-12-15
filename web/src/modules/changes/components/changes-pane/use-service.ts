@@ -11,7 +11,13 @@ import { useShowFileHistory } from "@/modules/git/navigation";
 import { useTouches } from "@/modules/workbench/activity";
 import { useOpenWorktree } from "@/modules/workbench/worktree";
 
-import { type ChangeSortOrder, type ChangeStatusFilter, useChangesView } from "../../changes-view-store";
+import {
+  type ChangeSortOrder,
+  type ChangeStatusFilter,
+  type ChangesSidebarTab,
+  useChangesView,
+  useChangesViewState,
+} from "../../changes-view-store";
 import { isActiveComment, useComments } from "../../comments-store";
 import { flattenChangeTree, groupKey, treeOrder } from "../../libs";
 import { useReview } from "../../navigation";
@@ -95,6 +101,13 @@ export function useService() {
 
   const setPreference = usePreferences((s) => s.set);
   const setFileView = (v: Preferences["fileView"]) => setPreference("fileView", v);
+
+  const { sidebarTab } = useChangesViewState(worktree);
+  const setSidebarTabAction = useChangesView((s) => s.setSidebarTab);
+  const setSidebarTab = useCallback(
+    (tab: ChangesSidebarTab) => setSidebarTabAction(worktree, tab),
+    [setSidebarTabAction, worktree],
+  );
 
   const setFilterAction = useChangesView((s) => s.setFilter);
   const setStatusFilterAction = useChangesView((s) => s.setStatusFilter);
@@ -185,6 +198,7 @@ export function useService() {
   }, [touches]);
 
   const comments = useComments(worktree);
+  const activeCommentCount = useMemo(() => comments.filter(isActiveComment).length, [comments]);
   // active (unresolved) review comments per file, a small mark on its row
   const commentCounts = useMemo(() => {
     const m = new Map<string, number>();
@@ -272,6 +286,9 @@ export function useService() {
 
   return {
     worktree,
+    sidebarTab,
+    setSidebarTab,
+    activeCommentCount,
     changes,
     checkpoints,
     checkpointId,

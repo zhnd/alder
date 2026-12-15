@@ -17,7 +17,7 @@
         "style-src": "'self' 'unsafe-inline'",
         "img-src": "'self' data: blob: alder: http://alder.localhost",
         "frame-src": "alder: http://alder.localhost",
-        "font-src": "'self' data:",
+        "font-src": "'self' data: alder: http://alder.localhost",
         "worker-src": "'self' blob:",
         "connect-src": "'self' ipc: http://ipc.localhost"
       },

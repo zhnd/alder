@@ -1,7 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
+import { toast } from "sonner";
 
-import { queries } from "@/api";
+import { api, queries } from "@/api";
+import { useEditor } from "@/lib/editor-links";
 import { useTabStrip } from "@/lib/use-tab-strip";
 import { isActiveComment, useCommentsStore } from "@/modules/changes/comments-store";
 import { useReviewedStore } from "@/modules/changes/reviewed-store";
@@ -82,6 +84,18 @@ export function useService({ project }: WorktreeTabsProps) {
   }, [worktree, add, project]);
 
   const strip = useTabStrip(worktree);
+  const editor = useEditor();
+
+  const copyPath = (path: string) => {
+    void navigator.clipboard
+      .writeText(path)
+      .then(() => toast.success("已复制工作区路径", { description: path }))
+      .catch((e) => toast.error("复制失败", { description: e instanceof Error ? e.message : String(e) }));
+  };
+
+  const revealFinder = (path: string) => {
+    api.reveal(path, ".").catch((e) => toast.error("无法在 Finder 中显示", { description: e.message }));
+  };
 
   return {
     tabs,
@@ -89,6 +103,9 @@ export function useService({ project }: WorktreeTabsProps) {
     changeCount,
     strip,
     select,
+    editor,
+    copyPath,
+    revealFinder,
     closeTab: (path: string) => {
       clearBackgroundActivity(path);
       closeTabs([path]);

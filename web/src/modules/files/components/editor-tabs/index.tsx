@@ -43,7 +43,8 @@ export function EditorTabs(props: Props) {
     onCloseUnchanged,
     onCloseAll,
   } = props;
-  const { strip, names, dup, hasUnchanged, copyText, revealFinder, revealTree } = useService(props);
+  const { strip, names, dup, hasUnchanged, git, editor, showFileHistory, copyText, revealFinder, revealTree } =
+    useService(props);
   if (tabs.length === 0) return null;
 
   return (
@@ -126,7 +127,11 @@ export function EditorTabs(props: Props) {
                 </ContextMenuItem>
                 <ContextMenuSeparator />
                 <ContextMenuItem onSelect={() => revealTree(path)}>在文件树中定位</ContextMenuItem>
+                {git && <ContextMenuItem onSelect={() => showFileHistory(path)}>查看文件历史</ContextMenuItem>}
                 <ContextMenuItem onSelect={() => revealFinder(path)}>在 Finder 中显示</ContextMenuItem>
+                {editor && (
+                  <ContextMenuItem onSelect={() => editor.open(`${worktree}/${path}`)}>{editor.label}</ContextMenuItem>
+                )}
               </ContextMenuContent>
             </ContextMenu>
           );

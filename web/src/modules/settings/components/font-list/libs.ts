@@ -14,7 +14,7 @@ type BuildInput = {
   installed: (name: string) => boolean;
 };
 
-/** The list's rows: bundled, system, then installed (or common) fonts, filtered by the query. */
+/** The list's rows: system, then installed (or common) fonts, filtered by the query. */
 export function buildRows({ slot, query, status, families, showAll, installed }: BuildInput): FontRow[] {
   const cfg = slotConfig(slot);
   const q = query.trim().toLowerCase();
@@ -32,12 +32,6 @@ export function buildRows({ slot, query, status, families, showAll, installed }:
     ...extra,
   });
 
-  group(
-    "内置",
-    cfg.bundled
-      .filter((n) => match(n))
-      .map((n) => font(`b:${n}`, n === cfg.fallback ? "" : n, n, n === cfg.fallback ? { note: "默认" } : {})),
-  );
   group(
     "系统",
     cfg.system

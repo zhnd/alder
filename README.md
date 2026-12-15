@@ -32,28 +32,28 @@ Coding agents write code fast across multiple branches and worktrees; reviewing 
 ## Features
 
 ### Multi-Project & Multi-Worktree Workspace
-- **Two-tier tabs** — Keep multiple Git repositories (or plain folders) open as project tabs, with each project's active worktrees as tabs beside them.
+- **Compact project switcher & worktree tabs** — Switch between saved Git repositories (or plain folders) from a compact project menu, leaving the title bar for the active project's worktree tabs.
 - **Zero-cost inactive tabs** — Only the focused worktree is watched; inactive tabs still surface local unsent comment counts and files waiting for re-review with zero Git calls.
 - **On-demand status & missing detection** — Count uncommitted files across every worktree when asked, and gracefully recover if an agent removes a worktree outside Alder.
 - **Plain folder support** — Non-Git directories work with the full file tree, `.gitignore` filtering, previews, search, and live updates.
 
 ### Focused Change Review & Diffs
 - **VS Code-style grouping & sorting** — Organizes working-tree changes into **Conflicts**, **Staged** (`HEAD` vs index), and **Changes** (index vs working tree, including untracked files), viewable as a flat list or compacted tree, sortable by path or most recently modified, with folder/group batch review and a right-click context menu.
-- **Three diff layouts** — **Split** (aligned columns), **Fluid** (Kaleidoscope-style two columns with curved connector lines and synchronized scrolling), and **Unified**, plus side-by-side / swipe / onion-skin **Image Diffs**.
+- **Three diff layouts** — **Split** (aligned columns), **Fluid** (Kaleidoscope-style two columns with curved connector lines and synchronized scrolling), and **Unified**, configurable in **Settings → 差异** or the viewer's `…` menu (plus side-by-side / swipe / onion-skin **Image Diffs**).
 - **Changed since reviewed** — Mark files reviewed (`R`); if an agent edits a reviewed file again, its badge turns amber (**Stale**) and shows only what changed since your review (`V` toggles back to full diff against `HEAD`).
 - **Auto-folded noise** — Lock files and generated files (respecting `.gitattributes` `linguist-generated`) start collapsed, and whitespace-only diffs are flagged cleanly.
-- **Pause live updates (`⌘⇧L` / `Ctrl+Shift+L`)** — Freeze the UI while an agent is mid-edit; incoming changes are counted in the title bar and applied when you resume.
+- **Pause live updates (`⌘⇧L` / `Ctrl+Shift+L`)** — Freeze the UI while an agent is mid-edit; the title bar surfaces the pause control automatically during active edits and counts incoming changes until you resume.
 
 ### Inline Comments & Prompt Export
-- **Line, file-level, and general comments** — Comment on diff lines, any working-tree source file in Files view, a whole file, or the entire worktree, and use `⌘G` / `Ctrl+G` to insert a `suggestion` replacement block.
-- **Sent & verification lifecycle** — Copying comments as a prompt moves them to **Sent (awaiting verification)** instead of discarding them, so you can verify and resolve each item after the agent iterates, or re-copy / reopen individual comments.
+- **Line, file-level, and general comments** — Comment on diff lines, any working-tree source file in Files view, a whole file, or the entire worktree; insert `suggestion` replacement blocks (`⌘G` / `Ctrl+G`) and apply them directly to working-tree files with conflict checking and undo.
+- **Sent & verification lifecycle** — Copying comments as a prompt moves them to **Sent (awaiting verification)** instead of discarding them, so you can verify and resolve each item after the agent iterates (either from the header popover or docked in the Changes sidebar's **评论** tab), or re-copy / reopen individual comments.
 - **Smart re-anchoring** — Comments track moved lines across agent edits and move to an **Outdated** banner with their quoted snippet if the code was rewritten.
-- **Flexible prompt copy** — Export ticked comments in structured Chinese, structured English, or compact `@path#Lstart-Lend` format ready to paste into Claude Code, Codex, Cursor, or any CLI agent.
+- **Flexible prompt copy** — Export ticked comments in structured Chinese, structured English, or compact `@path#Lstart-Lend` format (configured in **Settings → 差异**) ready to paste into Claude Code, Codex, Cursor, or any CLI agent.
 
 ### Code Reading, Previews & Safe Quick Edits
-- **Syntax-highlighted viewer, editable diffs & in-place editor** — Powered by `@pierre/diffs` in virtualized web workers, with in-place diff editing (working-tree side), Git gutter change bars + `F7` hunk navigation in source view, `⌘+click` jump-to-definition / imports, `⌥+click` find all references, `@` in-file symbol outline (`⌘⇧O`), `path:line` copy, and jump history (`⌃-` / `⌃⇧-`).
+- **Syntax-highlighted viewer, editable diffs & in-place editor** — Powered by `@pierre/diffs` in virtualized web workers, with in-place diff editing (working-tree side), Git gutter change bars + `F7` hunk navigation in source view, `⌘+click` jump-to-definition / imports, `⌥+click` find all references, `@` in-file symbol outline (`⌘⇧O`), `path:line` & `@path#Lstart-Lend` agent reference copy, and jump history (`⌃-` / `⌃⇧-`).
 - **Conflict-safe saving & Hot Exit** — Edits never silently overwrite an agent's changes on disk; optional auto-save stops if the file changed externally, and unsaved drafts persist across restarts and `⌘Q` quit confirmation.
-- **Rich previews** — Rendered Markdown (GFM tables, task lists, footnotes, GitHub alerts, KaTeX math, Mermaid diagrams), SVG preview/source toggle, images, and PDFs.
+- **Rich previews** — Rendered Markdown (GFM tables, task lists, footnotes, GitHub alerts, KaTeX math, Mermaid diagrams, and a collapsible table of contents), SVG/image previews with zoom controls, and PDFs.
 - **File tree ops, tabs & search** — Create, rename (`F2`), trash (`⌘⌫`), locate active file in tree, reopen closed tabs (`⌘⇧T`), quick open (`⌘P` / `⌘⇧O`), and cancellable ripgrep content search (`⌘⇧F`) with Rust-side path filtering (`*.tsx !test`), changed-files-only scope, and `F4`/`⇧F4` match stepping.
 
 ### Read-Only Git History & Analysis
@@ -67,15 +67,16 @@ Coding agents write code fast across multiple branches and worktrees; reviewing 
 
 ### macOS (Apple Silicon, macOS 12+)
 
-Install via [Homebrew](https://brew.sh) (**recommended**, skips Gatekeeper quarantine automatically):
+Install via [Homebrew](https://brew.sh) (**recommended**):
 
 ```sh
 brew tap zhnd/tap
 brew trust zhnd/tap
-brew install --cask --no-quarantine alder
+brew install --cask alder
+xattr -dr com.apple.quarantine /Applications/Alder.app
 ```
 
-Or download `Alder_<version>_aarch64.dmg` from the [latest release](https://github.com/zhnd/alder/releases/latest) and drag **Alder** to `/Applications`. Because Alder is not Apple-notarized, clear the browser quarantine attribute once before opening:
+Or download `Alder_<version>_aarch64.dmg` from the [latest release](https://github.com/zhnd/alder/releases/latest) and drag **Alder** to `/Applications`. Because Alder is not Apple-notarized (and Homebrew 5+ removed `--no-quarantine`), clear the quarantine attribute once before first launch:
 
 ```sh
 xattr -dr com.apple.quarantine /Applications/Alder.app

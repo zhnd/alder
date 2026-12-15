@@ -1,7 +1,7 @@
 import type { SelectedLineRange } from "@pierre/diffs";
 import type { CodeViewDiffItem } from "@pierre/diffs/react";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { api, type FileContent, keys } from "@/api";
 import { diffFiles, diffSignature, lineDiffType } from "@/lib/diff-options";
@@ -10,7 +10,7 @@ import { type Preferences, useCodeLineHeight, usePreferences } from "@/lib/state
 
 import { useFindReferences, useGoToDefinition } from "../../definition";
 import { previewKind, unrenderable } from "../../libs";
-import { useFindShortcut, type ViewerHandle } from "../../viewer";
+import { type LineRange, useFindShortcut, type ViewerHandle } from "../../viewer";
 import { changeStops } from "./libs";
 import type { Props, Unchanged } from "./types";
 import { useDiffEditing } from "./use-editing";
@@ -74,6 +74,11 @@ export function useService({ worktree, path, oldPath, source, dialog, comments, 
   const [revision, setRevision] = useState({ key: contentKey, n: 1 });
   if (revision.key !== contentKey) setRevision({ key: contentKey, n: revision.n + 1 });
 
+  const [selectedLines, setSelectedLines] = useState<LineRange | null>(null);
+  const onLineSelected = useCallback((range: SelectedLineRange | null) => {
+    setSelectedLines(range ? { start: Math.min(range.start, range.end), end: Math.max(range.start, range.end) } : null);
+  }, []);
+
   // Reusing DiffViewer across files keeps CodeView's DOM & compositing layers alive;
   // reset scroll and line selection only when switching to another file or diff source.
   const diffTarget = `${worktree}\0${path}\0${sourceKey}`;
@@ -81,6 +86,7 @@ export function useService({ worktree, path, oldPath, source, dialog, comments, 
   useEffect(() => {
     if (lastDiffTarget.current === diffTarget) return;
     lastDiffTarget.current = diffTarget;
+    setSelectedLines(null);
     handle.current?.clearSelectedLines();
     if (scroller) {
       scroller.scrollTop = 0;
@@ -207,6 +213,8 @@ export function useService({ worktree, path, oldPath, source, dialog, comments, 
     indicators,
     q,
     items,
+    selectedLines,
+    onLineSelected,
     onGutterUtilityClick,
     reason,
     image,

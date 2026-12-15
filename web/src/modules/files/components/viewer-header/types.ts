@@ -6,8 +6,10 @@ export type Props = {
   worktree: string;
   path: string;
   line?: number | null;
-  /** Selected lines: offers "history of these lines". */
+  /** Selected lines: offers line-range copy (`path:line` and `@path#L`) and optionally "history of these lines". */
   lines?: LineRange | null;
+  /** Hide the "history of these lines" button when lines come from a diff view. */
+  hideLineHistory?: boolean;
   /** No blame toggle (past revisions, diffs). */
   hideBlame?: boolean;
   /** No word-wrap toggle (rendered Markdown, images, PDFs). */
@@ -20,11 +22,7 @@ export type Props = {
   modeSwitch?: ReactNode;
   /** Primary top bar of the island (`h-11`), aligning horizontally with the side bar's `PaneHeader`. */
   primary?: boolean;
-  /** Collapse secondary actions (history, wrap, open in editor) into a compact overflow menu. */
-  compactActions?: boolean;
-  /** Extra menu items rendered inside the overflow menu when `compactActions` is enabled. */
+  /** Extra menu items rendered inside the overflow menu (e.g. diff layout, ignore whitespace). */
   moreMenu?: ReactNode;
-  /** Highlight a subtle active dot on the overflow menu button when a hidden toggle is active. */
-  moreActive?: boolean;
   children?: ReactNode;
 };

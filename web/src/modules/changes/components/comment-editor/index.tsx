@@ -3,7 +3,6 @@
 import { FilePenLine } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { Kbd } from "@/components/ui/kbd";
 
 import type { CommentEditorProps } from "./types";
 import { useService } from "./use-service";
@@ -19,7 +18,7 @@ export function CommentEditor(props: CommentEditorProps) {
         autoFocus
         ref={box}
         aria-label="评论内容"
-        placeholder={canSuggest ? "写给 agent 的修改意见…（⌘G 插入修改建议）" : "写给 agent 的修改意见…"}
+        placeholder="写给 agent 的修改意见…"
         value={text}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={onKeyDown}
@@ -27,19 +26,12 @@ export function CommentEditor(props: CommentEditorProps) {
         className="min-h-16 w-full resize-y rounded-md border border-input bg-island px-2.5 py-2 font-sans text-[13px] leading-relaxed outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40"
       />
       <div className="flex items-center justify-end gap-2">
-        <span className="mr-auto flex items-center gap-1 text-[11.5px] text-muted-foreground">
-          <Kbd>⌘</Kbd>
-          <Kbd>Enter</Kbd>
-          保存，
-          <Kbd>Esc</Kbd>
-          取消
-        </span>
         {canSuggest && (
           <Button
             variant="ghost"
             size="sm"
-            className="h-7 gap-1 px-2 text-[13px] text-muted-foreground"
-            title="插入修改建议：直接写出这几行应改成什么（⌘G）"
+            className="mr-auto h-7 gap-1 px-2 text-[13px] text-muted-foreground"
+            title="插入修改建议：直接写出这几行应改成什么"
             onClick={suggest}
           >
             <FilePenLine className="size-3.5" />

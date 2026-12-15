@@ -1,6 +1,6 @@
 "use client";
 
-import { FileStack, GitCompareArrows } from "lucide-react";
+import { Check, Copy, FileStack, GitCompareArrows } from "lucide-react";
 
 import { PaneSkeleton } from "@/components/pane";
 import { TimeLabel } from "@/components/time-label";
@@ -17,7 +17,8 @@ import { useService } from "./use-service";
 /** Right-hand panel: the selected commit's message, pinned actions and changed files. */
 export function CommitDetails(props: Props) {
   const { openPath, actions } = props;
-  const { q, view, setView, body, setBodyEl, longBody, expanded, toggleExpanded, add, del } = useService(props);
+  const { q, view, setView, body, setBodyEl, longBody, expanded, toggleExpanded, copiedSha, copySha, add, del } =
+    useService(props);
   if (q.error) return <p className="p-4 text-sm text-destructive">{q.error.message}</p>;
   if (!q.data) return <PaneSkeleton rows={6} className="p-4" />;
   const c = q.data;
@@ -48,7 +49,15 @@ export function CommitDetails(props: Props) {
             <Avatar name={c.author} size={20} />
             <span className="truncate text-foreground/85">{c.author}</span>
             <TimeLabel sec={c.time} className="shrink-0" />
-            <span className="ml-auto shrink-0 font-mono">{c.sha.slice(0, 7)}</span>
+            <button
+              type="button"
+              onClick={copySha}
+              title={`点击复制完整提交号（${c.sha}）`}
+              className="ml-auto flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 font-mono text-muted-foreground transition-colors hover:bg-chrome-hover hover:text-foreground"
+            >
+              <span>{c.sha.slice(0, 7)}</span>
+              {copiedSha ? <Check className="size-3 text-git-add" /> : <Copy className="size-3 opacity-70" />}
+            </button>
           </div>
           {c.refs.length > 0 && (
             <div className="mt-3 flex flex-wrap gap-1">

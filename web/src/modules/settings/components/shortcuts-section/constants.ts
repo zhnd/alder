@@ -1,0 +1,65 @@
+export type ShortcutItem = {
+  /** Action description shown on the left. */
+  label: string;
+  /** macOS key tokens (`⌘`, `⌥`, `⌃`, `⇧` are mapped automatically on Windows/Linux). */
+  keys: readonly string[];
+  /** Optional secondary shortcut alternative. */
+  alt?: readonly string[];
+};
+
+export type ShortcutGroup = {
+  title: string;
+  items: readonly ShortcutItem[];
+};
+
+export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
+  {
+    title: "导航与查找",
+    items: [
+      { label: "快速打开文件（:行号 / @符号 / >命令 / #提交号）", keys: ["⌘", "P"] },
+      { label: "打开命令面板", keys: ["⌘", "⇧", "P"] },
+      { label: "转到当前文件中的符号", keys: ["⌘", "⇧", "O"] },
+      { label: "全局内容搜索", keys: ["⌘", "⇧", "F"] },
+      { label: "下一个 / 上一个搜索命中", keys: ["F4"], alt: ["⇧", "F4"] },
+      { label: "在当前文件或 Diff 中查找", keys: ["⌘", "F"] },
+      { label: "跳到指定行", keys: ["⌃", "G"] },
+      { label: "跳到定义 / 查找所有引用", keys: ["⌘", "点击"], alt: ["⌥", "点击"] },
+      { label: "跳转历史后退 / 前进", keys: ["⌃", "-"], alt: ["⌃", "⇧", "-"] },
+    ],
+  },
+  {
+    title: "改动审阅",
+    items: [
+      { label: "标为已阅并跳到下一个未阅文件", keys: ["R"] },
+      { label: "上一个 / 下一个改动文件", keys: ["["], alt: ["]"] },
+      { label: "上一处 / 下一处改动块", keys: ["P"], alt: ["N"] },
+      { label: "切换差异布局（左右 / 流式 / 上下）", keys: ["M"] },
+      { label: "切换「只看审阅后的修改 / 全部改动」", keys: ["V"] },
+      { label: "评论框中插入修改建议块", keys: ["⌘", "G"] },
+      { label: "暂停或继续实时更新", keys: ["⌘", "⇧", "L"] },
+    ],
+  },
+  {
+    title: "窗口、标签与视图",
+    items: [
+      { label: "切换视图（文件 / 改动 / 搜索 / Git）", keys: ["⌘", "1–4"] },
+      { label: "显示或隐藏侧栏", keys: ["⌘", "B"] },
+      { label: "切换标签页", keys: ["⌃", "Tab"], alt: ["⌘", "⌥", "←/→"] },
+      { label: "重新打开已关闭的标签页", keys: ["⌘", "⇧", "T"] },
+      { label: "切换自动换行 / 逐行追溯", keys: ["⌥", "Z"], alt: ["⌥", "B"] },
+      { label: "保存文件 / 打开项目 / 设置", keys: ["⌘", "S"], alt: ["⌘", ","] },
+    ],
+  },
+];
+
+const WIN_KEY: Record<string, string> = {
+  "⌘": "Ctrl",
+  "⌃": "Ctrl",
+  "⌥": "Alt",
+  "⇧": "Shift",
+};
+
+/** Translate macOS modifier symbols for Windows/Linux displays. */
+export function displayKey(token: string, mac: boolean): string {
+  return mac ? token : (WIN_KEY[token] ?? token);
+}

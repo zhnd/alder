@@ -294,8 +294,11 @@ test("editable diff preserves first keystroke, ignores review shortcuts, and sav
     .$("button=标为已阅")
     .waitForDisplayed({ timeoutMsg: "typing `r` inside diff editor triggered review shortcut" });
 
-  // Switching to "流式" (fluid) layout while dirty must auto-save instead of silently discarding edits
-  await browser.$('button[aria-label="流式"]').click();
+  // Switching to "流式" (fluid) layout via the viewer overflow menu while dirty must auto-save
+  await browser.$('button[aria-label="更多视图操作"]').click();
+  const fluidItem = browser.$('//*[@role="menuitemradio" and contains(., "流式")]');
+  await fluidItem.waitForDisplayed();
+  await fluidItem.click();
   await eventually(
     browser,
     () => (read("a.ts") ?? "").includes("// rn"),

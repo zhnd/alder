@@ -4,7 +4,6 @@ import { queries, type Worktree } from "@/api";
 import { useProjectEntry } from "@/modules/workbench/projects-store";
 import { useIsGit, useWorktree } from "@/modules/workbench/worktree";
 
-import { SHORTCUTS } from "./constants";
 import type { Props } from "./types";
 
 export function useService({ changes }: Props) {
@@ -17,6 +16,5 @@ export function useService({ changes }: Props) {
   const git = useIsGit();
   const branch = git ? (current?.branch ?? current?.head?.slice(0, 7) ?? "") : (worktree ?? "");
   const shownChanges = (changes ?? []).slice(0, 8);
-  const shortcuts = git ? SHORTCUTS : SHORTCUTS.filter((s) => !s.git);
-  return { projectName, current, branch, git, shownChanges, shortcuts };
+  return { projectName, current, branch, git, shownChanges };
 }

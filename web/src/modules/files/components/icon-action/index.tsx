@@ -1,11 +1,10 @@
 import { Button } from "@/components/ui/button";
-import { Kbd } from "@/components/ui/kbd";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
 import type { Props } from "./types";
 
-export function IconAction({ label, keys: hint, pressed, disabled, onClick, children }: Props) {
+export function IconAction({ label, pressed, disabled, onClick, children }: Props) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -24,10 +23,7 @@ export function IconAction({ label, keys: hint, pressed, disabled, onClick, chil
           </Button>
         </span>
       </TooltipTrigger>
-      <TooltipContent className="flex items-center gap-2">
-        {label}
-        {hint && !disabled && <Kbd>{hint}</Kbd>}
-      </TooltipContent>
+      <TooltipContent>{label}</TooltipContent>
     </Tooltip>
   );
 }

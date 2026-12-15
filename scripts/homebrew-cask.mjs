@@ -65,8 +65,6 @@ const cask = `cask "alder" do
   caveats <<~EOS
     Alder is not notarized by Apple. If macOS blocks opening the app, run:
       xattr -dr com.apple.quarantine /Applications/Alder.app
-    Or install with --no-quarantine:
-      brew install --cask --no-quarantine ${opts.tap}/alder
   EOS
 
   zap trash: [

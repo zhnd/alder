@@ -11,6 +11,7 @@ import {
   INDICATOR_OPTIONS,
   INLINE_OPTIONS,
   INTENSITY_OPTIONS,
+  PROMPT_FORMAT_OPTIONS,
 } from "../../constants";
 import { SettingRow } from "../setting-row";
 import { SettingsSection } from "../settings-section";
@@ -20,6 +21,7 @@ export function DiffSection() {
   const {
     diffStyle,
     fileView,
+    promptFormat,
     ignoreWhitespace,
     context,
     contexts,
@@ -29,6 +31,7 @@ export function DiffSection() {
     intensity,
     setDiffStyle,
     setFileView,
+    setPromptFormat,
     setIgnoreWhitespace,
     setContext,
     setInline,
@@ -79,6 +82,9 @@ export function DiffSection() {
       </SettingRow>
       <SettingRow label="改动文件列表" description="改动视图、提交详情和分支对比里的改动文件，按路径平铺或按目录成树">
         <Segmented label="改动文件列表" value={fileView} options={FILE_VIEW_OPTIONS} onChange={setFileView} />
+      </SettingRow>
+      <SettingRow label="提示词格式" description="复制审阅评论发给 coding agent 时使用的导出格式">
+        <Segmented label="提示词格式" value={promptFormat} options={PROMPT_FORMAT_OPTIONS} onChange={setPromptFormat} />
       </SettingRow>
     </SettingsSection>
   );

@@ -1,8 +1,5 @@
 "use client";
 
-import { Fragment } from "react";
-
-import { Kbd, KbdGroup } from "@/components/ui/kbd";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 
@@ -18,7 +15,7 @@ import { useService } from "./use-service";
  */
 export function Welcome(props: Props) {
   const { changes, recent, onOpen, onOpenChange } = props;
-  const { projectName, current, branch, git, shownChanges, shortcuts } = useService(props);
+  const { projectName, current, branch, git, shownChanges } = useService(props);
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <article className="mx-auto max-w-[36rem] px-10 pt-[12vh] pb-20">
@@ -78,23 +75,6 @@ export function Welcome(props: Props) {
             ))}
           </WelcomeSection>
         )}
-
-        <WelcomeSection title="快捷键">
-          <dl className="grid grid-cols-[7rem_1fr] gap-y-2.5 pt-1 text-[14px]">
-            {shortcuts.map((s) => (
-              <Fragment key={s.label}>
-                <dt>
-                  <KbdGroup>
-                    {s.keys.map((k) => (
-                      <Kbd key={k}>{k}</Kbd>
-                    ))}
-                  </KbdGroup>
-                </dt>
-                <dd className="text-foreground/75">{s.label}</dd>
-              </Fragment>
-            ))}
-          </dl>
-        </WelcomeSection>
       </article>
     </div>
   );

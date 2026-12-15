@@ -32,7 +32,7 @@ export function EmptyWorkspace(props: EmptyWorkspaceProps) {
           </h1>
           <p className="mt-4 text-[15px] leading-[1.75] text-muted-foreground">
             Alder 打开一个 git 仓库的所有工作区，实时列出每个工作区里改动的文件、提交和分支；不是 git
-            仓库的文件夹也能打开，浏览文件和搜索内容。它只读不写，从不改动你的文件。
+            仓库的文件夹也能打开，浏览文件和搜索内容。它从不改动 .git 状态，只在你主动保存或操作文件树时修改工作区文件。
           </p>
 
           {has && (

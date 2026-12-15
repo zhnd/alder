@@ -62,19 +62,6 @@ export function CommitFileDiff(props: Props) {
         </>
       )}
       <div className="ml-auto flex shrink-0 items-center gap-1">
-        {files.length > 1 && index >= 0 && (
-          <>
-            <StripButton label="上一个文件" keys="[" onClick={() => step(-1)} disabled={index === 0}>
-              <ChevronLeft className="size-3.5" />
-            </StripButton>
-            <span className="min-w-14 text-center text-[11.5px] text-muted-foreground tabular-nums">
-              {index + 1} / {files.length}
-            </span>
-            <StripButton label="下一个文件" keys="]" onClick={() => step(1)} disabled={index === files.length - 1}>
-              <ChevronRight className="size-3.5" />
-            </StripButton>
-          </>
-        )}
         {file && file.status !== "D" && (
           <StripButton label="查看这个版本的完整文件" onClick={() => onOpenRevision(sha, path)}>
             <FileCode2 className="size-3.5" />
@@ -87,6 +74,20 @@ export function CommitFileDiff(props: Props) {
           <X className="size-3.5" />
         </StripButton>
       </div>
+    </div>
+  );
+
+  const leading = files.length > 1 && index >= 0 && (
+    <div className="flex shrink-0 items-center gap-0.5 text-[12.5px] text-muted-foreground">
+      <StripButton label="上一个文件" onClick={() => step(-1)} disabled={index === 0}>
+        <ChevronLeft className="size-3.5" />
+      </StripButton>
+      <span className="px-1 tabular-nums">
+        <span className="text-foreground">{index + 1}</span> / {files.length}
+      </span>
+      <StripButton label="下一个文件" onClick={() => step(1)} disabled={index === files.length - 1}>
+        <ChevronRight className="size-3.5" />
+      </StripButton>
     </div>
   );
 
@@ -122,6 +123,7 @@ export function CommitFileDiff(props: Props) {
           <FileCommentsBanner worktree={worktree} path={path} />
         </>
       }
+      leading={leading || undefined}
       actions={actions}
       comments={
         comments

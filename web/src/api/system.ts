@@ -5,10 +5,11 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
+import type { FontFaceInfo } from "@/generated/FontFaceInfo";
 import type { FontFamily } from "@/generated/FontFamily";
 import type { UpdateState } from "@/generated/UpdateState";
 
-import { call } from "./client";
+import { call, schemeUrl } from "./client";
 
 export const systemApi = {
   /** The system's folder dialog; null when cancelled. */
@@ -17,6 +18,10 @@ export const systemApi = {
   reveal: (worktree: string, path: string) => call<void>("reveal", { worktree, path }),
   /** The installed font families. */
   fonts: () => call<FontFamily[]>("fonts"),
+  /** Loadable faces for one installed font family (to inject `@font-face` into WKWebView). */
+  fontFaces: (family: string) => call<FontFaceInfo[]>("font_faces", { family }),
+  /** URL for one local font face served over the `alder://` scheme. */
+  fontUrl: (family: string, index: number) => schemeUrl("font", { family, index: String(index) }),
   /** Open a web page in the browser, or a file in the editor (`vscode://…`). */
   openUrl: (url: string) => openUrl(url),
   /** The next version: the app looks for it and downloads it on its own. */

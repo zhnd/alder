@@ -207,8 +207,17 @@ test("comments lifecycle: file comment, general note, copy to sent, and resolve"
   // Add a file-level comment on a.txt
   await browser.$('button[aria-label="添加文件整体意见"]').click();
   await typeInTextarea(browser, 'textarea[aria-label="评论内容"]', "Check edge cases");
-  await browser.$("button=评论").click();
+  await browser.$('button[data-slot="button"]=评论').click();
   await browser.$("p=Check edge cases").waitForDisplayed();
+
+  // Configure prompt format to "@引用" in Settings -> 差异 before copying
+  await browser.$('button[aria-label="设置"]').click();
+  await browser.$('[role="dialog"]').waitForDisplayed();
+  await browser.$("button=差异").click();
+  await browser.$("button=@引用").waitForDisplayed();
+  await browser.$("button=@引用").click();
+  await browser.$('[data-slot="dialog-close"]').click();
+  await browser.$('[data-slot="dialog-content"]').waitForDisplayed({ reverse: true });
 
   // Open CommentsPanel and wait for Radix Popper positioning to settle on-screen
   const trigger = browser.$('button[aria-label="1 条评论"]');
@@ -244,7 +253,6 @@ test("comments lifecycle: file comment, general note, copy to sent, and resolve"
     });
   });
 
-  await browser.$("button=@引用").click();
   await browser.$("button=复制为提示词，发给 agent").click();
 
   // Comments move from Pending -> Sent (awaiting verification), not deleted
@@ -262,7 +270,7 @@ test("comments lifecycle: file comment, general note, copy to sent, and resolve"
   // Agent edits the commented file on disk: CommentsPanel should surface "文件已改" and round grouping
   write("a.txt", "after\nagent-fix\n");
 
-  // Open CommentsPanel (auto-selects 待验 tab), verify round 1 + addressed signal, and resolve all
+  // Open CommentsPanel (auto-selects 待验 tab), dock it into the Changes sidebar, verify round 1 + addressed signal, and resolve all
   await sentTrigger.click();
   await browser.waitUntil(
     () =>
@@ -274,6 +282,8 @@ test("comments lifecycle: file comment, general note, copy to sent, and resolve"
       }),
     { timeout: 5_000, timeoutMsg: "Sent CommentsPanel popover did not position on screen" },
   );
+  await browser.$('button[aria-label="在侧栏中打开评论"]').click();
+  await browser.$('[data-slot="popover-content"]').waitForDisplayed({ reverse: true });
   await browser.$("span=文件已改").waitForDisplayed({
     timeout: 10_000,
     timeoutMsg: "agent edit on a.txt did not mark sent comment as addressed",
@@ -284,4 +294,7 @@ test("comments lifecycle: file comment, general note, copy to sent, and resolve"
   });
   // Active file comment banner hides resolved comments from code view
   await browser.$("p=Check edge cases").waitForDisplayed({ reverse: true });
+  // Switch sidebar back to changed files tab
+  await browser.$('//*[@aria-label="改动侧栏视图"]//*[@role="tab" and contains(., "改动")]').click();
+  await browser.$('div[role="listbox"][aria-label="改动的文件"]').waitForDisplayed();
 });

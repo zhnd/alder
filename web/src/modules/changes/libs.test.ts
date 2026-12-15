@@ -4,6 +4,7 @@ import type { FileDiffMetadata } from "@pierre/diffs";
 import type { Change } from "@/api";
 
 import {
+  applySuggestion,
   buildChangeTree,
   filterChanges,
   flattenChangeTree,
@@ -143,4 +144,17 @@ test("splitSuggestions, suggestionBlock, linesOf, and stillReads", () => {
   assert.equal(linesOf(fakeDiff, "additions", 2, 3), "two\nthree\n");
   assert.equal(stillReads(fakeDiff, "additions", { start: 2, end: 3, code: "two\r\nthree\r\n" }), true);
   assert.equal(stillReads(fakeDiff, "deletions", { start: 1, end: 1, code: "changed" }), false);
+});
+
+test("applySuggestion replaces relocated lines, handles deletions, preserves CRLF, and rejects mismatches", () => {
+  // Exact replacement preserving trailing newline
+  assert.equal(applySuggestion("a\nb\nc\n", { start: 2, code: "b\n" }, "B1\nB2"), "a\nB1\nB2\nc\n");
+  // Relocates when lines shifted down
+  assert.equal(applySuggestion("header\na\nb\nc\n", { start: 2, code: "b\n" }, "B"), "header\na\nB\nc\n");
+  // Empty replacement deletes the lines
+  assert.equal(applySuggestion("a\nb\nc\n", { start: 2, code: "b\n" }, ""), "a\nc\n");
+  // Preserves CRLF and missing trailing newline
+  assert.equal(applySuggestion("a\r\nb\r\nc", { start: 2, code: "b\n" }, "B"), "a\r\nB\r\nc");
+  // Returns null if disk code no longer matches
+  assert.equal(applySuggestion("a\nchanged\nc\n", { start: 2, code: "b\n" }, "B"), null);
 });

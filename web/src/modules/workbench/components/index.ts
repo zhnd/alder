@@ -11,7 +11,6 @@ export { ProjectAvatar } from "./project-avatar";
 export { ProjectInitial } from "./project-initial";
 export { ProjectMissing } from "./project-missing";
 export { ProjectPicker } from "./project-picker";
-export { ProjectTabs } from "./project-tabs";
 export { Shell } from "./shell";
 export { Tip } from "./tip";
 export { TitleBar } from "./title-bar";

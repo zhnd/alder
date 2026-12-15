@@ -3,12 +3,17 @@
 import type { DiffLineAnnotation, FileDiffMetadata } from "@pierre/diffs";
 import { Editor as CodeEditor } from "@pierre/diffs/edit";
 import { CodeView, type CodeViewAnnotationArgs, type CodeViewDiffItem, EditProvider } from "@pierre/diffs/react";
-import { ArrowDown, ArrowUp, Info, Pencil, Pilcrow, Undo2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Info, Pencil, Undo2 } from "lucide-react";
 import type { ComponentProps } from "react";
 
-import { Segmented } from "@/components/segmented";
 import { Button } from "@/components/ui/button";
-import { DropdownMenuCheckboxItem } from "@/components/ui/dropdown-menu";
+import {
+  DropdownMenuCheckboxItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+} from "@/components/ui/dropdown-menu";
 import { codeOptions } from "@/lib/highlight";
 import type { Preferences } from "@/lib/state/preferences";
 import { cn } from "@/lib/utils";
@@ -23,7 +28,7 @@ import { DIFF_LAYOUTS } from "./constants";
 import type { Props } from "./types";
 import { useService } from "./use-service";
 
-export { COMMIT_DIFF_LAYOUTS } from "./constants";
+export { DIFF_LAYOUTS } from "./constants";
 export type { DiffComments, DiffSource } from "./types";
 export { useDiffStyle } from "./use-service";
 
@@ -32,7 +37,8 @@ const createCodeEditor: ComponentProps<typeof EditProvider>["createEditor"] = (t
   new CodeEditor(type, options, key);
 
 export function DiffViewer(props: Props) {
-  const { path, worktree, banner, leading, actions, modeSwitch, comments, placeholder, primary, reviewMode } = props;
+  const { path, worktree, banner, leading, actions, modeSwitch, comments, placeholder, primary, hideViewControls } =
+    props;
   const {
     handle,
     setScroller,
@@ -62,6 +68,8 @@ export function DiffViewer(props: Props) {
     indicators,
     q,
     items,
+    selectedLines,
+    onLineSelected,
     onGutterUtilityClick,
     reason,
     image,
@@ -91,12 +99,27 @@ export function DiffViewer(props: Props) {
     </div>
   );
 
-  const layoutOptions = reviewMode
-    ? DIFF_LAYOUTS.map((opt) => ({
-        ...opt,
-        hint: `${"hint" in opt ? opt.hint : opt.label}（按 M 切换）`,
-      }))
-    : DIFF_LAYOUTS;
+  const diffMoreMenu = !hideViewControls ? (
+    <>
+      {!image && (
+        <>
+          <DropdownMenuLabel>差异布局</DropdownMenuLabel>
+          <DropdownMenuRadioGroup value={style} onValueChange={(v) => setStyle(v as Preferences["diffStyle"])}>
+            {DIFF_LAYOUTS.map((opt) => (
+              <DropdownMenuRadioItem key={opt.value} value={opt.value}>
+                <opt.icon className="size-3.5 text-muted-foreground" />
+                {opt.label}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+          <DropdownMenuSeparator />
+        </>
+      )}
+      <DropdownMenuCheckboxItem checked={ignoreWhitespace} onCheckedChange={toggleIgnoreWhitespace}>
+        忽略空白（git diff -w）
+      </DropdownMenuCheckboxItem>
+    </>
+  ) : undefined;
 
   return (
     <>
@@ -104,18 +127,13 @@ export function DiffViewer(props: Props) {
       <ViewerHeader
         worktree={worktree}
         path={path}
-        line={stops[Math.max(at, 0)]?.line ?? null}
+        line={selectedLines?.start ?? stops[Math.max(at, 0)]?.line ?? null}
+        lines={selectedLines}
+        hideLineHistory
         hideBlame
+        hideWrap={hideViewControls}
         primary={primary}
-        compactActions={reviewMode}
-        moreActive={ignoreWhitespace}
-        moreMenu={
-          reviewMode ? (
-            <DropdownMenuCheckboxItem checked={ignoreWhitespace} onCheckedChange={toggleIgnoreWhitespace}>
-              忽略空白（git diff -w）
-            </DropdownMenuCheckboxItem>
-          ) : undefined
-        }
+        moreMenu={diffMoreMenu}
         leading={leading}
         modeSwitch={modeSwitch}
       >
@@ -129,13 +147,13 @@ export function DiffViewer(props: Props) {
         )}
         {stops.length > 0 && (
           <span className="ml-0.5 flex items-center">
-            <IconAction label="上一处改动" keys={reviewMode ? "P / ⇧F7" : "⇧F7"} onClick={() => go(-1)}>
+            <IconAction label="上一处改动" onClick={() => go(-1)}>
               <ArrowUp className="size-3.5" />
             </IconAction>
             <span className="min-w-9 text-center text-[11.5px] text-muted-foreground tabular-nums">
               {at < 0 ? stops.length : `${at + 1}/${stops.length}`}
             </span>
-            <IconAction label="下一处改动" keys={reviewMode ? "N / F7" : "F7"} onClick={() => go(1)}>
+            <IconAction label="下一处改动" onClick={() => go(1)}>
               <ArrowDown className="size-3.5" />
             </IconAction>
             {canRevertHunk && (
@@ -174,7 +192,7 @@ export function DiffViewer(props: Props) {
             type="button"
             onClick={save}
             className="flex h-6 items-center gap-1 rounded-md px-1.5 text-[12.5px] text-signal hover:bg-chrome-hover"
-            title="保存（⌘S）"
+            title="保存"
           >
             未保存
           </button>
@@ -197,20 +215,6 @@ export function DiffViewer(props: Props) {
           >
             <Pencil className="size-3.5" />
           </IconAction>
-        )}
-        {(!reviewMode || ignoreWhitespace) && (
-          <IconAction label="忽略空白（git diff -w）" pressed={ignoreWhitespace} onClick={toggleIgnoreWhitespace}>
-            <Pilcrow className="size-3.5" />
-          </IconAction>
-        )}
-        {!image && (
-          <Segmented
-            label="对比布局"
-            iconOnly
-            value={style}
-            options={layoutOptions}
-            onChange={(v) => setStyle(v as Preferences["diffStyle"])}
-          />
         )}
         {actions && (
           <>
@@ -302,6 +306,7 @@ export function DiffViewer(props: Props) {
                   hunkSeparators: "line-info",
                   expansionLineCount: 20,
                   enableLineSelection: true,
+                  onLineSelected,
                   onTokenClick: tokenClickOption(path, goToDefinition, findReferences),
                 }}
               />

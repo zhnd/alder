@@ -2,7 +2,13 @@
 
 import { GitBranch, History, Lock, MessageSquare, X } from "lucide-react";
 
-import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "@/components/ui/context-menu";
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from "@/components/ui/context-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
@@ -18,7 +24,8 @@ import { useService } from "./use-service";
  * and stale-review counts at zero git cost.
  */
 export function WorktreeTabs(props: WorktreeTabsProps) {
-  const { tabs, worktree, changeCount, strip, select, closeTab, closeOthers } = useService(props);
+  const { tabs, worktree, changeCount, strip, select, editor, copyPath, revealFinder, closeTab, closeOthers } =
+    useService(props);
   const closable = tabs.length > 1;
 
   return (
@@ -134,7 +141,13 @@ export function WorktreeTabs(props: WorktreeTabsProps) {
                 )}
               </div>
             </ContextMenuTrigger>
-            <ContextMenuContent>
+            <ContextMenuContent className="w-48">
+              <ContextMenuItem onSelect={() => copyPath(w.path)}>复制工作区路径</ContextMenuItem>
+              {!w.gone && <ContextMenuItem onSelect={() => revealFinder(w.path)}>在 Finder 中显示</ContextMenuItem>}
+              {!w.gone && editor && (
+                <ContextMenuItem onSelect={() => editor.open(w.path)}>{editor.label}</ContextMenuItem>
+              )}
+              <ContextMenuSeparator />
               <ContextMenuItem disabled={!closable} onSelect={() => closeTab(w.path)}>
                 关闭
               </ContextMenuItem>

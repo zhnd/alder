@@ -3,6 +3,7 @@ import {
   Columns2,
   FolderTree,
   GitCompareArrows,
+  Keyboard,
   List,
   Monitor,
   Moon,
@@ -20,6 +21,7 @@ export const SECTIONS = [
   { id: "font", label: "字体", icon: Type },
   { id: "editor", label: "编辑器", icon: Code },
   { id: "diff", label: "差异", icon: GitCompareArrows },
+  { id: "shortcuts", label: "快捷键", icon: Keyboard },
 ] as const satisfies readonly { id: string; label: string; icon: ComponentType<{ className?: string }> }[];
 
 export type SectionId = (typeof SECTIONS)[number]["id"];
@@ -37,18 +39,16 @@ export type SlotConfig = {
   generic: string;
   /** Offer only monospaced installed fonts unless asked for all. */
   monoOnly: boolean;
-  /** The font used when none is chosen (stored as ""): a bundled name or a system value. */
+  /** The font used when none is chosen (stored as ""): a system generic value. */
   fallback: string;
-  bundled: readonly string[];
   system: readonly FontOption[];
   common: readonly FontOption[];
 };
 
 /**
  * What each font setting offers, before the machine's own fonts:
- * - bundled: the iA Writer fonts shipped with Alder
- * - fallback: the default, stored as "" (the system font for text, iA Writer Mono for code)
- * - system: the system's own fonts (SF, New York on macOS), reachable only by
+ * - fallback: the default, stored as "" (the system font for text, system monospace for code)
+ * - system: the system's own fonts (SF, New York, SF Mono on macOS), reachable only by
  *   generic names: browsers do not give pages them by name
  * - common: fonts offered by name while the machine's list cannot be read
  *   (not allowed yet, or a browser without Local Font Access)
@@ -60,7 +60,6 @@ export const FONT_SLOTS = {
     generic: "sans-serif",
     monoOnly: false,
     fallback: "system-ui",
-    bundled: ["iA Writer Quattro", "iA Writer Duo"],
     system: [{ value: "system-ui", label: "系统字体" }],
     common: [
       { value: "PingFang SC", label: "苹方" },
@@ -75,7 +74,6 @@ export const FONT_SLOTS = {
     generic: "serif",
     monoOnly: false,
     fallback: "system-ui",
-    bundled: ["iA Writer Quattro", "iA Writer Duo", "iA Writer Mono"],
     system: [
       { value: "system-ui", label: "系统字体" },
       { value: "ui-serif", label: "系统衬线字体" },
@@ -93,8 +91,7 @@ export const FONT_SLOTS = {
     name: "代码字体",
     generic: "monospace",
     monoOnly: true,
-    fallback: "iA Writer Mono",
-    bundled: ["iA Writer Mono"],
+    fallback: "ui-monospace",
     system: [{ value: "ui-monospace", label: "系统等宽字体" }],
     common: [
       { value: "Menlo" },
@@ -141,6 +138,12 @@ export const DIFF_STYLE_OPTIONS = [
 export const FILE_VIEW_OPTIONS = [
   { value: "list", label: "列表", icon: List },
   { value: "tree", label: "树", icon: FolderTree },
+] as const;
+
+export const PROMPT_FORMAT_OPTIONS = [
+  { value: "zh", label: "中文" },
+  { value: "en", label: "English" },
+  { value: "compact", label: "@引用" },
 ] as const;
 
 export const INLINE_OPTIONS = [

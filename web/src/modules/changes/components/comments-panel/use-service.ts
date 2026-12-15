@@ -1,13 +1,17 @@
 import { useQueryClient } from "@tanstack/react-query";
+import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 
 import { api, type Change, keys } from "@/api";
-import { type PromptFormat, usePreferences } from "@/lib/state/preferences";
+import { useNavigate } from "@/lib/state/location";
+import { usePreferences } from "@/lib/state/preferences";
 import { useDiffNav } from "@/modules/files/diff-nav-store";
 import { useOpenFile } from "@/modules/files/navigation";
+import { useSideBar } from "@/modules/workbench/side-bar-store";
 import { useOpenWorktree } from "@/modules/workbench/worktree";
 
+import { useChangesView } from "../../changes-view-store";
 import { commentsPrompt, sortComments } from "../../comment-prompt";
 import {
   type CommentStatus,
@@ -20,8 +24,10 @@ import {
 } from "../../comments-store";
 import { useReview } from "../../navigation";
 
-export function useService() {
+export function useService(docked = false) {
   const worktree = useOpenWorktree();
+  const pathname = usePathname();
+  const navigate = useNavigate();
   const qc = useQueryClient();
   const comments = useComments(worktree);
   const add = useCommentsStore((s) => s.add);
@@ -35,11 +41,16 @@ export function useService() {
   const restore = useCommentsStore((s) => s.restore);
 
   const promptFormat = usePreferences((s) => s.promptFormat);
-  const setPreference = usePreferences((s) => s.set);
-  const setPromptFormat = (fmt: PromptFormat) => setPreference("promptFormat", fmt);
 
   const review = useReview();
   const openFile = useOpenFile();
+
+  const dockInSidebar = () => {
+    setOpen(false);
+    useChangesView.getState().setSidebarTab(worktree, "comments");
+    useSideBar.getState().show();
+    if (pathname !== "/changes") navigate({}, "/changes");
+  };
 
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<CommentStatus>("pending");
@@ -209,14 +220,14 @@ export function useService() {
 
   const showFile = (path: string) => {
     if (!path) return;
-    setOpen(false);
+    if (!docked) setOpen(false);
     if (isChangedFile(path)) review(path);
     else openFile(path);
   };
 
   const showComment = (comment: ReviewComment) => {
     if (!comment.path) return;
-    setOpen(false);
+    if (!docked) setOpen(false);
     if (isChangedFile(comment.path)) {
       if (comment.start > 0) useDiffNav.getState().jumpTo(comment.path, comment.start, comment.side);
       review(comment.path, comment.side === "additions" ? "changes" : "staged");
@@ -248,8 +259,7 @@ export function useService() {
     writingGeneral,
     setWritingGeneral,
     saveGeneral,
-    promptFormat,
-    setPromptFormat,
+    dockInSidebar,
     copyPending,
     copySent,
     copyRound,

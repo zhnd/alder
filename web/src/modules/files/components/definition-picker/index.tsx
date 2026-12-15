@@ -30,7 +30,7 @@ export function DefinitionPicker() {
             size="sm"
             onClick={onFindReferences}
             className="ml-auto h-6 gap-1 px-2 text-[12px] text-muted-foreground hover:text-foreground"
-            title="在全局搜索中查找此符号的所有引用（也可直接 ⌥+点击 标识符）"
+            title="在全局搜索中查找此符号的所有引用"
           >
             <Search className="size-3" />
             查找所有引用

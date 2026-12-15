@@ -12,12 +12,10 @@ import {
   History,
   MessageSquarePlus,
   MessageSquareWarning,
-  X,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
-import { Kbd, KbdGroup } from "@/components/ui/kbd";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { relTime } from "@/lib/time";
 import { cn } from "@/lib/utils";
@@ -66,8 +64,6 @@ export function ChangeReview() {
     onAddFileComment,
     comments,
     outdated,
-    showTip,
-    dismissTip,
   } = useService();
 
   if (!changes) return <Loading />;
@@ -122,13 +118,7 @@ export function ChangeReview() {
             <ChevronLeft className="size-3.5" />
           </Button>
         </TooltipTrigger>
-        <TooltipContent className="flex items-center gap-2">
-          上一个改动文件
-          <KbdGroup>
-            <Kbd>[</Kbd>
-            <Kbd>⌥↑</Kbd>
-          </KbdGroup>
-        </TooltipContent>
+        <TooltipContent>上一个改动文件</TooltipContent>
       </Tooltip>
       <span className="px-1 tabular-nums">
         <span className="text-foreground">{index >= 0 ? index + 1 : "–"}</span> / {count}
@@ -146,13 +136,7 @@ export function ChangeReview() {
             <ChevronRight className="size-3.5" />
           </Button>
         </TooltipTrigger>
-        <TooltipContent className="flex items-center gap-2">
-          下一个改动文件
-          <KbdGroup>
-            <Kbd>]</Kbd>
-            <Kbd>⌥↓</Kbd>
-          </KbdGroup>
-        </TooltipContent>
+        <TooltipContent>下一个改动文件</TooltipContent>
       </Tooltip>
     </div>
   );
@@ -175,10 +159,7 @@ export function ChangeReview() {
             {isReviewed ? "已审阅" : "标为已阅"}
           </Button>
         </TooltipTrigger>
-        <TooltipContent className="flex items-center gap-2">
-          {isReviewed ? "取消已审阅标记" : "标记为已审阅并跳到下一个未阅文件"}
-          <Kbd>R</Kbd>
-        </TooltipContent>
+        <TooltipContent>{isReviewed ? "取消已审阅标记" : "标记为已审阅并跳到下一个未阅文件"}</TooltipContent>
       </Tooltip>
       <Tooltip>
         <TooltipTrigger asChild>
@@ -244,81 +225,56 @@ export function ChangeReview() {
     </details>
   );
 
-  const staleBanner = isStale && (
-    <div className="flex h-9 shrink-0 items-center gap-2 border-b border-border/70 px-4 text-[12.5px] text-muted-foreground">
-      <History className="size-3.5 shrink-0 text-caution" />
-      <span className="truncate">
-        {reviewedAt === null
-          ? "审阅后 agent 又改过这个文件"
-          : sinceReview
-            ? `只显示审阅（${relTime(reviewedAt / 1000)}）之后 agent 的修改`
-            : `审阅（${relTime(reviewedAt / 1000)}）后 agent 又改过这个文件`}
-      </span>
-      {reviewedAt !== null && (
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <button
-              type="button"
-              onClick={() => setWholeChange(sinceReview)}
-              className="shrink-0 rounded px-1.5 py-0.5 text-signal hover:bg-chrome-hover"
-            >
-              {sinceReview ? (part ? "查看全部未暂存的改动" : "查看相对 HEAD 的全部改动") : "只看审阅后的修改"}
-            </button>
-          </TooltipTrigger>
-          <TooltipContent className="flex items-center gap-2">
-            切换
-            <Kbd>V</Kbd>
-          </TooltipContent>
-        </Tooltip>
-      )}
-    </div>
-  );
+  const partPrefix = part === "staged" ? "暂存区相对 HEAD · " : part === "unstaged" ? "工作区相对暂存区 · " : "";
 
-  const checkpointBanner = checkpointId && checkpoint && (
-    <div className="flex h-8 shrink-0 items-center gap-2 border-b border-border/70 bg-signal-soft/45 px-4 text-[12.5px] text-muted-foreground">
-      <Flag className="size-3.5 shrink-0 text-signal" />
-      <span className="truncate">
-        正查看自检查点 <strong className="font-medium text-foreground">「{checkpoint.label}」</strong>（
-        {relTime(Math.floor(checkpoint.created_at / 1000))}）以来的改动
-      </span>
-      <button
-        type="button"
-        onClick={exitCheckpoint}
-        className="ml-auto shrink-0 rounded px-1.5 py-0.5 text-signal hover:bg-chrome-hover"
-      >
-        回到相对 HEAD
-      </button>
-    </div>
-  );
-
-  const partBanner = !checkpointId && part && !sinceReview && (
-    <div className="flex h-8 shrink-0 items-center gap-2 border-b border-border/70 px-4 text-[12.5px] text-muted-foreground">
-      <GitCompareArrows className="size-3.5 shrink-0" />
-      <span className="truncate">
-        {part === "staged"
-          ? "暂存的改动：暂存区相对 HEAD（这个文件还有未暂存的改动）"
-          : "未暂存的改动：工作区相对暂存区（这个文件还有暂存的改动）"}
-      </span>
-    </div>
-  );
-
-  const reviewTip = showTip && !fold && (
-    <div className="flex h-8 shrink-0 items-center gap-2 border-b border-border/70 bg-chrome-hover/50 px-4 text-[12px] text-muted-foreground">
-      <MessageSquarePlus className="size-3.5 shrink-0 text-signal" />
-      <span className="truncate">
-        悬停行号点击 <strong className="font-medium text-foreground">+</strong>（可拖拽多行）写给 agent 的评论 ·{" "}
-        <Kbd>R</Kbd> 标为已阅 · <Kbd>N</Kbd> / <Kbd>P</Kbd> 跳改动 · <Kbd>M</Kbd> 切布局
-      </span>
-      <button
-        type="button"
-        aria-label="关闭提示"
-        onClick={dismissTip}
-        className="ml-auto flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-chrome-active hover:text-foreground"
-      >
-        <X className="size-3" />
-      </button>
-    </div>
-  );
+  // At most one contextual status strip above the diff (checkpoint > stale > staged/unstaged split)
+  const statusBanner =
+    checkpointId && checkpoint ? (
+      <div className="flex h-8 shrink-0 items-center gap-2 border-b border-border/70 bg-signal-soft/45 px-4 text-[12.5px] text-muted-foreground">
+        <Flag className="size-3.5 shrink-0 text-signal" />
+        <span className="truncate">
+          正查看自检查点 <strong className="font-medium text-foreground">「{checkpoint.label}」</strong>（
+          {relTime(Math.floor(checkpoint.created_at / 1000))}）以来的改动
+        </span>
+        <button
+          type="button"
+          onClick={exitCheckpoint}
+          className="ml-auto shrink-0 rounded px-1.5 py-0.5 text-signal hover:bg-chrome-hover"
+        >
+          回到相对 HEAD
+        </button>
+      </div>
+    ) : isStale ? (
+      <div className="flex h-8 shrink-0 items-center gap-2 border-b border-border/70 px-4 text-[12.5px] text-muted-foreground">
+        <History className="size-3.5 shrink-0 text-caution" />
+        <span className="truncate">
+          {!sinceReview && partPrefix}
+          {reviewedAt === null
+            ? "审阅后 agent 又改过这个文件"
+            : sinceReview
+              ? `只显示审阅（${relTime(reviewedAt / 1000)}）之后 agent 的修改`
+              : `审阅（${relTime(reviewedAt / 1000)}）后 agent 又改过这个文件`}
+        </span>
+        {reviewedAt !== null && (
+          <button
+            type="button"
+            onClick={() => setWholeChange(sinceReview)}
+            className="ml-auto shrink-0 rounded px-1.5 py-0.5 text-signal hover:bg-chrome-hover"
+          >
+            {sinceReview ? (part ? "查看全部未暂存的改动" : "查看相对 HEAD 的全部改动") : "只看审阅后的修改"}
+          </button>
+        )}
+      </div>
+    ) : part ? (
+      <div className="flex h-8 shrink-0 items-center gap-2 border-b border-border/70 px-4 text-[12.5px] text-muted-foreground">
+        <GitCompareArrows className="size-3.5 shrink-0" />
+        <span className="truncate">
+          {part === "staged"
+            ? "暂存的改动：暂存区相对 HEAD（这个文件还有未暂存的改动）"
+            : "未暂存的改动：工作区相对暂存区（这个文件还有暂存的改动）"}
+        </span>
+      </div>
+    ) : null;
 
   const placeholder = fold && (
     <Empty className="border-0">
@@ -344,15 +300,11 @@ export function ChangeReview() {
       source={source}
       editable={part !== "staged" && current.kind !== "deleted"}
       primary
-      reviewMode
       banner={
         <>
-          {checkpointBanner}
-          {partBanner}
-          {!checkpointId && staleBanner}
+          {statusBanner}
           <FileCommentsBanner worktree={worktree} path={current.path} />
           {outdatedList}
-          {reviewTip}
         </>
       }
       placeholder={placeholder || undefined}

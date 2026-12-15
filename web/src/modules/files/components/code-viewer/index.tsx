@@ -100,7 +100,7 @@ export function CodeViewer(props: Props) {
               type="button"
               onClick={save}
               className="flex h-6 items-center gap-1 rounded-md px-1.5 text-[12.5px] text-signal hover:bg-chrome-hover"
-              title="保存（⌘S）"
+              title="保存"
             >
               未保存
             </button>

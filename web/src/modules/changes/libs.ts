@@ -247,3 +247,26 @@ export function splitSuggestions(text: string) {
 export function suggestionBlock(code: string) {
   return `\`\`\`suggestion\n${code.replace(/\n$/, "")}\n\`\`\``;
 }
+
+/**
+ * Apply a review comment's ```suggestion block to the current file text.
+ * Locates the exact quoted block (even if shifted), preserves line endings and
+ * trailing newline, and returns null if the quoted code no longer matches.
+ */
+export function applySuggestion(
+  content: string,
+  comment: { start: number; code: string },
+  replacement: string,
+): string | null {
+  const quoted = splitLines(comment.code);
+  if (quoted.length === 0) return null;
+  const lines = splitLines(content);
+  const at = locate(lines, quoted, comment.start);
+  if (at === null) return null;
+  const eol = content.includes("\r\n") ? "\r\n" : "\n";
+  const hadTrailing = content.endsWith("\n");
+  const replLines = replacement === "" ? [] : splitLines(replacement);
+  const nextLines = [...lines.slice(0, at - 1), ...replLines, ...lines.slice(at - 1 + quoted.length)];
+  if (nextLines.length === 0) return "";
+  return nextLines.join(eol) + (hadTrailing ? eol : "");
+}

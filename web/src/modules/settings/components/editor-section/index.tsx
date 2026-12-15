@@ -14,20 +14,10 @@ export function EditorSection() {
     useService();
   return (
     <SettingsSection title="编辑器">
-      <SettingRow
-        label="自动换行"
-        description="长行在代码和差异视图里折行显示，不横向滚动"
-        htmlFor="setting-wrap"
-        keys={["⌥", "Z"]}
-      >
+      <SettingRow label="自动换行" description="长行在代码和差异视图里折行显示，不横向滚动" htmlFor="setting-wrap">
         <Switch id="setting-wrap" checked={wrap} onCheckedChange={setWrap} />
       </SettingRow>
-      <SettingRow
-        label="逐行追溯"
-        description="在文件左侧显示每行最后由哪个提交修改"
-        htmlFor="setting-blame"
-        keys={["⌥", "B"]}
-      >
+      <SettingRow label="逐行追溯" description="在文件左侧显示每行最后由哪个提交修改" htmlFor="setting-blame">
         <Switch id="setting-blame" checked={blame} onCheckedChange={setBlame} />
       </SettingRow>
       <SettingRow

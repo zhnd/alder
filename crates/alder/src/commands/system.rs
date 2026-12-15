@@ -1,6 +1,7 @@
 //! The machine the app runs on: "reveal in Finder" and the installed fonts.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, OnceLock};
 
@@ -41,6 +42,37 @@ pub struct FontFamily {
     name: String,
     /// Every glyph is as wide as the others: offered for code first.
     mono: bool,
+}
+
+/// One loadable face of an installed font family, served over `alder://localhost/font`
+/// so WKWebView can render user-installed fonts (`~/Library/Fonts`) via `@font-face`
+/// despite macOS WebKit's local-font fingerprinting restriction.
+#[derive(Clone, Serialize, ts_rs::TS)]
+#[ts(export)]
+pub struct FontFaceInfo {
+    /// Index into the cached face list for this family.
+    pub index: usize,
+    pub weight: u16,
+    pub italic: bool,
+}
+
+struct StoredFontFace {
+    path: PathBuf,
+    weight: u16,
+    italic: bool,
+    mime: &'static str,
+}
+
+struct FontIndex {
+    families: Vec<FontFamily>,
+    /// Lowercase family name -> deduplicated loadable faces.
+    faces: HashMap<String, Vec<StoredFontFace>>,
+}
+
+static FONT_INDEX: OnceLock<FontIndex> = OnceLock::new();
+
+fn font_index() -> &'static FontIndex {
+    FONT_INDEX.get_or_init(build_font_index)
 }
 
 /// Flush any pending state files (including hot-exit drafts) and exit the app.
@@ -120,33 +152,133 @@ fn apply_app_icon(app: &AppHandle, bytes: &'static [u8]) -> CommandResult<()> {
 /// milliseconds), off the async runtime.
 #[tauri::command]
 pub async fn fonts() -> CommandResult<Vec<FontFamily>> {
-    static FONTS: OnceLock<Vec<FontFamily>> = OnceLock::new();
-    blocking(|| Ok(FONTS.get_or_init(read_fonts).clone())).await
+    blocking(|| Ok(font_index().families.clone())).await
 }
 
-fn read_fonts() -> Vec<FontFamily> {
+/// Loadable font faces for one installed family (for dynamic `@font-face` loading).
+#[tauri::command]
+pub async fn font_faces(family: String) -> CommandResult<Vec<FontFaceInfo>> {
+    blocking(move || {
+        let key = family.trim().to_lowercase();
+        let list = font_index()
+            .faces
+            .get(&key)
+            .map(|faces| {
+                faces
+                    .iter()
+                    .enumerate()
+                    .map(|(index, f)| FontFaceInfo {
+                        index,
+                        weight: f.weight,
+                        italic: f.italic,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        Ok(list)
+    })
+    .await
+}
+
+/// Maximum size for a single local font file served to WebKit (25 MiB).
+const MAX_FONT_BYTES: u64 = 25 * 1024 * 1024;
+
+/// Read one cached local font face's bytes for `alder://localhost/font`.
+/// Only serves files discovered by `fontdb::Database::load_system_fonts`.
+pub(crate) fn read_font_face(family: &str, index: usize) -> Option<(Vec<u8>, &'static str)> {
+    let key = family.trim().to_lowercase();
+    let face = font_index().faces.get(&key)?.get(index)?;
+    let meta = std::fs::metadata(&face.path).ok()?;
+    if meta.len() > MAX_FONT_BYTES {
+        return None;
+    }
+    let bytes = std::fs::read(&face.path).ok()?;
+    Some((bytes, face.mime))
+}
+
+fn font_mime(path: &Path) -> Option<&'static str> {
+    match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+        "woff2" => Some("font/woff2"),
+        "woff" => Some("font/woff"),
+        "otf" => Some("font/otf"),
+        "ttf" => Some("font/ttf"),
+        _ => None,
+    }
+}
+
+fn build_font_index() -> FontIndex {
     let mut db = fontdb::Database::new();
     db.load_system_fonts();
     let mut families: BTreeMap<String, bool> = BTreeMap::new();
+    let mut faces: HashMap<String, Vec<StoredFontFace>> = HashMap::new();
     for face in db.faces() {
-        let Some((name, _)) = face.families.first() else {
+        let Some((primary, _)) = face.families.first() else {
             continue;
         };
         // hidden system fonts (".SF NS") are not meant for pages
-        if name.is_empty() || name.starts_with('.') {
+        if primary.is_empty() || primary.starts_with('.') {
             continue;
         }
-        *families.entry(name.clone()).or_default() |= face.monospaced;
+        *families.entry(primary.clone()).or_default() |= face.monospaced;
+
+        let path = match &face.source {
+            fontdb::Source::File(p) | fontdb::Source::SharedFile(p, _) => p,
+            fontdb::Source::Binary(_) => continue,
+        };
+        let Some(mime) = font_mime(path) else {
+            continue;
+        };
+        let weight = face.weight.0;
+        let italic = matches!(face.style, fontdb::Style::Italic | fontdb::Style::Oblique);
+        for (name, _) in &face.families {
+            if name.is_empty() || name.starts_with('.') {
+                continue;
+            }
+            let entry = faces.entry(name.to_lowercase()).or_default();
+            if !entry
+                .iter()
+                .any(|f| f.weight == weight && f.italic == italic)
+            {
+                entry.push(StoredFontFace {
+                    path: path.clone(),
+                    weight,
+                    italic,
+                    mime,
+                });
+            }
+        }
     }
-    families
-        .into_iter()
-        .map(|(name, mono)| FontFamily { name, mono })
-        .collect()
+    FontIndex {
+        families: families
+            .into_iter()
+            .map(|(name, mono)| FontFamily { name, mono })
+            .collect(),
+        faces,
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{ICON_DARK, ICON_LIGHT};
+    use std::path::Path;
+
+    use super::{ICON_DARK, ICON_LIGHT, font_mime, read_font_face};
+
+    #[test]
+    fn font_mime_matches_supported_extensions() {
+        assert_eq!(
+            font_mime(Path::new("BerkeleyMono-Regular.otf")),
+            Some("font/otf")
+        );
+        assert_eq!(font_mime(Path::new("MonoLisa.TTF")), Some("font/ttf"));
+        assert_eq!(font_mime(Path::new("font.woff2")), Some("font/woff2"));
+        assert_eq!(font_mime(Path::new("Sarasa-SuperTTC.ttc")), None);
+        assert_eq!(font_mime(Path::new("readme.txt")), None);
+    }
+
+    #[test]
+    fn read_font_face_rejects_unknown_family() {
+        assert!(read_font_face("__alder_nonexistent_font_family__", 0).is_none());
+    }
 
     #[test]
     fn embedded_icons_are_valid_pngs() {
