@@ -7,7 +7,11 @@ export type ChangeStatusFilter = "all" | "unreviewed" | "stale" | "commented";
 
 export type ChangeSortOrder = "path" | "recent";
 
+export type ChangesSidebarTab = "files" | "comments";
+
 type ViewState = {
+  /** Which tab the Changes side bar shows: changed files or docked review comments. */
+  sidebarTab: ChangesSidebarTab;
   /** Path filter of the side bar. */
   filter: string;
   /** Status filter chip ("all" | "unreviewed" | "stale" | "commented"). */
@@ -27,6 +31,7 @@ type ViewState = {
 };
 
 const INITIAL: ViewState = {
+  sidebarTab: "files",
   filter: "",
   statusFilter: "all",
   sortOrder: "path",
@@ -39,6 +44,7 @@ const INITIAL: ViewState = {
 
 type ChangesViewStore = {
   byWorktree: Record<string, ViewState>;
+  setSidebarTab: (worktree: string, sidebarTab: ChangesSidebarTab) => void;
   setFilter: (worktree: string, filter: string) => void;
   setStatusFilter: (worktree: string, statusFilter: ChangeStatusFilter) => void;
   setSortOrder: (worktree: string, sortOrder: ChangeSortOrder) => void;
@@ -66,6 +72,8 @@ export const useChangesView = create<ChangesViewStore>()((set, get) => {
   };
   return {
     byWorktree: {},
+    setSidebarTab: (worktree, sidebarTab) =>
+      update(worktree, (v) => (v.sidebarTab === sidebarTab ? null : { ...v, sidebarTab })),
     setFilter: (worktree, filter) => update(worktree, (v) => (v.filter === filter ? null : { ...v, filter })),
     setStatusFilter: (worktree, statusFilter) =>
       update(worktree, (v) => (v.statusFilter === statusFilter ? null : { ...v, statusFilter })),

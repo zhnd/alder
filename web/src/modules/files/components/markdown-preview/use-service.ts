@@ -1,4 +1,4 @@
-import type { MouseEvent } from "react";
+import { type MouseEvent, useEffect, useRef, useState } from "react";
 
 import { api } from "@/api";
 import { useTouches } from "@/modules/workbench/activity";
@@ -11,10 +11,63 @@ import type { Props } from "./types";
 /** A URL with a scheme (`https:`, `mailto:`), or protocol-relative: not a file of the worktree. */
 const EXTERNAL = /^([a-z][a-z0-9+.-]*:|\/\/)/i;
 
+export type TocHeading = { id: string; text: string; level: number };
+
 export function useService({ worktree, path, content }: Props) {
   const openFile = useOpenFile();
   // when each file last changed (change stream): an image's URL changes with its own file
   const touches = useTouches(worktree);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const articleRef = useRef<HTMLElement>(null);
+  const [headings, setHeadings] = useState<TocHeading[]>([]);
+  const [activeId, setActiveId] = useState<string | null>(null);
+
+  const { frontMatter, body } = splitFrontMatter(content);
+
+  // Read rendered heading elements so TOC ids match rehype-slug's exact slugs (including duplicates & CJK).
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-scan headings whenever markdown body changes
+  useEffect(() => {
+    const article = articleRef.current;
+    if (!article) return;
+    const nodes = [...article.querySelectorAll<HTMLElement>("h1[id], h2[id], h3[id], h4[id]")];
+    const items = nodes
+      .map((el) => ({
+        id: el.id,
+        text: (el.textContent ?? "").trim(),
+        level: Number(el.tagName[1]) || 1,
+      }))
+      .filter((h) => h.text.length > 0);
+    setHeadings(items);
+    setActiveId(items[0]?.id ?? null);
+  }, [body]);
+
+  useEffect(() => {
+    const box = scrollRef.current;
+    if (!box || headings.length < 2) return;
+    const onScroll = () => {
+      const top = box.getBoundingClientRect().top + 48;
+      let current = headings[0]?.id ?? null;
+      for (const h of headings) {
+        const el = box.querySelector<HTMLElement>(`#${CSS.escape(h.id)}`);
+        if (el && el.getBoundingClientRect().top <= top) current = h.id;
+        else break;
+      }
+      setActiveId(current);
+    };
+    box.addEventListener("scroll", onScroll, { passive: true });
+    return () => box.removeEventListener("scroll", onScroll);
+  }, [headings]);
+
+  const scrollToHeading = (id: string) => {
+    const box = scrollRef.current;
+    const target = box?.querySelector<HTMLElement>(`#${CSS.escape(id)}`);
+    if (!box || !target) return;
+    box.scrollTo({
+      top: box.scrollTop + target.getBoundingClientRect().top - box.getBoundingClientRect().top - 16,
+      behavior: "smooth",
+    });
+    setActiveId(id);
+  };
 
   /** An image: a file of the worktree through the raw endpoint, anything else as written. */
   const imageSrc = (src: string | undefined) => {
@@ -63,6 +116,17 @@ export function useService({ worktree, path, content }: Props) {
     };
   };
 
-  const { frontMatter, body } = splitFrontMatter(content);
-  return { imageSrc, linkProps, frontMatter, body };
+  const minLevel = headings.reduce((m, h) => Math.min(m, h.level), 4);
+  return {
+    scrollRef,
+    articleRef,
+    headings,
+    minLevel,
+    activeId,
+    scrollToHeading,
+    imageSrc,
+    linkProps,
+    frontMatter,
+    body,
+  };
 }

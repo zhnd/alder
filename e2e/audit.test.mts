@@ -379,3 +379,52 @@ test("Compare view supports arbitrary A..B ref ranges and single-commit diffs su
     { timeout: 5_000, timeoutMsg: "review comment did not render inside CommitFileDiff" },
   );
 });
+
+test("user-installed local fonts load via alder:// in WKWebView while missing fonts still warn", async () => {
+  // Check a real user-installed font on macOS if available (e.g. Berkeley Mono in ~/Library/Fonts)
+  const hasBerkeley =
+    process.platform === "darwin" &&
+    execFileSync("sh", ["-c", 'ls "$HOME/Library/Fonts"/BerkeleyMono-*.otf 2>/dev/null || true']).toString().trim()
+      .length > 0;
+
+  app = await startApp({
+    files: { "a.ts": "export const x = 1;\n" },
+    open: "a.ts",
+    preferences: {
+      codeFont: hasBerkeley ? "Berkeley Mono" : "Menlo",
+      uiFont: "__AlderNoSuchFontXYZ__",
+    },
+  });
+  const { browser } = app;
+
+  await browser.$('button[aria-label="设置"]').waitForDisplayed({ timeout: 30_000 });
+  await browser.$('button[aria-label="设置"]').click();
+  await browser.$('[role="dialog"]').waitForDisplayed();
+  await browser.$("button=字体").click();
+
+  // The nonexistent UI font must still report missing
+  await browser
+    .$("span=这台电脑上找不到这个字体，正在使用默认字体")
+    .waitForDisplayed({ timeout: 5_000, timeoutMsg: "missing font warning did not appear for nonexistent uiFont" });
+
+  // Exactly one missing warning should show (uiFont only; codeFont must be available!)
+  await browser.waitUntil(
+    () =>
+      browser.execute(() => {
+        const matches = [...document.querySelectorAll("span")].filter(
+          (el) => el.textContent === "这台电脑上找不到这个字体，正在使用默认字体",
+        );
+        return matches.length === 1;
+      }),
+    { timeout: 5_000, timeoutMsg: "user-installed codeFont wrongly showed missing-font warning" },
+  );
+
+  if (hasBerkeley) {
+    const loaded = await browser.execute(() =>
+      [...document.fonts].some(
+        (f) => f.family.replace(/^["']|["']$/g, "") === "Berkeley Mono" && f.status === "loaded",
+      ),
+    );
+    assert.equal(loaded, true, "Berkeley Mono was not loaded into document.fonts via alder://");
+  }
+});

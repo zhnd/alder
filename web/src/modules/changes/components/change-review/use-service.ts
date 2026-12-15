@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useEffectEvent, useMemo, useState } from "react";
+import { useEffect, useEffectEvent, useMemo } from "react";
 import { toast } from "sonner";
 
 import { api, keys } from "@/api";
@@ -22,16 +22,6 @@ import { useMarkReviewed } from "../../use-mark-reviewed";
 import { useOpenFileComment, useReviewComments } from "../../use-review-comments";
 import { useVisibleChanges } from "../../use-visible-changes";
 import { isTyping } from "./libs";
-
-const TIP_KEY = "alder:review-tip-dismissed";
-
-function readTipDismissed() {
-  try {
-    return typeof localStorage !== "undefined" && localStorage.getItem(TIP_KEY) === "1";
-  } catch {
-    return true;
-  }
-}
 
 export function useService() {
   const worktree = useOpenWorktree();
@@ -69,17 +59,6 @@ export function useService() {
   const allComments = useComments(worktree);
   const pendingComments = allComments.filter(isPendingComment);
   const openFileComment = useOpenFileComment(worktree);
-  const [tipDismissed, setTipDismissed] = useState(readTipDismissed);
-
-  const dismissTip = () => {
-    setTipDismissed(true);
-    try {
-      localStorage.setItem(TIP_KEY, "1");
-    } catch {
-      // ignore storage failure
-    }
-  };
-  const showTip = !tipDismissed && allComments.length === 0;
 
   const currentPath = current?.path ?? "";
   const currentOldPath = current?.old_path ?? null;
@@ -299,7 +278,5 @@ export function useService() {
     onAddFileComment: () => current && openFileComment(current.path),
     comments,
     outdated,
-    showTip,
-    dismissTip,
   };
 }

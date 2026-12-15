@@ -1,33 +1,45 @@
 "use client";
 
 import { CodeView } from "@pierre/diffs/react";
-import { GitCommitHorizontal, PanelLeft, Pilcrow, WrapText, X } from "lucide-react";
-import { Segmented } from "@/components/segmented";
+import { ChevronLeft, ChevronRight, FileCode2, GitCommitHorizontal, MoreHorizontal, PanelLeft, X } from "lucide-react";
+import { TimeLabel } from "@/components/time-label";
 import { Button } from "@/components/ui/button";
-import { Kbd } from "@/components/ui/kbd";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { codeOptions } from "@/lib/highlight";
 import { cn } from "@/lib/utils";
+import { DiffViewer } from "@/modules/files/components/diff-viewer";
 
 import { ChangedFiles } from "../changed-files";
 import { CommitHeader } from "../commit-header";
 import { FileViewToggle } from "../file-view-toggle";
+import { StripButton } from "../strip-button";
 import type { Props } from "./types";
 import { useService } from "./use-service";
 
 /**
- * One commit in a two-pane dialog: a
- * collapsible file tree/list on the left, commit summary and every file's diff
- * on the right.
+ * One commit in a two-pane dialog: a collapsible file tree/list on the left,
+ * and either a single-file Fluid diff (connected columns) or the full
+ * multi-file commit diff list (split / unified) on the right.
  */
 export function CommitView(props: Props) {
-  const { sha } = props;
+  const { worktree, sha } = props;
   const {
     handle,
     setScroller,
     onOpenCommit,
+    onOpenRevision,
     onOpenFile,
     onClose,
     wrap,
@@ -37,12 +49,18 @@ export function CommitView(props: Props) {
     detail,
     patch,
     style,
+    isFluid,
     layouts,
     onStyleChange,
     items,
     loadDiffFiles,
     scrollToFile,
     activeFile,
+    selectedFile,
+    selectedIndex,
+    fileCount,
+    fluidSource,
+    stepFile,
     fileView,
     setFileView,
     layout,
@@ -81,40 +99,41 @@ export function CommitView(props: Props) {
         <span className="shrink-0 font-mono">{sha.slice(0, 7)}</span>
         {detail.data && <span className="min-w-0 truncate text-muted-foreground">{detail.data.subject}</span>}
         <div className="ml-auto flex shrink-0 items-center gap-1.5">
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label="忽略空白"
-                aria-pressed={ignoreWhitespace}
-                onClick={toggleIgnoreWhitespace}
-                className={cn("size-6 text-muted-foreground", ignoreWhitespace && "bg-chrome-active text-foreground")}
-              >
-                <Pilcrow className="size-3.5" />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>忽略空白（git diff -w）</TooltipContent>
-          </Tooltip>
-          <Segmented label="对比布局" iconOnly value={style} options={layouts} onChange={onStyleChange} />
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label="自动换行"
-                aria-pressed={wrap}
-                onClick={toggleWrap}
-                className={cn("size-6 text-muted-foreground", wrap && "bg-chrome-active text-foreground")}
-              >
-                <WrapText className="size-3.5" />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent className="flex items-center gap-2">
-              自动换行
-              <Kbd>⌥Z</Kbd>
-            </TooltipContent>
-          </Tooltip>
+          <DropdownMenu>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label="更多视图操作"
+                    className="size-6 text-muted-foreground hover:text-foreground"
+                  >
+                    <MoreHorizontal className="size-3.5" />
+                  </Button>
+                </DropdownMenuTrigger>
+              </TooltipTrigger>
+              <TooltipContent>视图选项</TooltipContent>
+            </Tooltip>
+            <DropdownMenuContent align="end" className="w-52">
+              <DropdownMenuLabel>差异布局</DropdownMenuLabel>
+              <DropdownMenuRadioGroup value={style} onValueChange={onStyleChange}>
+                {layouts.map((opt) => (
+                  <DropdownMenuRadioItem key={opt.value} value={opt.value}>
+                    <opt.icon className="size-3.5 text-muted-foreground" />
+                    {opt.label}
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+              <DropdownMenuSeparator />
+              <DropdownMenuCheckboxItem checked={ignoreWhitespace} onCheckedChange={toggleIgnoreWhitespace}>
+                忽略空白（git diff -w）
+              </DropdownMenuCheckboxItem>
+              <DropdownMenuCheckboxItem checked={wrap} onCheckedChange={toggleWrap}>
+                自动换行
+              </DropdownMenuCheckboxItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
           <Tooltip>
             <TooltipTrigger asChild>
               <Button
@@ -127,10 +146,7 @@ export function CommitView(props: Props) {
                 <X className="size-3.5" />
               </Button>
             </TooltipTrigger>
-            <TooltipContent className="flex items-center gap-2">
-              关闭
-              <Kbd>Esc</Kbd>
-            </TooltipContent>
+            <TooltipContent>关闭</TooltipContent>
           </Tooltip>
         </div>
       </div>
@@ -176,36 +192,115 @@ export function CommitView(props: Props) {
           </ResizablePanel>
           <ResizableHandle className="bg-border" />
           <ResizablePanel id="commit-diffs" minSize="360px">
-            <CodeView
-              ref={handle}
-              containerRef={setScroller}
-              className="h-full overflow-auto outline-none"
-              items={items}
-              renderCodeViewHeader={() => (
-                <CommitHeader
-                  c={detail.data}
-                  truncated={!!patch.data?.truncated}
-                  loadingPatch={!patch.data}
-                  showFiles={filesCollapsed}
-                  onOpenCommit={onOpenCommit}
-                  onFile={scrollToFile}
-                  onOpenFile={onOpenFile}
-                />
-              )}
-              options={{
-                ...codeOptions,
-                themeType,
-                itemMetrics: { lineHeight },
-                diffStyle: style,
-                overflow: wrap ? "wrap" : "scroll",
-                stickyHeaders: true,
-                lineDiffType: inline,
-                diffIndicators: indicators,
-                hunkSeparators: "line-info",
-                lineHoverHighlight: "both",
-                loadDiffFiles,
-              }}
-            />
+            {isFluid ? (
+              selectedFile && fluidSource ? (
+                <div className="flex h-full min-h-0 flex-col">
+                  <DiffViewer
+                    worktree={worktree}
+                    path={selectedFile.path}
+                    oldPath={selectedFile.old_path ?? null}
+                    source={fluidSource}
+                    hideViewControls
+                    banner={
+                      <div className="flex h-8 shrink-0 items-center gap-2 border-b border-border/70 bg-muted/40 px-3 text-[12px] text-muted-foreground">
+                        <span className="truncate font-medium text-foreground/85">{detail.data.author}</span>
+                        <TimeLabel sec={detail.data.time} className="shrink-0" />
+                        {detail.data.parents.length > 0 && (
+                          <span className="flex shrink-0 items-center gap-1">
+                            <span>· 父提交</span>
+                            {detail.data.parents.slice(0, 2).map((p) => (
+                              <button
+                                key={p}
+                                type="button"
+                                onClick={() => onOpenCommit(p)}
+                                className="font-mono text-signal hover:underline"
+                              >
+                                {p.slice(0, 7)}
+                              </button>
+                            ))}
+                          </span>
+                        )}
+                        <div className="ml-auto flex shrink-0 items-center gap-1">
+                          {fileCount > 1 && selectedIndex >= 0 && (
+                            <>
+                              <StripButton
+                                label="上一个文件"
+                                onClick={() => stepFile(-1)}
+                                disabled={selectedIndex === 0}
+                              >
+                                <ChevronLeft className="size-3.5" />
+                              </StripButton>
+                              <span className="min-w-12 text-center text-[11.5px] tabular-nums">
+                                {selectedIndex + 1} / {fileCount}
+                              </span>
+                              <StripButton
+                                label="下一个文件"
+                                onClick={() => stepFile(1)}
+                                disabled={selectedIndex === fileCount - 1}
+                              >
+                                <ChevronRight className="size-3.5" />
+                              </StripButton>
+                            </>
+                          )}
+                          {selectedFile.status !== "D" && (
+                            <StripButton
+                              label="查看这个版本的完整文件"
+                              onClick={() => onOpenRevision(sha, selectedFile.path)}
+                            >
+                              <FileCode2 className="size-3.5" />
+                            </StripButton>
+                          )}
+                        </div>
+                      </div>
+                    }
+                    dialog
+                  />
+                </div>
+              ) : (
+                <div className="h-full overflow-auto">
+                  <CommitHeader
+                    c={detail.data}
+                    truncated={false}
+                    loadingPatch={false}
+                    showFiles={false}
+                    onOpenCommit={onOpenCommit}
+                    onFile={scrollToFile}
+                    onOpenFile={onOpenFile}
+                  />
+                </div>
+              )
+            ) : (
+              <CodeView
+                ref={handle}
+                containerRef={setScroller}
+                className="h-full overflow-auto outline-none"
+                items={items}
+                renderCodeViewHeader={() => (
+                  <CommitHeader
+                    c={detail.data}
+                    truncated={!!patch.data?.truncated}
+                    loadingPatch={!patch.data}
+                    showFiles={filesCollapsed}
+                    onOpenCommit={onOpenCommit}
+                    onFile={scrollToFile}
+                    onOpenFile={onOpenFile}
+                  />
+                )}
+                options={{
+                  ...codeOptions,
+                  themeType,
+                  itemMetrics: { lineHeight },
+                  diffStyle: style === "unified" ? "unified" : "split",
+                  overflow: wrap ? "wrap" : "scroll",
+                  stickyHeaders: true,
+                  lineDiffType: inline,
+                  diffIndicators: indicators,
+                  hunkSeparators: "line-info",
+                  lineHoverHighlight: "both",
+                  loadDiffFiles,
+                }}
+              />
+            )}
           </ResizablePanel>
         </ResizablePanelGroup>
       )}

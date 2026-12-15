@@ -164,14 +164,14 @@
 
 /* Defaults; a font chosen in the settings overrides its variables on <html>. */
 :root {
-  /* the system's interface font (SF Pro, PingFang SC); iA Writer stays in the settings' choices */
+  /* the system's interface font (SF Pro, PingFang SC) and monospace font (SF Mono, Menlo, Consolas) */
   --app-font-ui: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", system-ui, sans-serif;
   --app-font-ui-heading: var(--app-font-ui);
   --app-font-reading: var(--app-font-ui);
   --app-font-reading-heading: var(--app-font-reading);
   --app-reading-size: 15px;
   --app-reading-line-height: 1.75;
-  --app-font-code: var(--font-ia-mono), "SF Mono", Menlo, monospace;
+  --app-font-code: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
 
 /* ---- @pierre/diffs & @pierre/trees: same fonts and surfaces ----------- */

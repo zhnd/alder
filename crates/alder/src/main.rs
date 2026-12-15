@@ -175,6 +175,7 @@ fn main() {
             commands::git::git_blame,
             commands::system::reveal,
             commands::system::fonts,
+            commands::system::font_faces,
             commands::system::quit_app,
             commands::system::set_app_icon,
             state::state_load,

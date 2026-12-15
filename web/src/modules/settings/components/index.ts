@@ -14,4 +14,5 @@ export { ReadingPreview } from "./reading-preview";
 export { ResetButton } from "./reset-button";
 export { SettingRow } from "./setting-row";
 export { SettingsSection } from "./settings-section";
+export { ShortcutsSection } from "./shortcuts-section";
 export { UiFontSection } from "./ui-font-section";

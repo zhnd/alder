@@ -38,6 +38,12 @@ export type Command = {
  * follow the state they change ("暂停" or "继续"), so the list reads as what
  * a choice will do now. A plain folder leaves out the ones about git.
  */
+/** Format macOS shortcut symbols for Windows/Linux when not running on macOS. */
+function platformKeys(keys: string): string {
+  if (typeof document === "undefined" || document.documentElement.dataset.platform === "macos") return keys;
+  return keys.replaceAll("⌘", "Ctrl+").replaceAll("⌃", "Ctrl+").replaceAll("⌥", "Alt+").replaceAll("⇧", "Shift+");
+}
+
 export function useCommands(): Command[] {
   const git = useIsGit();
   const navigate = useNavigate();
@@ -169,8 +175,15 @@ export function useCommands(): Command[] {
       keys: "⌘,",
       run: () => showSettings(),
     },
+    {
+      id: "shortcuts",
+      label: "查看快捷键",
+      keywords: "shortcuts keybindings hotkeys help",
+      run: () => showSettings("shortcuts"),
+    },
   ];
-  return git ? commands : commands.filter((c) => !GIT_COMMANDS.has(c.id));
+  const visible = git ? commands : commands.filter((c) => !GIT_COMMANDS.has(c.id));
+  return visible.map((c) => (c.keys ? { ...c, keys: platformKeys(c.keys) } : c));
 }
 
 /** Commands whose label or keywords hold every word of the query (any case). */

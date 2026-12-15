@@ -17,6 +17,8 @@ export function CommentCard(props: CommentCardProps) {
   const { comment, outdated } = props;
   const {
     editing,
+    applying,
+    canApplySuggestion,
     status,
     startEditing,
     cancelEditing,
@@ -24,6 +26,7 @@ export function CommentCard(props: CommentCardProps) {
     remove,
     copySingle,
     toggleResolved,
+    applyCode,
     lines,
     parts,
     hasCode,
@@ -139,7 +142,19 @@ export function CommentCard(props: CommentCardProps) {
             ) : (
               // biome-ignore lint/suspicious/noArrayIndexKey: parts of one fixed text, never reordered
               <div key={i} className="overflow-hidden rounded border-l-2 border-git-add bg-chrome-hover">
-                <div className="px-2 pt-1 text-[11.5px] text-muted-foreground">建议修改为</div>
+                <div className="flex items-center justify-between gap-2 px-2 pt-1 text-[11.5px] text-muted-foreground">
+                  <span>建议修改为</span>
+                  {canApplySuggestion && (
+                    <button
+                      type="button"
+                      disabled={applying}
+                      onClick={() => applyCode(p.code)}
+                      className="rounded px-1.5 py-0.5 text-[11px] font-medium text-git-add transition-colors hover:bg-git-add/15 disabled:opacity-40"
+                    >
+                      应用修改
+                    </button>
+                  )}
+                </div>
                 <pre className="overflow-x-auto px-2 pb-1.5 font-mono text-[12.5px] leading-snug text-foreground">
                   {p.code === "" ? "（删掉这几行）" : p.code}
                 </pre>

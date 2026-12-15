@@ -45,8 +45,6 @@ export type Props = {
   dialog?: boolean;
   /** Primary top bar of the island (`h-11`), aligning horizontally with the side bar's `PaneHeader`. */
   primary?: boolean;
-  /** Changes review mode: show N/P and M shortcut hints and collapse secondary tools into the overflow menu. */
-  reviewMode?: boolean;
   modeSwitch?: ReactNode;
   /** Shown in place of the diff (a folded lock file, say); the header and its counts stay. */
   placeholder?: ReactNode;
@@ -54,6 +52,8 @@ export type Props = {
   comments?: DiffComments;
   /** Allow in-place editing of the working-tree (new) side of this diff. */
   editable?: boolean;
+  /** Hide layout, wrap, and ignore-whitespace buttons when an outer toolbar already owns them. */
+  hideViewControls?: boolean;
 };
 
 /** One stop per change block, like VS Code's "Go to Next Difference". */

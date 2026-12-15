@@ -32,6 +32,9 @@ fn serve(core: &Alder, uri: &str) -> Response<Cow<'static, [u8]>> {
     let Ok(url) = tauri::Url::parse(uri) else {
         return status(StatusCode::BAD_REQUEST, "bad url");
     };
+    if url.path() == "/font" {
+        return serve_font(&url);
+    }
     if url.path() != "/raw" {
         return status(StatusCode::NOT_FOUND, "not found");
     }
@@ -79,6 +82,26 @@ fn serve(core: &Alder, uri: &str) -> Response<Cow<'static, [u8]>> {
         );
     }
     res.body(Cow::Owned(bytes))
+        .unwrap_or_else(|_| status(StatusCode::INTERNAL_SERVER_ERROR, "response"))
+}
+
+fn serve_font(url: &tauri::Url) -> Response<Cow<'static, [u8]>> {
+    let q: HashMap<_, _> = url.query_pairs().into_owned().collect();
+    let Some(family) = q.get("family") else {
+        return status(StatusCode::BAD_REQUEST, "family is required");
+    };
+    let Ok(index) = q.get("index").map_or("0", String::as_str).parse::<usize>() else {
+        return status(StatusCode::BAD_REQUEST, "bad index");
+    };
+    let Some((bytes, mime)) = crate::commands::system::read_font_face(family, index) else {
+        return status(StatusCode::NOT_FOUND, "font not found");
+    };
+    Response::builder()
+        .header(header::CONTENT_TYPE, mime)
+        .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+        .header(header::CACHE_CONTROL, "public, max-age=3600")
+        .body(Cow::Owned(bytes))
         .unwrap_or_else(|_| status(StatusCode::INTERNAL_SERVER_ERROR, "response"))
 }
 

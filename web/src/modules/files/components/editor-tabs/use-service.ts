@@ -1,7 +1,10 @@
 import { toast } from "sonner";
 
 import { api } from "@/api";
+import { useEditor } from "@/lib/editor-links";
 import { useTabStrip } from "@/lib/use-tab-strip";
+import { useShowFileHistory } from "@/modules/git/navigation";
+import { useIsGit } from "@/modules/workbench/worktree";
 
 import { useRevealInExplorer } from "../../navigation";
 import type { Props } from "./types";
@@ -9,6 +12,9 @@ import type { Props } from "./types";
 export function useService({ worktree, tabs, active, changed }: Props) {
   const strip = useTabStrip(active);
   const revealInExplorer = useRevealInExplorer();
+  const showFileHistory = useShowFileHistory();
+  const git = useIsGit();
+  const editor = useEditor();
   const names = tabs.map((t) => t.path.split("/").pop()!);
   const dup = (name: string) => names.filter((n) => n === name).length > 1;
   const hasUnchanged = tabs.some((t) => !changed.has(t.path));
@@ -26,5 +32,5 @@ export function useService({ worktree, tabs, active, changed }: Props) {
 
   const revealTree = (relPath: string) => revealInExplorer(relPath);
 
-  return { strip, names, dup, hasUnchanged, copyText, revealFinder, revealTree };
+  return { strip, names, dup, hasUnchanged, git, editor, showFileHistory, copyText, revealFinder, revealTree };
 }

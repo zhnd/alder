@@ -1,15 +1,6 @@
 "use client";
 
-import {
-  Check,
-  ChevronRight,
-  Copy,
-  History,
-  MoreHorizontal,
-  SquareArrowOutUpRight,
-  UserRound,
-  WrapText,
-} from "lucide-react";
+import { AtSign, Check, ChevronRight, Copy, History, MoreHorizontal, SquareArrowOutUpRight } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -34,15 +25,14 @@ export function ViewerHeader(props: Props) {
     path,
     line,
     lines,
+    hideLineHistory,
     hideBlame,
     hideWrap,
     wrapDisabledReason,
     leading,
     modeSwitch,
     primary,
-    compactActions,
     moreMenu,
-    moreActive,
     children,
   } = props;
   const {
@@ -60,7 +50,15 @@ export function ViewerHeader(props: Props) {
     copied,
     copyLabel,
     copy,
+    refTarget,
+    copiedRef,
+    copyRef,
   } = useService(props);
+  const showBlameItem = !hideBlame && git;
+  const hasTopGroup = !!moreMenu || !hideWrap || showBlameItem;
+  const hasBottomGroup = git || !!editor;
+  const showMore = hasTopGroup || hasBottomGroup;
+
   return (
     <div
       className={cn(
@@ -104,10 +102,15 @@ export function ViewerHeader(props: Props) {
         <IconAction label={copyLabel} onClick={copy}>
           {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
         </IconAction>
+        {refTarget && (
+          <IconAction label={`复制代码引用（${refTarget}）`} onClick={copyRef}>
+            {copiedRef ? <Check className="size-3.5 text-git-add" /> : <AtSign className="size-3.5" />}
+          </IconAction>
+        )}
       </div>
       <div className="ml-auto flex shrink-0 items-center gap-1.5">
         {children}
-        {lines && git && (
+        {lines && !hideLineHistory && git && (
           <button
             type="button"
             onClick={() => lineHistory(path, lines.start, lines.end)}
@@ -118,12 +121,7 @@ export function ViewerHeader(props: Props) {
             <span className="hidden @[640px]:inline">选中行的历史</span>
           </button>
         )}
-        {!hideBlame && git && (
-          <IconAction label="逐行追溯" keys="⌥B" pressed={blame} onClick={toggleBlame}>
-            <UserRound className="size-3.5" />
-          </IconAction>
-        )}
-        {compactActions ? (
+        {showMore && (
           <DropdownMenu>
             <Tooltip>
               <TooltipTrigger asChild>
@@ -132,26 +130,32 @@ export function ViewerHeader(props: Props) {
                     variant="ghost"
                     size="icon"
                     aria-label="更多视图操作"
-                    className="relative size-6.5 text-muted-foreground hover:text-foreground"
+                    className="size-6.5 text-muted-foreground hover:text-foreground"
                   >
                     <MoreHorizontal className="size-3.5" />
-                    {(moreActive || wrap) && (
-                      <span className="absolute top-1 right-1 size-1.5 rounded-full bg-signal" aria-hidden />
-                    )}
                   </Button>
                 </DropdownMenuTrigger>
               </TooltipTrigger>
-              <TooltipContent>更多选项（空白、换行、历史、外部编辑器）</TooltipContent>
+              <TooltipContent>视图选项与更多操作</TooltipContent>
             </Tooltip>
             <DropdownMenuContent align="end" className="w-52">
               {moreMenu}
               {!hideWrap && (
-                <DropdownMenuCheckboxItem checked={wrap} disabled={!!wrapDisabledReason} onCheckedChange={toggleWrap}>
+                <DropdownMenuCheckboxItem
+                  checked={wrap}
+                  disabled={!!wrapDisabledReason}
+                  title={wrapDisabledReason}
+                  onCheckedChange={toggleWrap}
+                >
                   自动换行
-                  <span className="ml-auto text-[11px] text-muted-foreground">⌥Z</span>
                 </DropdownMenuCheckboxItem>
               )}
-              {(moreMenu || !hideWrap) && (git || editor) && <DropdownMenuSeparator />}
+              {showBlameItem && (
+                <DropdownMenuCheckboxItem checked={blame} onCheckedChange={toggleBlame}>
+                  逐行追溯
+                </DropdownMenuCheckboxItem>
+              )}
+              {hasTopGroup && hasBottomGroup && <DropdownMenuSeparator />}
               {git && (
                 <DropdownMenuItem onSelect={() => showFileHistory(path)}>
                   <History className="size-3.5 text-muted-foreground" />
@@ -166,30 +170,6 @@ export function ViewerHeader(props: Props) {
               )}
             </DropdownMenuContent>
           </DropdownMenu>
-        ) : (
-          <>
-            {git && (
-              <IconAction label="文件历史" onClick={() => showFileHistory(path)}>
-                <History className="size-3.5" />
-              </IconAction>
-            )}
-            {!hideWrap && (
-              <IconAction
-                label={wrapDisabledReason ?? "自动换行"}
-                keys="⌥Z"
-                pressed={wrap}
-                disabled={!!wrapDisabledReason}
-                onClick={toggleWrap}
-              >
-                <WrapText className="size-3.5" />
-              </IconAction>
-            )}
-            {editor && (
-              <IconAction label={editor.label} onClick={() => editor.open(`${worktree}/${path}`, line)}>
-                <SquareArrowOutUpRight className="size-3.5" />
-              </IconAction>
-            )}
-          </>
         )}
         {modeSwitch}
       </div>

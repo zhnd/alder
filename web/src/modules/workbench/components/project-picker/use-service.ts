@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { useAddProject } from "../../hooks/use-add-project";
@@ -13,6 +13,7 @@ export function useService() {
   const goTo = useGoTo();
   const projects = useProjectList();
   const tabs = useProjectTabs((s) => s.open);
+  const addTab = useProjectTabs((s) => s.add);
   const closeTabs = useProjectTabs((s) => s.close);
   const removeProject = useProjects((s) => s.remove);
   const select = (id: string) => {
@@ -21,15 +22,24 @@ export function useService() {
   };
   const adder = useAddProject((p) => select(p.id));
 
-  // the open ones first, in tab order, then the rest in the saved order
   const list = projects.data ?? [];
+  const current = list.find((p) => p.id === project) ?? null;
+
+  useEffect(() => {
+    if (project && list.some((p) => p.id === project)) addTab(project);
+  }, [project, list, addTab]);
+
+  // the recently opened ones first, then the rest in saved order
   const opened = list.filter((p) => tabs.includes(p.id) || p.id === project);
   const others = list.filter((p) => !opened.includes(p));
 
   const remove = (p: ProjectEntry) => {
     removeProject(p.path);
     closeTabs([p.id]);
-    if (p.id === project) goTo(null);
+    if (p.id === project) {
+      const next = opened.find((x) => x.id !== p.id) ?? others.find((x) => x.id !== p.id);
+      goTo(next ? { project: next.id } : null);
+    }
     toast(`已移除 ${p.name}`, { description: "只是从 Alder 移除，磁盘上的文件不受影响" });
   };
 
@@ -40,5 +50,5 @@ export function useService() {
     adder.stopTyping();
   };
 
-  return { open, setOpen, project, opened, others, adder, remove, select, escapeKeyDown };
+  return { open, setOpen, project, current, opened, others, adder, remove, select, escapeKeyDown };
 }

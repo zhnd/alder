@@ -3,7 +3,7 @@
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 
-import { AppearanceSection, DiffSection, EditorSection, FontSection } from "./components";
+import { AppearanceSection, DiffSection, EditorSection, FontSection, ShortcutsSection } from "./components";
 import { SECTIONS, type SectionId } from "./constants";
 import { useService } from "./use-service";
 
@@ -13,6 +13,7 @@ const SECTION_VIEWS: Record<SectionId, () => React.JSX.Element> = {
   font: FontSection,
   editor: EditorSection,
   diff: DiffSection,
+  shortcuts: ShortcutsSection,
 };
 
 /**

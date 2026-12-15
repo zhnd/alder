@@ -3,7 +3,6 @@
 import { Check, ChevronLeft, ChevronRight, GitCompareArrows, MessageSquarePlus, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { Kbd } from "@/components/ui/kbd";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { CommentThread } from "@/modules/changes/components/comment-thread";
@@ -67,23 +66,24 @@ export function CompareFileDiff(props: Props) {
         </span>
       )}
       <div className="ml-auto flex shrink-0 items-center gap-1">
-        {files.length > 1 && index >= 0 && (
-          <>
-            <StripButton label="上一个文件" keys="[" onClick={() => step(-1)} disabled={index === 0}>
-              <ChevronLeft className="size-3.5" />
-            </StripButton>
-            <span className="min-w-14 text-center text-[11.5px] text-muted-foreground tabular-nums">
-              {index + 1} / {files.length}
-            </span>
-            <StripButton label="下一个文件" keys="]" onClick={() => step(1)} disabled={index === files.length - 1}>
-              <ChevronRight className="size-3.5" />
-            </StripButton>
-          </>
-        )}
-        <StripButton label="关闭对比" keys="Esc" onClick={onClose}>
+        <StripButton label="关闭对比" onClick={onClose}>
           <X className="size-3.5" />
         </StripButton>
       </div>
+    </div>
+  );
+
+  const leading = files.length > 1 && index >= 0 && (
+    <div className="flex shrink-0 items-center gap-0.5 text-[12.5px] text-muted-foreground">
+      <StripButton label="上一个文件" onClick={() => step(-1)} disabled={index === 0}>
+        <ChevronLeft className="size-3.5" />
+      </StripButton>
+      <span className="px-1 tabular-nums">
+        <span className="text-foreground">{index + 1}</span> / {files.length}
+      </span>
+      <StripButton label="下一个文件" onClick={() => step(1)} disabled={index === files.length - 1}>
+        <ChevronRight className="size-3.5" />
+      </StripButton>
     </div>
   );
 
@@ -105,10 +105,7 @@ export function CompareFileDiff(props: Props) {
             {isReviewed ? "已审阅" : "标为已阅"}
           </Button>
         </TooltipTrigger>
-        <TooltipContent className="flex items-center gap-2">
-          {isReviewed ? "取消已审阅标记" : "标记为已审阅并跳到下一个未阅文件"}
-          <Kbd>R</Kbd>
-        </TooltipContent>
+        <TooltipContent>{isReviewed ? "取消已审阅标记" : "标记为已审阅并跳到下一个未阅文件"}</TooltipContent>
       </Tooltip>
       <Tooltip>
         <TooltipTrigger asChild>
@@ -140,6 +137,7 @@ export function CompareFileDiff(props: Props) {
           <FileCommentsBanner worktree={worktree} path={path} />
         </>
       }
+      leading={leading || undefined}
       actions={actions}
       comments={
         comments

@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Plus, X } from "lucide-react";
+import { Check, ChevronsUpDown, Plus, X } from "lucide-react";
 
 import {
   Command,
@@ -18,15 +18,15 @@ import type { ProjectEntry } from "../../projects-store";
 import { AddActionIcon } from "../add-action-icon";
 import { PathForm } from "../path-form";
 import { ProjectAvatar } from "../project-avatar";
+import { avatarHue } from "../project-avatar/libs";
 import { useService } from "./use-service";
 
 /**
- * The "+" after the project tabs: every saved project, to open one as a tab
- * (the open ones first, the shown one checked), and the ways to add a
- * repository. A project can be removed from Alder here; its files stay.
+ * Compact project switcher in the title bar: shows the active project and opens
+ * a searchable menu of all saved projects plus ways to add or remove one.
  */
 export function ProjectPicker() {
-  const { open, setOpen, project, opened, others, adder, remove, select, escapeKeyDown } = useService();
+  const { open, setOpen, project, current, opened, others, adder, remove, select, escapeKeyDown } = useService();
 
   const row = (p: ProjectEntry) => (
     <CommandItem key={p.id} value={`${p.name} ${p.path}`} onSelect={() => select(p.id)} className="group">
@@ -62,21 +62,41 @@ export function ProjectPicker() {
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <button
-          type="button"
-          className={cn(WIDGET, "shrink-0 px-2")}
-          aria-label="打开项目"
-          title="打开项目（⌘O 添加项目）"
-        >
-          <Plus className="size-4 text-muted-foreground" />
-        </button>
+        {current ? (
+          <button
+            type="button"
+            className="flex h-8 max-w-48 shrink-0 items-center gap-2 rounded-lg px-2.5 text-[13.5px] font-medium text-foreground transition-colors select-none hover:bg-chrome-hover data-[state=open]:bg-chrome-active"
+            aria-label="打开项目"
+            title={current.error ? `${current.path}（${current.error}）` : `${current.path}（切换或添加项目）`}
+          >
+            <span
+              className="size-2 shrink-0 rounded-full"
+              style={{ background: avatarHue(current.name) }}
+              aria-hidden
+            />
+            <span className={cn("truncate", current.error && "line-through decoration-muted-foreground/60")}>
+              {current.name}
+            </span>
+            <ChevronsUpDown className="size-3.5 shrink-0 text-muted-foreground/75" aria-hidden />
+          </button>
+        ) : (
+          <button
+            type="button"
+            className={cn(WIDGET, "shrink-0 gap-1.5 px-2.5 text-[13px] text-muted-foreground hover:text-foreground")}
+            aria-label="打开项目"
+            title="打开或添加项目"
+          >
+            <Plus className="size-3.5" />
+            <span>打开项目</span>
+          </button>
+        )}
       </PopoverTrigger>
       <PopoverContent align="start" className="w-80 p-0" onEscapeKeyDown={escapeKeyDown}>
         <Command>
           <CommandInput placeholder="查找项目" />
           <CommandList>
             <CommandEmpty>没有匹配的项目</CommandEmpty>
-            {opened.length > 0 && <CommandGroup heading="已打开">{opened.map(row)}</CommandGroup>}
+            {opened.length > 0 && <CommandGroup heading="最近打开">{opened.map(row)}</CommandGroup>}
             {others.length > 0 && <CommandGroup heading="其他项目">{others.map(row)}</CommandGroup>}
             <CommandSeparator />
             {/* the same actions as the empty page; always shown, whatever the search */}

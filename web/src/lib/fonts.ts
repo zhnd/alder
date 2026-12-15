@@ -1,3 +1,7 @@
+import { useSyncExternalStore } from "react";
+
+import { api } from "@/api";
+
 /**
  * Typography settings: three fonts set apart, as in an editor's settings.
  *
@@ -55,17 +59,6 @@ export const FONT_SIZE_LIMITS = {
   codeFontSize: { min: 10, max: 24 },
 } as const;
 
-/**
- * The bundled iA Writer typefaces (app/layout.tsx), by the name shown in the
- * settings. next/font gives them generated family names, reachable only
- * through these variables.
- */
-export const BUNDLED_FONTS: Record<string, string> = {
-  "iA Writer Quattro": "var(--font-quattro)",
-  "iA Writer Duo": "var(--font-duo)",
-  "iA Writer Mono": "var(--font-ia-mono)",
-};
-
 /** Generic families: written unquoted, and always present. */
 export const GENERIC_FAMILIES = new Set([
   "sans-serif",
@@ -79,7 +72,7 @@ export const GENERIC_FAMILIES = new Set([
 
 /** What follows a chosen family, so a missing font or glyph (Chinese in a Latin font) still shows. */
 const SANS_FALLBACK = '-apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", system-ui, sans-serif';
-const MONO_FALLBACK = 'var(--font-ia-mono), "SF Mono", Menlo, monospace';
+const MONO_FALLBACK = 'ui-monospace, "SF Mono", Menlo, Consolas, monospace';
 
 /** The names in a comma-separated family list, unquoted. */
 export function fontNames(value: string) {
@@ -89,11 +82,9 @@ export function fontNames(value: string) {
     .filter(Boolean);
 }
 
-/** A CSS `font-family` value: the names given (bundled, generic or quoted), then the fallback. */
+/** A CSS `font-family` value: the names given (generic or quoted), then the fallback. */
 export function fontFamilyValue(value: string, fallback: string) {
-  const list = fontNames(value).map(
-    (n) => BUNDLED_FONTS[n] ?? (GENERIC_FAMILIES.has(n) ? n : `"${n.replace(/["\\]/g, "")}"`),
-  );
+  const list = fontNames(value).map((n) => (GENERIC_FAMILIES.has(n) ? n : `"${n.replace(/["\\]/g, "")}"`));
   return [...list, fallback].join(", ");
 }
 
@@ -145,16 +136,106 @@ export function applyFonts(f: FontSettings) {
   put("--diffs-line-height", fontsDiffer(f, d, ["codeFontSize", "codeLineHeight"]) ? `${codeLineHeightPx(f)}px` : null);
   // contextual alternates carry most coding fonts' ligatures, so both go off by default
   put("--diffs-font-features", f.codeLigatures ? "normal" : null);
+
+  // Load any user-installed local fonts (~/Library/Fonts) via `alder://localhost/font` so
+  // macOS WKWebView renders them despite its local-font fingerprinting restriction.
+  for (const val of [f.uiFont, f.readingFont, f.codeFont]) {
+    for (const name of fontNames(val)) void ensureLocalFont(name);
+  }
+}
+
+const attemptedLocalFonts = new Set<string>();
+const pendingLocalFonts = new Set<string>();
+const loadedLocalFonts = new Set<string>();
+const fontListeners = new Set<() => void>();
+let fontLoadVersion = 0;
+
+function notifyFontChange() {
+  fontLoadVersion += 1;
+  for (const l of fontListeners) l();
+}
+
+function subscribeFontLoad(cb: () => void) {
+  fontListeners.add(cb);
+  return () => fontListeners.delete(cb);
+}
+
+/** Re-renders subscribers whenever a user-installed local font finishes loading. */
+export function useFontLoadVersion(): number {
+  return useSyncExternalStore(
+    subscribeFontLoad,
+    () => fontLoadVersion,
+    () => 0,
+  );
+}
+
+/**
+ * Register a user-installed font family in `document.fonts` via `alder://localhost/font`
+ * when WKWebView cannot see it natively (e.g. `~/Library/Fonts` on macOS 14+).
+ */
+export async function ensureLocalFont(name: string): Promise<boolean> {
+  if (typeof document === "undefined" || !name) return false;
+  if (GENERIC_FAMILIES.has(name)) return true;
+  const key = name.toLowerCase();
+  if (loadedLocalFonts.has(key)) return true;
+  if (isFontInstalled(name)) return true;
+  if (attemptedLocalFonts.has(key)) return false;
+
+  attemptedLocalFonts.add(key);
+  pendingLocalFonts.add(key);
+  notifyFontChange();
+
+  try {
+    const faces = await api.fontFaces(name);
+    if (faces.length === 0 || typeof FontFace === "undefined") return false;
+    const registered: { face: FontFace; weight: number; italic: boolean }[] = [];
+    for (const f of faces) {
+      const ff = new FontFace(name, `url("${api.fontUrl(name, f.index)}")`, {
+        weight: String(f.weight),
+        style: f.italic ? "italic" : "normal",
+      });
+      document.fonts.add(ff);
+      registered.push({ face: ff, weight: f.weight, italic: f.italic });
+    }
+    // Eagerly load the primary regular face (closest to 400 upright) to verify decoding right away;
+    // remaining weights/italics stay registered and load lazily on demand.
+    registered.sort(
+      (a, b) => Number(a.italic) - Number(b.italic) || Math.abs(a.weight - 400) - Math.abs(b.weight - 400),
+    );
+    const primary = registered[0];
+    if (primary) {
+      await primary.face.load();
+      loadedLocalFonts.add(key);
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  } finally {
+    pendingLocalFonts.delete(key);
+    notifyFontChange();
+  }
+}
+
+/** Whether a local font family is currently being loaded from Rust. */
+export function isFontPending(name: string): boolean {
+  return pendingLocalFonts.has(name.toLowerCase());
+}
+
+/** Whether a font is usable right now (generic, system-visible, or loaded via `alder://`). */
+export function isFontAvailable(name: string): boolean {
+  if (!name || GENERIC_FAMILIES.has(name)) return true;
+  return loadedLocalFonts.has(name.toLowerCase()) || isFontInstalled(name);
 }
 
 /**
  * Whether a font is installed, by measuring: a string drawn in `"Name", x`
  * has the width of the generic font `x` alone when the font is missing.
  * Two generic fonts, so a font that happens to match one is still found.
- * Bundled and generic families are always there.
+ * Generic families are always there.
  */
 export function isFontInstalled(name: string) {
-  if (name in BUNDLED_FONTS || GENERIC_FAMILIES.has(name)) return true;
+  if (GENERIC_FAMILIES.has(name)) return true;
   const ctx = document.createElement("canvas").getContext("2d");
   if (!ctx) return true;
   const sample = "mmmmmmmmmmlli10OO=>-><=汉字";

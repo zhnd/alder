@@ -3,7 +3,6 @@
 import { Settings } from "lucide-react";
 import Link from "next/link";
 
-import { Kbd, KbdGroup } from "@/components/ui/kbd";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
@@ -21,7 +20,7 @@ export function ActivityBar() {
   const { views, pathname, changeCount, click, openSettings } = useService();
   return (
     <nav aria-label="视图" className="flex w-14 shrink-0 flex-col items-center gap-2 pt-1 pb-1">
-      {views.map(({ route, label, icon: Icon, keys }) => {
+      {views.map(({ route, label, icon: Icon }) => {
         const active = route === pathname;
         return (
           <Tooltip key={route}>
@@ -46,16 +45,7 @@ export function ActivityBar() {
                 )}
               </Link>
             </TooltipTrigger>
-            <TooltipContent side="right" className="flex items-center gap-2">
-              {label}
-              {keys && (
-                <KbdGroup>
-                  {keys.map((k) => (
-                    <Kbd key={k}>{k}</Kbd>
-                  ))}
-                </KbdGroup>
-              )}
-            </TooltipContent>
+            <TooltipContent side="right">{label}</TooltipContent>
           </Tooltip>
         );
       })}
@@ -72,13 +62,7 @@ export function ActivityBar() {
               <Settings className="size-[19px] stroke-[1.5]" />
             </button>
           </TooltipTrigger>
-          <TooltipContent side="right" className="flex items-center gap-2">
-            设置
-            <KbdGroup>
-              <Kbd>⌘</Kbd>
-              <Kbd>,</Kbd>
-            </KbdGroup>
-          </TooltipContent>
+          <TooltipContent side="right">设置</TooltipContent>
         </Tooltip>
       </div>
     </nav>

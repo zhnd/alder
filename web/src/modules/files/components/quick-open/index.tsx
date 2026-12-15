@@ -194,26 +194,13 @@ export function QuickOpen() {
             </>
           )}
         </CommandList>
-        <div className="flex items-center gap-3 border-t px-3 py-2 text-[11.5px] text-muted-foreground">
-          <span className="flex items-center gap-1">
-            <Kbd>↑</Kbd>
-            <Kbd>↓</Kbd>
-            选择
-          </span>
-          <span className="flex items-center gap-1">
-            <Kbd>↵</Kbd>
-            打开
-          </span>
-          <span className="flex items-center gap-1">
-            <Kbd>esc</Kbd>
-            关闭
-          </span>
-          <span className="ml-auto">
+        {(mode === "symbol" || totalFiles !== null) && (
+          <div className="flex items-center justify-end border-t px-3 py-1.5 text-[11.5px] text-muted-foreground tabular-nums">
             {mode === "symbol"
               ? `${symbolHits.length.toLocaleString()} 个符号`
               : totalFiles !== null && `${totalFiles.toLocaleString()} 个文件`}
-          </span>
-        </div>
+          </div>
+        )}
       </Command>
     </CommandDialog>
   );

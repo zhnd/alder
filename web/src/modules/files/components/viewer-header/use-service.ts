@@ -22,6 +22,7 @@ export function useService({ path, lines }: Props) {
   const toggleBlame = usePreferences((s) => s.toggleBlame);
   const parts = path.split("/");
   const [copied, setCopied] = useState(false);
+  const [copiedRef, setCopiedRef] = useState(false);
   const copyTarget = lines
     ? lines.end > lines.start
       ? `${path}:${lines.start}-${lines.end}`
@@ -33,6 +34,18 @@ export function useService({ path, lines }: Props) {
     setCopied(true);
     toast.success(lines ? "已复制路径与行号" : "已复制相对路径", { description: copyTarget });
     setTimeout(() => setCopied(false), 1500);
+  };
+  const refTarget = lines
+    ? lines.end > lines.start
+      ? `@${path}#L${lines.start}-L${lines.end}`
+      : `@${path}#L${lines.start}`
+    : null;
+  const copyRef = async () => {
+    if (!refTarget) return;
+    await navigator.clipboard.writeText(refTarget);
+    setCopiedRef(true);
+    toast.success("已复制代码引用，可直接粘贴给 agent", { description: refTarget });
+    setTimeout(() => setCopiedRef(false), 1500);
   };
   const editor = useEditor();
   return {
@@ -50,5 +63,8 @@ export function useService({ path, lines }: Props) {
     copied,
     copyLabel,
     copy,
+    refTarget,
+    copiedRef,
+    copyRef,
   };
 }
