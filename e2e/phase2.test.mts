@@ -62,10 +62,37 @@ test("search supports Rust-side path filtering, changed_only scope, and F4 / Shi
   await typeInInput(browser, 'input[aria-label="搜索文件内容"]', "needle");
   await browser.$("span*=3 个文件").waitForDisplayed({ timeoutMsg: "expected 3 files matching needle" });
 
-  // Rust-side path filter: exclude test files
+  const listHeight = () =>
+    browser.execute(() => {
+      const ul = document.querySelector<HTMLElement>('section[aria-label="导航"] ul');
+      return ul ? Number.parseFloat(ul.style.height) : -1;
+    });
+  // 3 files (28px) + 3 matches (24px) = 156px
+  assert.equal(await listHeight(), 156, "initial search list height should match 3 files + 3 matches");
+
+  // Rust-side path filter: exclude test files (placeholderData had 3 files; height must shrink to 2 files + 2 matches)
   await browser.$('button[aria-label="按路径筛选文件"]').click();
   await typeInInput(browser, 'input[aria-label="按路径包含或排除文件"]', "!test");
   await browser.$("span*=2 个文件").waitForDisplayed({ timeoutMsg: "Rust path filter did not exclude test file" });
+  await eventually(
+    browser,
+    async () => (await listHeight()) === 104,
+    "filtered search list height did not update from placeholderData height",
+  );
+
+  // Collapse all -> height shrinks to 2 file headers (56px); expand all -> back to 104px
+  await browser.$('button[aria-label="全部折叠"]').click();
+  await eventually(
+    browser,
+    async () => (await listHeight()) === 56,
+    "collapsing all search results did not shrink virtual list height",
+  );
+  await browser.$('button[aria-label="全部展开"]').click();
+  await eventually(
+    browser,
+    async () => (await listHeight()) === 104,
+    "expanding all search results did not restore virtual list height",
+  );
 
   // F4 steps through matches across files (src/app.ts -> src/other.ts)
   await browser.keys([Key.F4]);

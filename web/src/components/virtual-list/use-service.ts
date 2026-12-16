@@ -23,5 +23,5 @@ export function useService<T>({
     if (onEndReached && items.length > 0 && last >= items.length - 8) onEndReached();
   }, [last, items.length, onEndReached]);
 
-  return { scroller, virtual, visible };
+  return { scroller, totalSize: virtual.getTotalSize(), measureElement: virtual.measureElement, visible };
 }

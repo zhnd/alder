@@ -13,7 +13,10 @@ import { useService } from "./use-service";
 
 /** Hits grouped by file, as a virtual list: a search can return 5 000 matches. F4 / ⇧F4 steps through matches. */
 export function Results({ data, stale, onOpen }: ResultsProps) {
-  const { rows, activeKey, openMatch, toggle, allCollapsed, toggleAll, scroller, virtual } = useService(data, onOpen);
+  const { rows, activeKey, openMatch, toggle, allCollapsed, toggleAll, scroller, totalSize, items } = useService(
+    data,
+    onOpen,
+  );
 
   if (data.files.length === 0) return <PaneMessage>没有结果</PaneMessage>;
 
@@ -42,8 +45,8 @@ export function Results({ data, stale, onOpen }: ResultsProps) {
         )}
       </div>
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-2">
-        <ul className="relative" style={{ height: virtual.getTotalSize() }}>
-          {virtual.getVirtualItems().map((v) => {
+        <ul className="relative" style={{ height: totalSize }}>
+          {items.map((v) => {
             const row = rows[v.index];
             return (
               <li key={v.key} className="absolute inset-x-0" style={{ top: v.start, height: v.size }}>

@@ -95,5 +95,15 @@ export function useService(data: SearchResult, onOpen: (path: string, line: numb
     return () => window.removeEventListener("keydown", onKey);
   }, [stepMatch]);
 
-  return { rows, activeKey, openMatch, toggle, allCollapsed, toggleAll, scroller, virtual };
+  return {
+    rows,
+    activeKey,
+    openMatch,
+    toggle,
+    allCollapsed,
+    toggleAll,
+    scroller,
+    totalSize: virtual.getTotalSize(),
+    items: virtual.getVirtualItems(),
+  };
 }
