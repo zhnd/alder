@@ -21,16 +21,16 @@ export function VirtualList<T>({
   footer,
   className,
 }: VirtualListProps<T>) {
-  const { scroller, virtual, visible } = useService({ items, getKey, estimateSize, onEndReached });
+  const { scroller, totalSize, measureElement, visible } = useService({ items, getKey, estimateSize, onEndReached });
 
   return (
     <div ref={scroller} className={cn("min-h-0 flex-1 overflow-y-auto", className)}>
-      <ul className="relative" style={{ height: virtual.getTotalSize() }}>
+      <ul className="relative" style={{ height: totalSize }}>
         {visible.map((v) => (
           <li
             key={v.key}
             data-index={v.index}
-            ref={virtual.measureElement}
+            ref={measureElement}
             className="absolute inset-x-0 top-0"
             style={{ transform: `translateY(${v.start}px)` }}
           >
