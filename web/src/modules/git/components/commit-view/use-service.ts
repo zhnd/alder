@@ -1,16 +1,15 @@
 import { type FileDiffMetadata, parsePatchFiles } from "@pierre/diffs";
-import type { CodeViewDiffItem } from "@pierre/diffs/react";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { type PanelImperativeHandle, useDefaultLayout } from "react-resizable-panels";
 
-import { api, keys } from "@/api";
-import { diffSignature, diffVersion, lineDiffType } from "@/lib/diff-options";
-import { useCodeThemeType } from "@/lib/highlight";
+import { api, type FileContent, keys } from "@/api";
+import type { ViewportMultiDiffHandle } from "@/components/code-surface/viewport-multi-diff";
+import { diffFiles, diffSignature } from "@/lib/diff-options";
 import { layoutStorage, type Preferences, useCodeLineHeight, usePreferences } from "@/lib/state/preferences";
 import { DIFF_LAYOUTS, type DiffSource, useDiffStyle } from "@/modules/files/components/diff-viewer";
 import { useOpenFile } from "@/modules/files/navigation";
-import { useFindShortcut, type ViewerHandle } from "@/modules/files/viewer";
+import { useFindShortcut } from "@/modules/files/viewer";
 
 import { NULL_OID } from "../../constants";
 import { blobId, diffStats } from "../../libs";
@@ -19,8 +18,9 @@ import { useFileView } from "../../use-file-view";
 import type { Props } from "./types";
 
 export function useService({ worktree, sha, focusPath }: Props) {
-  const handle = useRef<ViewerHandle | null>(null);
+  const handle = useRef<ViewportMultiDiffHandle | null>(null);
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
+
   const openCommit = useOpenCommit();
   const onOpenCommit = (other: string) => openCommit(other);
   const onOpenRevision = useOpenRevision();
@@ -33,19 +33,15 @@ export function useService({ worktree, sha, focusPath }: Props) {
     queryKey: keys.commit(worktree, sha),
     queryFn: () => api.commit(worktree, sha),
   });
-  // the diff settings: git computes this patch, so it is asked for them
   const ignoreWhitespace = usePreferences((s) => s.diffIgnoreWhitespace);
   const setPreference = usePreferences((s) => s.set);
   const toggleIgnoreWhitespace = () => setPreference("diffIgnoreWhitespace", !ignoreWhitespace);
   const context = usePreferences((s) => s.diffContext);
-  const inline = lineDiffType(usePreferences((s) => s.diffInline));
+  const inlineMode = usePreferences((s) => s.diffInline);
   const indicators = usePreferences((s) => s.diffIndicators);
   const opts = { diffIgnoreWhitespace: ignoreWhitespace, diffContext: context };
   const signature = diffSignature(opts);
-  // other diff options replace the shown files: CodeView keeps an item until its version changes
-  const version = diffVersion(0, opts);
 
-  // Same preference as every other diff: split, fluid (connected single-file view), or unified.
   const [style, setStyle] = useDiffStyle();
   const isFluid = style === "fluid";
   const onStyleChange = (v: string) => {
@@ -53,7 +49,7 @@ export function useService({ worktree, sha, focusPath }: Props) {
     setStyle(v as Preferences["diffStyle"]);
   };
 
-  // Only register CodeView's find shortcut when CodeView is active; DiffViewer owns ⌘F in fluid mode.
+  // Only register ViewportMultiDiff's find shortcut when it is active; DiffViewer owns ⌘F in fluid mode.
   useFindShortcut(handle, isFluid ? null : scroller);
 
   const patch = useQuery({
@@ -119,42 +115,40 @@ export function useService({ worktree, sha, focusPath }: Props) {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const items = useMemo((): CodeViewDiffItem[] => {
+  const parsedFiles = useMemo((): FileDiffMetadata[] => {
     if (isFluid || !patch.data) return [];
-    const parsed = parsePatchFiles(patch.data.patch, { cacheKeyPrefix: `${worktree}:${sha}:${signature}` }).flatMap(
-      (p) => p.files,
-    );
-    // big commits: start collapsed so the page opens instantly
-    const collapse = parsed.length > 30;
-    return parsed.map((fileDiff) => ({ id: fileDiff.name, type: "diff", fileDiff, collapsed: collapse, version }));
-  }, [isFluid, patch.data, worktree, sha, signature, version]);
+    return parsePatchFiles(patch.data.patch).flatMap((p) => p.files);
+  }, [isFluid, patch.data]);
+
+  // big commits: start collapsed so the dialog opens instantly
+  const defaultCollapsed = parsedFiles.length > 30;
 
   // Focus the selected file (from file history or after switching out of fluid mode) once its diff exists.
   const scrollTarget = activeFile ?? focusPath;
   useEffect(() => {
-    if (isFluid || !scrollTarget || !items.some((i) => i.id === scrollTarget)) return;
-    const raf = requestAnimationFrame(() =>
-      handle.current?.scrollTo({ type: "item", id: scrollTarget, align: "start" }),
-    );
+    if (isFluid || !scrollTarget || !parsedFiles.some((f) => f.name === scrollTarget)) return;
+    const raf = requestAnimationFrame(() => handle.current?.scrollToFile(scrollTarget));
     return () => cancelAnimationFrame(raf);
-  }, [isFluid, scrollTarget, items]);
+  }, [isFluid, scrollTarget, parsedFiles]);
 
-  // Patch diffs only carry the changed hunks. When the reader expands a
-  // collapsed region, load both full versions by blob id (--full-index).
-  const loadDiffFiles = useMemo(() => {
-    const text = async (oid: string | undefined) => {
-      if (!oid || /^0+$/.test(oid)) return "";
-      const c = await api.blob(worktree, oid);
-      return c.kind === "text" ? c.content : "";
-    };
-    return async (d: FileDiffMetadata) => {
-      const [oldText, newText] = await Promise.all([text(d.prevObjectId), text(d.newObjectId)]);
-      return {
-        oldFile: { name: d.prevName ?? d.name, contents: oldText, cacheKey: `${worktree}:blob:${d.prevObjectId}` },
-        newFile: { name: d.name, contents: newText, cacheKey: `${worktree}:blob:${d.newObjectId}` },
-      };
-    };
-  }, [worktree]);
+  // Patch diffs only carry changed hunks. When the reader expands a collapsed region,
+  // hydrate that file from its git blobs (`--full-index`).
+  const onHydrateFile = useCallback(
+    async (d: FileDiffMetadata): Promise<FileDiffMetadata | null> => {
+      const oldOid = d.prevObjectId && !NULL_OID.test(d.prevObjectId) ? d.prevObjectId : null;
+      const newOid = d.newObjectId && !NULL_OID.test(d.newObjectId) ? d.newObjectId : null;
+      const res = await api.blobDiff(worktree, d.name, d.prevName ?? null, { old: oldOid, new: newOid });
+      if (!res.changes) return null;
+      const text = (c: FileContent | null) => (c?.kind === "text" ? c.content : "");
+      return diffFiles(
+        { name: d.prevName ?? d.name, contents: text(res.old) },
+        { name: d.name, contents: text(res.new) },
+        res.changes,
+        { diffIgnoreWhitespace: ignoreWhitespace, diffContext: context },
+      );
+    },
+    [worktree, ignoreWhitespace, context],
+  );
 
   const [fileView, setFileView] = useFileView();
   const layout = useDefaultLayout({ id: "commit-dialog", storage: layoutStorage, onlySaveAfterUserInteractions: true });
@@ -171,17 +165,15 @@ export function useService({ worktree, sha, focusPath }: Props) {
   const selectFile = (path: string) => {
     setActiveFile(path);
     if (!isFluid) {
-      handle.current?.scrollTo({ type: "item", id: path, align: "start", behavior: "smooth" });
+      handle.current?.scrollToFile(path);
     }
   };
 
   const lineHeight = useCodeLineHeight();
-  const themeType = useCodeThemeType();
   return {
-    inline,
+    inlineMode,
     indicators,
     lineHeight,
-    themeType,
     handle,
     setScroller,
     onOpenCommit,
@@ -198,8 +190,9 @@ export function useService({ worktree, sha, focusPath }: Props) {
     isFluid,
     layouts: DIFF_LAYOUTS,
     onStyleChange,
-    items,
-    loadDiffFiles,
+    parsedFiles,
+    defaultCollapsed,
+    onHydrateFile,
     scrollToFile: selectFile,
     activeFile: isFluid ? (selectedFile?.path ?? null) : activeFile,
     selectedFile,

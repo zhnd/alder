@@ -96,6 +96,8 @@ export function useDiffEditing({ worktree, path, canEdit, style, setStyle, fileD
     const focusLine = (lineNumber: number) => {
       const ed = editorRef.current ?? handle.current?.getEditor(path);
       if (!ed) return false;
+      const host = document.querySelector("diffs-container");
+      if (!host?.shadowRoot?.querySelector('[contenteditable="true"]')) return false;
       ed.focus({ lineNumber });
       return true;
     };

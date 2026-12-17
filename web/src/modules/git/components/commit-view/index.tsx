@@ -1,7 +1,8 @@
 "use client";
 
-import { CodeView } from "@pierre/diffs/react";
 import { ChevronLeft, ChevronRight, FileCode2, GitCommitHorizontal, MoreHorizontal, PanelLeft, X } from "lucide-react";
+
+import { ViewportMultiDiff } from "@/components/code-surface/viewport-multi-diff";
 import { TimeLabel } from "@/components/time-label";
 import { Button } from "@/components/ui/button";
 import {
@@ -17,7 +18,6 @@ import {
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { codeOptions } from "@/lib/highlight";
 import { cn } from "@/lib/utils";
 import { DiffViewer } from "@/modules/files/components/diff-viewer";
 
@@ -52,8 +52,9 @@ export function CommitView(props: Props) {
     isFluid,
     layouts,
     onStyleChange,
-    items,
-    loadDiffFiles,
+    parsedFiles,
+    defaultCollapsed,
+    onHydrateFile,
     scrollToFile,
     activeFile,
     selectedFile,
@@ -71,8 +72,7 @@ export function CommitView(props: Props) {
     add,
     del,
     lineHeight,
-    themeType,
-    inline,
+    inlineMode,
     indicators,
   } = useService(props);
 
@@ -270,12 +270,18 @@ export function CommitView(props: Props) {
                 </div>
               )
             ) : (
-              <CodeView
-                ref={handle}
-                containerRef={setScroller}
-                className="h-full overflow-auto outline-none"
-                items={items}
-                renderCodeViewHeader={() => (
+              <ViewportMultiDiff
+                handleRef={handle}
+                scrollerRef={setScroller}
+                files={parsedFiles}
+                defaultCollapsed={defaultCollapsed}
+                diffStyle={style === "unified" ? "unified" : "split"}
+                wrap={wrap}
+                lineHeight={lineHeight}
+                lineDiffType={inlineMode}
+                diffIndicators={indicators}
+                onHydrateFile={onHydrateFile}
+                header={
                   <CommitHeader
                     c={detail.data}
                     truncated={!!patch.data?.truncated}
@@ -285,20 +291,7 @@ export function CommitView(props: Props) {
                     onFile={scrollToFile}
                     onOpenFile={onOpenFile}
                   />
-                )}
-                options={{
-                  ...codeOptions,
-                  themeType,
-                  itemMetrics: { lineHeight },
-                  diffStyle: style === "unified" ? "unified" : "split",
-                  overflow: wrap ? "wrap" : "scroll",
-                  stickyHeaders: true,
-                  lineDiffType: inline,
-                  diffIndicators: indicators,
-                  hunkSeparators: "line-info",
-                  lineHoverHighlight: "both",
-                  loadDiffFiles,
-                }}
+                }
               />
             )}
           </ResizablePanel>

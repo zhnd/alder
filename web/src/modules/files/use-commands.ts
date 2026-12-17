@@ -1,5 +1,14 @@
 import { usePathname } from "next/navigation";
 
+import {
+  CODE_DARK_THEMES,
+  CODE_LIGHT_THEMES,
+  type CodeDarkThemeId,
+  type CodeLightThemeId,
+  resolveDarkTheme,
+  resolveLightTheme,
+} from "@/lib/code-themes";
+import { useCodeThemeType } from "@/lib/highlight";
 import { useHistoryStep, useNavigate } from "@/lib/state/location";
 import { type DiffStyle, nextDiffStyle, usePreferences } from "@/lib/state/preferences";
 import { updateGitView, useGitView } from "@/modules/git/git-view-store";
@@ -57,10 +66,28 @@ export function useCommands(): Command[] {
     fileView: usePreferences((s) => s.fileView),
     diffIndicators: usePreferences((s) => s.diffIndicators),
     diffColors: usePreferences((s) => s.diffColors),
+    codeThemeLight: usePreferences((s) => s.codeThemeLight),
+    codeThemeDark: usePreferences((s) => s.codeThemeDark),
     set: usePreferences((s) => s.set),
     toggleWrap: usePreferences((s) => s.toggleWrap),
     toggleBlame: usePreferences((s) => s.toggleBlame),
   };
+  const codeThemeMode = useCodeThemeType();
+  const isDark = codeThemeMode === "dark";
+  const activeCodeThemeId = isDark
+    ? resolveDarkTheme(prefs.codeThemeDark).id
+    : resolveLightTheme(prefs.codeThemeLight).id;
+  const codeThemeCommands: Command[] = (isDark ? CODE_DARK_THEMES : CODE_LIGHT_THEMES)
+    .filter((t) => t.id !== activeCodeThemeId)
+    .map((t) => ({
+      id: `code-theme-${t.id}`,
+      label: `代码高亮：${t.label}`,
+      keywords: `code theme syntax highlight 代码 高亮 主题 ${t.id} ${t.keywords ?? ""}`,
+      run: () =>
+        isDark
+          ? prefs.set("codeThemeDark", t.id as CodeDarkThemeId)
+          : prefs.set("codeThemeLight", t.id as CodeLightThemeId),
+    }));
   const worktree = useOpenWorktree();
   const firstParent = useGitView(worktree, (s) => s.firstParent === true);
   const paused = useLivePause((s) => s.paused);
@@ -168,6 +195,7 @@ export function useCommands(): Command[] {
       run: () => prefs.set("fileView", prefs.fileView === "tree" ? "list" : "tree"),
     },
     { id: "side-bar", label: "显示 / 隐藏侧栏", keywords: "sidebar", keys: "⌘B", run: toggleSideBar },
+    ...codeThemeCommands,
     {
       id: "settings",
       label: "打开设置",

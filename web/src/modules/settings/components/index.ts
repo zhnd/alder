@@ -1,6 +1,7 @@
 export { AppearanceSection } from "./appearance-section";
 export { CodeFontSection } from "./code-font-section";
 export { CodePreview } from "./code-preview";
+export { CodeThemeSelect } from "./code-theme-select";
 export { DiffSection } from "./diff-section";
 export { EditorSection } from "./editor-section";
 export { FontList } from "./font-list";
@@ -15,4 +16,5 @@ export { ResetButton } from "./reset-button";
 export { SettingRow } from "./setting-row";
 export { SettingsSection } from "./settings-section";
 export { ShortcutsSection } from "./shortcuts-section";
+export { SyntaxPreview } from "./syntax-preview";
 export { UiFontSection } from "./ui-font-section";

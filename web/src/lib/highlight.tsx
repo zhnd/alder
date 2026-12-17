@@ -1,54 +1,23 @@
 "use client";
 
-import { i18n, type ThemeTypes } from "@pierre/diffs";
-import { useWorkerPool, WorkerPoolContextProvider } from "@pierre/diffs/react";
+import type { ThemeTypes } from "@pierre/diffs";
 import { useTheme } from "next-themes";
 import { type ReactNode, useEffect } from "react";
 
-import { lineDiffType } from "./diff-options";
 import { usePreferences } from "./state/preferences";
+import { applySyntaxPalette } from "./syntax";
 
 /**
- * Highlighting setup shared by the file view and the diff view.
- *
- * - Backend: @pierre/highlights (Wasm, far faster and lighter than Shiki).
- *   It is experimental; flip HIGHLIGHTER to "shiki-js" to compare. The worker
- *   pool decides the backend, so it is set in both places.
- * - All tokenizing runs in a small worker pool, off the main thread.
+ * Highlighting backend used by the lazy-loaded `@pierre/diffs` edit surface
+ * (`EditableCodeView`). All read-only views use `@/lib/syntax` (`ViewportTokenizer`
+ * + 75-slot CSS palette) with zero Web Workers and zero HAST caches.
  */
 export const HIGHLIGHTER = "highlights" as const;
 
-// Every string the diff / code view renders, in Chinese (VS Code wording).
-i18n.set({
-  locale: "zh-CN",
-  messages: {
-    unmodifiedLines: "{count} 行未修改",
-    unknownUnmodifiedLines: "可能还有更多未修改的内容",
-    expandAll: "全部展开",
-    expandLine: "显示整行",
-    noNewlineAtEndOfFile: "文件末尾没有换行符",
-    searchPlaceholder: "查找",
-    replacePlaceholder: "替换",
-    noSearchResults: "无结果",
-    searching: "查找中…",
-    searchResultCount: "{count} 个结果",
-    searchResultPosition: "第 {index} 项，共 {count} 项",
-    matchCase: "区分大小写",
-    wholeWord: "全字匹配",
-    regularExpression: "使用正则表达式",
-    previousMatch: "上一个匹配项",
-    nextMatch: "下一个匹配项",
-    closeSearch: "关闭",
-  },
-});
-
-export const THEME = { dark: "pierre-dark", light: "pierre-light" } as const;
-
 /**
- * Inside each code view (its shadow root): changed lines mix their tint with
+ * Inside the lazy edit view (its shadow root): changed lines mix their tint with
  * the settings' strength (`--alder-tint-*` on <html>, globals.css) instead of
- * the library's fixed amounts. The line numbers' tint stays 3% lighter, as the
- * library has it.
+ * the library's fixed amounts.
  */
 const TINT_CSS = `
 [data-background] [data-line], [data-background] [data-no-newline] {
@@ -61,7 +30,6 @@ const TINT_CSS = `
 }`;
 
 export const codeOptions = {
-  theme: THEME,
   unsafeCSS: TINT_CSS,
   preferredHighlighter: HIGHLIGHTER,
   overflow: "scroll",
@@ -71,50 +39,23 @@ export const codeOptions = {
 
 /**
  * The code views' light or dark theme: the page's (the settings choose light,
- * dark or the system's). Pass it as `themeType` to every code view: "system"
- * would follow the operating system even when the page was set otherwise.
+ * dark or the system's).
  */
 export function useCodeThemeType(): ThemeTypes {
   const { resolvedTheme } = useTheme();
   return resolvedTheme === "dark" || resolvedTheme === "light" ? resolvedTheme : "system";
 }
 
-export function HighlightProvider({ children }: { children: ReactNode }) {
-  const inline = usePreferences((s) => s.diffInline);
-  return (
-    <WorkerPoolContextProvider
-      poolOptions={{
-        workerFactory: () => new Worker(new URL("./highlight-worker.ts", import.meta.url), { type: "module" }),
-        // 1 worker keeps highlighting off the main thread while saving a full worker JS/WASM heap
-        // (@pierre/highlights runs in milliseconds per file); 20 cached ASTs per LRU keeps tab flips instant.
-        poolSize: 1,
-        totalASTLRUCacheSize: 20,
-      }}
-      // read once, when the pool starts (the preferences have loaded: the workbench waits for them);
-      // later changes go through InlineDiffSync
-      highlighterOptions={{
-        theme: THEME,
-        preferredHighlighter: HIGHLIGHTER,
-        useTokenTransformer: true,
-        lineDiffType: lineDiffType(inline),
-      }}
-    >
-      <InlineDiffSync />
-      {children}
-    </WorkerPoolContextProvider>
-  );
-}
-
 /**
- * The pool renders every diff, so the inline highlight setting is the pool's:
- * a change re-renders the diffs on screen (the pool clears its caches and
- * tells each view).
+ * Keeps the 75-slot Light-DOM syntax palette (`<style id="alder-syntax-palette">`)
+ * synchronized with the user's selected light/dark code themes. Theme changes
+ * update CSS rules in <0.1 ms without re-tokenizing any open code or diff view.
  */
-function InlineDiffSync() {
-  const pool = useWorkerPool();
-  const inline = usePreferences((s) => s.diffInline);
+export function HighlightProvider({ children }: { children: ReactNode }) {
+  const codeThemeLight = usePreferences((s) => s.codeThemeLight);
+  const codeThemeDark = usePreferences((s) => s.codeThemeDark);
   useEffect(() => {
-    pool?.setRenderOptions({ lineDiffType: lineDiffType(inline) }).catch(() => {});
-  }, [pool, inline]);
-  return null;
+    void applySyntaxPalette({ codeThemeLight, codeThemeDark });
+  }, [codeThemeLight, codeThemeDark]);
+  return children;
 }

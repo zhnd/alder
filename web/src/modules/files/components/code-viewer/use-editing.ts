@@ -17,13 +17,36 @@ type Editable = ChangeEvent["editor"];
 /** By hand (⌘S: asks before overwriting a file changed on disk), auto-save, or overwrite without asking. */
 type SaveMode = "manual" | "auto" | "force";
 
+/** Extract the 1-based line number from a plain click inside code content (ignoring gutters, links and annotations). */
+function clickedCodeLine(e: MouseEvent): number | null {
+  if (e.button !== 0 || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return null;
+  const sel = window.getSelection();
+  if (sel && !sel.isCollapsed) return null;
+  let line: number | null = null;
+  for (const node of e.composedPath()) {
+    if (!(node instanceof Element)) continue;
+    if (
+      node.matches(
+        "button, a, input, textarea, [data-column-number], [data-gutter-buffer], [data-line-annotation], [data-search-panel]",
+      )
+    ) {
+      return null;
+    }
+    if (line === null && node.hasAttribute("data-line")) {
+      const n = Number(node.getAttribute("data-line"));
+      if (Number.isInteger(n) && n > 0) line = n;
+    }
+  }
+  return line;
+}
+
 /**
- * Editing the working copy's file: the code view is the editor. Unsaved
- * edits win over the disk (a change by the agent does not replace them;
- * the header then says the file changed on disk); without edits the view
- * follows the file. When the view goes away with edits, their text is kept
- * in the draft store and shown again next time, or saved if auto-save is
- * on. ⌘S (the menu's "保存") writes the file.
+ * Editing the working copy's file: the code view becomes an editor on demand.
+ *
+ * Read-only browsing keeps `edit: false` so switching across files never
+ * instantiates a main-thread `CodeEditor` or `@pierre/highlights` Wasm
+ * `LiveTokenizer`. Clicking into a code line (or opening a newly created file
+ * or a restored Hot Exit draft) seamlessly activates the editor in place.
  */
 export function useEditing(
   worktree: string,
@@ -40,12 +63,34 @@ export function useEditing(
   const qc = useQueryClient();
   const autoSave = usePreferences((s) => s.autoSave);
   const editable = working && data?.kind === "text" && !data.lossy && !data.symlink;
+  const hasDraft = useDraftStore((s) => s.drafts[key] !== undefined);
+  const shouldFocusNew = useDraftStore((s) => s.focusNext === key);
+
+  // Lazy edit activation per file: stays off during pure reading, turns on automatically
+  // on click into code, newly created files, or restored Hot Exit drafts.
+  const [editState, setEditState] = useState<{ key: string; active: boolean }>(() => ({
+    key,
+    active: hasDraft || shouldFocusNew,
+  }));
+  if (editState.key !== key) {
+    setEditState({ key, active: hasDraft || shouldFocusNew });
+  } else if (!editState.active && (hasDraft || shouldFocusNew)) {
+    setEditState({ key, active: true });
+  }
+  const editActive = editable && editState.active;
+  const editActiveRef = useRef(editActive);
+  editActiveRef.current = editActive;
+  const activateEdit = useCallback(() => {
+    setEditState((prev) => (prev.key === key && prev.active ? prev : { key, active: true }));
+  }, [key]);
+
   const [item, setItem] = useState<CodeViewFileItem | null>(null);
   const shown = useRef<CodeViewFileItem | null>(null);
   const versionSeq = useRef(0);
   const annotationsRef = useRef(annotations);
   annotationsRef.current = annotations;
   const lastSig = useRef(`${path}:${annotationSig}`);
+  const pendingFocusLine = useRef<number | null>(null);
   /** The disk text the shown item was read from: where the next edits start. */
   const loaded = useRef("");
   const editor = useRef<Editable | null>(null);
@@ -54,7 +99,7 @@ export function useEditing(
   const saving = useRef<Promise<unknown> | null>(null);
 
   const show = useCallback(
-    (contents: string, contentKey: number) => {
+    (contents: string, contentKey: number, edit: boolean) => {
       const version = ++versionSeq.current;
       const next: CodeViewFileItem = {
         id: path,
@@ -63,13 +108,23 @@ export function useEditing(
         file: { name: path, contents, cacheKey: `${worktree}:${path}:${contentKey}` },
         annotations: annotationsRef.current,
         version,
-        edit: editable,
+        edit,
       };
       shown.current = next;
       setItem(next);
     },
-    [worktree, path, editable],
+    [worktree, path],
   );
+
+  // Toggle `edit` on the currently displayed item without changing its highlight cacheKey
+  useEffect(() => {
+    const cur = shown.current;
+    if (!cur || cur.id !== path || Boolean(cur.edit) === editActive) return;
+    const version = ++versionSeq.current;
+    const next: CodeViewFileItem = { ...cur, edit: editActive, version };
+    shown.current = next;
+    setItem(next);
+  }, [editActive, path]);
 
   // Sync inline comment threads into the CodeView item without losing any unsaved editor edits
   useEffect(() => {
@@ -107,8 +162,53 @@ export function useEditing(
     if (shown.current?.id === path && handle.current?.getEditor(path)?.getText() === data.content) return;
     if (draft) store.setMounted(key, true);
     loaded.current = data.content;
-    show(draft?.text ?? data.content, dataUpdatedAt);
-  }, [data, dataUpdatedAt, key, path, handle, show]);
+    const shouldEdit = editable && (draft !== undefined || store.focusNext === key || editActiveRef.current);
+    show(draft?.text ?? data.content, dataUpdatedAt, shouldEdit);
+  }, [data, dataUpdatedAt, key, path, handle, show, editable]);
+
+  // Seamless click-to-edit: clicking a code line activates CodeEditor and moves the caret there
+  useEffect(() => {
+    if (!editable || editActive || !scroller) return;
+    const onClick = (e: MouseEvent) => {
+      const line = clickedCodeLine(e);
+      if (line === null) return;
+      pendingFocusLine.current = line;
+      activateEdit();
+    };
+    scroller.addEventListener("click", onClick);
+    return () => scroller.removeEventListener("click", onClick);
+  }, [editable, editActive, scroller, activateEdit]);
+
+  // Once the lazily activated editor mounts its contenteditable surface, focus the clicked line
+  useEffect(() => {
+    const line = pendingFocusLine.current;
+    if (!item?.edit || line === null || !scroller) return;
+    let tries = 0;
+    let focusTimer = 0;
+    const attempt = () => {
+      const ed = handle.current?.getEditor(path);
+      const editableRoot = scroller
+        .querySelector("diffs-container")
+        ?.shadowRoot?.querySelector('[contenteditable="true"]');
+      if (ed && editableRoot) {
+        if (line > 1) {
+          handle.current?.scrollTo({ type: "line", id: path, lineNumber: line, align: "center" });
+        }
+        ed.focus({ lineNumber: line });
+        if (scroller.contains(document.activeElement)) {
+          pendingFocusLine.current = null;
+          return;
+        }
+      }
+      if (++tries >= 60) {
+        pendingFocusLine.current = null;
+        return;
+      }
+      focusTimer = window.setTimeout(attempt, 16);
+    };
+    focusTimer = window.setTimeout(attempt, 0);
+    return () => window.clearTimeout(focusTimer);
+  }, [item, path, handle, scroller]);
 
   const save = useCallback(
     async (mode: SaveMode = "manual") => {
@@ -145,7 +245,7 @@ export function useEditing(
     useDraftStore.getState().clear(key);
     if (data?.kind !== "text") return;
     loaded.current = data.content;
-    show(data.content, Date.now());
+    show(data.content, Date.now(), editActive);
   };
 
   // ⌘S and the window's close go to the editor shown
@@ -159,16 +259,24 @@ export function useEditing(
     useDraftStore.getState().setActive(active);
     const focusLine = (lineNumber: number) => {
       const ed = handle.current?.getEditor(path);
-      if (!ed) return false;
+      const editableRoot = scroller
+        ?.querySelector("diffs-container")
+        ?.shadowRoot?.querySelector('[contenteditable="true"]');
+      if (!ed || !editableRoot) {
+        pendingFocusLine.current = lineNumber;
+        activateEdit();
+        return false;
+      }
+      pendingFocusLine.current = null;
       ed.focus({ lineNumber });
-      return true;
+      return scroller ? scroller.contains(document.activeElement) : true;
     };
     if (window.__alderE2EHeadless) window.__alderFocusEditor = focusLine;
     return () => {
       if (useDraftStore.getState().active === active) useDraftStore.getState().setActive(null);
       if (window.__alderFocusEditor === focusLine) delete window.__alderFocusEditor;
     };
-  }, [editable, key, path, handle, save]);
+  }, [editable, key, path, handle, scroller, save, activateEdit]);
 
   // auto-save "focus": when the focus leaves the editor (another view, the tree, another app)
   useEffect(() => {
@@ -187,17 +295,17 @@ export function useEditing(
     if (!item?.edit || !scroller || useDraftStore.getState().focusNext !== key) return;
     // timers, not animation frames: WebKit runs none while the window is covered
     let tries = 0;
-    let timer = 0;
+    let focusTimer = 0;
     const attempt = () => {
       handle.current?.getEditor(path)?.focus({ lineNumber: 1 });
       if (scroller.contains(document.activeElement) || ++tries >= 60) {
         useDraftStore.setState({ focusNext: null });
         return;
       }
-      timer = window.setTimeout(attempt, 16);
+      focusTimer = window.setTimeout(attempt, 16);
     };
-    timer = window.setTimeout(attempt, 0);
-    return () => window.clearTimeout(timer);
+    focusTimer = window.setTimeout(attempt, 0);
+    return () => window.clearTimeout(focusTimer);
   }, [item, key, path, handle, scroller]);
 
   // leaving with unsaved edits: flush latest text into the persisted draft, and auto-save if enabled
@@ -205,6 +313,7 @@ export function useEditing(
     () => () => {
       window.clearTimeout(timer.current);
       window.clearTimeout(draftSyncTimer.current);
+      pendingFocusLine.current = null;
       const store = useDraftStore.getState();
       const ed = editor.current ?? handle.current?.getEditor(path);
       const draft = store.drafts[key];
@@ -255,5 +364,14 @@ export function useEditing(
   const base = useDraftStore((s) => s.drafts[key]?.base);
   const changedOnDisk = base !== undefined && data?.kind === "text" && data.content !== base;
 
-  return { item, onItemEditChange, dirty, changedOnDisk, save, discard };
+  const startEditAt = useCallback(
+    (lineNumber: number) => {
+      if (!editable) return;
+      pendingFocusLine.current = lineNumber;
+      activateEdit();
+    },
+    [editable, activateEdit],
+  );
+
+  return { item, editActive, startEditAt, onItemEditChange, dirty, changedOnDisk, save, discard };
 }

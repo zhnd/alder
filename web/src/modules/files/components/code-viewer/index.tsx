@@ -1,10 +1,9 @@
 "use client";
 
-import { Editor as CodeEditor } from "@pierre/diffs/edit";
-import { CodeView, type CodeViewAnnotationArgs, type CodeViewFileItem, EditProvider } from "@pierre/diffs/react";
+import type { CodeViewAnnotationArgs, CodeViewFileItem } from "@pierre/diffs/react";
 import { MessageSquarePlus, MessageSquareWarning } from "lucide-react";
-import type { ComponentProps } from "react";
 
+import { ViewportCode } from "@/components/code-surface/viewport-code";
 import { codeOptions } from "@/lib/highlight";
 import { cn } from "@/lib/utils";
 import { CommentCard } from "@/modules/changes/components/comment-card";
@@ -13,6 +12,7 @@ import { FileCommentsBanner } from "@/modules/changes/components/file-comments-b
 
 import { formatSize, tokenClickOption } from "../../libs";
 import { BlameGutter } from "../blame-gutter";
+import { EditableCodeView } from "../editable-code-view";
 import { IconAction } from "../icon-action";
 import { ViewerHeader } from "../viewer-header";
 import { Loading, Unviewable } from "../viewer-states";
@@ -23,16 +23,20 @@ import { useService } from "./use-service";
 export type { FileSource } from "./types";
 
 const EMPTY_ITEMS: CodeViewFileItem[] = [];
-const createCodeEditor: ComponentProps<typeof EditProvider>["createEditor"] = (type, options, key) =>
-  new CodeEditor(type, options, key);
 
 export function CodeViewer(props: Props) {
   const { worktree, path, source, banner, modeSwitch } = props;
   const {
     handle,
+    viewportHandle,
+    editActive,
+    startEditAt,
     goToDefinition,
     findReferences,
+    onViewportTokenClick,
     gutterCss,
+    gutterDiff,
+    annotatedLines,
     onLineEnter,
     onLineLeave,
     wrap,
@@ -55,6 +59,7 @@ export function CodeViewer(props: Props) {
     discard,
     canComment,
     fileContent,
+    renderedContent,
     outdatedComments,
     onGutterUtilityClick,
     onAddFileComment,
@@ -155,13 +160,12 @@ export function CodeViewer(props: Props) {
         return (
           <div className="relative flex min-h-0 flex-1">
             {showCodeView && blameOn && <BlameGutter worktree={worktree} path={path} scroller={scroller} />}
-            <EditProvider createEditor={createCodeEditor}>
-              <CodeView
-                ref={handle}
+            {editActive ? (
+              <EditableCodeView
+                handleRef={handle}
                 containerRef={setScroller}
-                // Keep CodeView mounted across file switches and brief loads so WebKit reuses its compositing layers.
                 className={cn(
-                  "min-h-0 min-w-0 flex-1 overflow-auto outline-none focus-visible:outline-none",
+                  "min-h-0 min-w-0 flex-1 overflow-auto bg-code-bg outline-none focus-visible:outline-none",
                   !showCodeView && !loading && "hidden",
                 )}
                 items={showCodeView ? items : EMPTY_ITEMS}
@@ -199,7 +203,46 @@ export function CodeViewer(props: Props) {
                   onTokenClick: tokenClickOption(path, goToDefinition, findReferences),
                 }}
               />
-            </EditProvider>
+            ) : (
+              (() => {
+                const activeCode =
+                  showCodeView && fileContent !== null ? { code: fileContent, path } : loading ? renderedContent : null;
+                if (!activeCode) return null;
+                return (
+                  <ViewportCode
+                    handleRef={viewportHandle}
+                    scrollerRef={setScroller}
+                    code={activeCode.code}
+                    path={activeCode.path}
+                    wrap={wrap && !blameOn}
+                    lineHeight={lineHeight}
+                    gutterDiff={loading ? undefined : gutterDiff}
+                    selectedLines={loading ? null : lines}
+                    onLineSelected={onLineSelected}
+                    onLineEnter={onLineEnter}
+                    onLineLeave={onLineLeave}
+                    onTokenClick={onViewportTokenClick}
+                    onCodeClick={source ? undefined : startEditAt}
+                    enableGutterUtility={canComment && !loading}
+                    onGutterUtilityClick={onGutterUtilityClick}
+                    annotatedLines={loading ? undefined : annotatedLines}
+                    renderAnnotation={
+                      canComment
+                        ? (lineNumber) => (
+                            <CommentThread
+                              worktree={worktree}
+                              path={path}
+                              side="additions"
+                              line={lineNumber}
+                              fileContent={activeCode.code}
+                            />
+                          )
+                        : undefined
+                    }
+                  />
+                );
+              })()
+            )}
             {overlay && (
               <div className={cn("flex min-h-0 flex-1 flex-col", loading && "absolute inset-0 bg-island")}>
                 {overlay}

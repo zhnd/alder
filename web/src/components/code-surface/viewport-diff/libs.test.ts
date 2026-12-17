@@ -1,0 +1,100 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import { diffFiles } from "@/lib/diff-options";
+
+import { applyHunkExpansion, buildDiffRows, buildFluidColumnRows, findRowForLine, joinDiffLines } from "./libs";
+
+function makeLines(count: number, prefix = "line"): string {
+  return `${Array.from({ length: count }, (_, i) => `${prefix} ${i + 1}`).join("\n")}\n`;
+}
+
+describe("viewport-diff layout model", () => {
+  it("joinDiffLines preserves exact line count including blank lines", () => {
+    assert.equal(joinDiffLines([]), "");
+    assert.equal(joinDiffLines(["\n"]), "\n");
+    assert.equal(joinDiffLines(["a\n", "b"]), "a\nb\n");
+  });
+
+  it("builds split & unified rows with collapsed gaps and incremental expansion", () => {
+    const oldText = makeLines(40);
+    const newLines = oldText.split("\n").slice(0, -1);
+    newLines[19] = "line 20 MODIFIED";
+    const newText = `${newLines.join("\n")}\n`;
+
+    const diff = diffFiles(
+      { name: "demo.ts", contents: oldText },
+      { name: "demo.ts", contents: newText },
+      { exact: [[19, 20, 19, 20]], ignoring_whitespace: null },
+      { diffIgnoreWhitespace: false, diffContext: 3 },
+    );
+
+    // Split mode: leading gap (lines 1..16), 3 ctx + 1 paired mod + 3 ctx, trailing gap (lines 24..40)
+    const splitRows = buildDiffRows(diff, "split", {});
+    assert.equal(splitRows[0].type, "separator");
+    if (splitRows[0].type === "separator") {
+      assert.equal(splitRows[0].remaining, 16);
+      assert.equal(splitRows[0].canExpandDown, false);
+      assert.equal(splitRows[0].canExpandUp, true);
+    }
+    const last = splitRows[splitRows.length - 1];
+    assert.equal(last.type, "separator");
+    if (last.type === "separator") {
+      assert.equal(last.remaining, 17);
+      assert.equal(last.canExpandDown, true);
+      assert.equal(last.canExpandUp, false);
+    }
+    const pairedRow = splitRows.find((r) => r.type === "split" && r.paired);
+    assert.ok(pairedRow && pairedRow.type === "split");
+    assert.equal(pairedRow.left?.lineNumber, 20);
+    assert.equal(pairedRow.right?.lineNumber, 20);
+
+    // Jumping to a folded line returns its gapIndex
+    assert.deepEqual(findRowForLine(splitRows, 5, "additions"), { gapIndex: 0 });
+    assert.deepEqual(findRowForLine(splitRows, 35, "additions"), { gapIndex: 1 });
+
+    // Expanding gap 0 upward by 10 reveals lines 7..16, leaving 6 folded
+    const exp1 = applyHunkExpansion({}, 0, "up", 10);
+    const expandedRows = buildDiffRows(diff, "split", exp1);
+    assert.equal(expandedRows[0].type, "separator");
+    if (expandedRows[0].type === "separator") assert.equal(expandedRows[0].remaining, 6);
+    assert.ok(
+      findRowForLine(expandedRows, 7, "additions") &&
+        "rowIndex" in (findRowForLine(expandedRows, 7, "additions") ?? {}),
+    );
+
+    // Unified mode pairs deletion + addition
+    const unifiedRows = buildDiffRows(diff, "unified", {});
+    const delRow = unifiedRows.find((r) => r.type === "unified" && r.kind === "deletion");
+    const addRow = unifiedRows.find((r) => r.type === "unified" && r.kind === "addition");
+    assert.ok(delRow && delRow.type === "unified" && delRow.pairIdx === 19);
+    assert.ok(addRow && addRow.type === "unified" && addRow.pairIdx === 19);
+  });
+
+  it("buildFluidColumnRows maps visible and folded lines accurately", () => {
+    const oldText = makeLines(30);
+    const newLines = oldText.split("\n").slice(0, -1);
+    newLines[14] = "line 15 changed";
+    const newText = `${newLines.join("\n")}\n`;
+
+    const diff = diffFiles(
+      { name: "f.ts", contents: oldText },
+      { name: "f.ts", contents: newText },
+      { exact: [[14, 15, 14, 15]], ignoring_whitespace: null },
+      { diffIgnoreWhitespace: false, diffContext: 3 },
+    );
+
+    const model = buildFluidColumnRows(
+      diff,
+      "new",
+      [{ kind: "mod", old: { at: 14, count: 1 }, new: { at: 14, count: 1 } }],
+      {},
+    );
+    assert.equal(model.lineToRow[0], -1); // folded in leading gap
+    assert.ok(model.lineToRow[14] >= 0); // modified line 15 is visible
+    const row15 = model.rows[model.lineToRow[14]];
+    assert.equal(row15.type, "line");
+    if (row15.type === "line") assert.equal(row15.kind, "modified");
+    assert.equal(model.separators.length, 2);
+  });
+});

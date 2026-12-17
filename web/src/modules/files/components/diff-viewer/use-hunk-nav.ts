@@ -4,6 +4,7 @@ import { type RefObject, useCallback, useEffect, useMemo, useState } from "react
 import { toast } from "sonner";
 
 import { ApiError, api, type FileDiff, keys } from "@/api";
+import type { ViewportDiffHandle } from "@/components/code-surface/viewport-diff";
 import { hasModalDialog } from "@/lib/dialog";
 
 import { useDiffNav } from "../../diff-nav-store";
@@ -25,7 +26,8 @@ type Params = {
   isEditing: boolean;
   dirty: boolean;
   newDiskText: string | null;
-  handle: RefObject<ViewerHandle | null>;
+  diffHandle: RefObject<ViewportDiffHandle | null>;
+  editorHandle: RefObject<ViewerHandle | null>;
 };
 
 /**
@@ -46,7 +48,8 @@ export function useHunkNav({
   isEditing,
   dirty,
   newDiskText,
-  handle,
+  diffHandle,
+  editorHandle,
 }: Params) {
   const qc = useQueryClient();
 
@@ -82,10 +85,15 @@ export function useHunkNav({
         return;
       }
       const s = stops[next];
-      handle.current?.scrollTo({ type: "line", id: path, lineNumber: s.line, side: s.side, align: "center" });
-      handle.current?.setSelectedLines({ id: path, range: { start: s.line, end: s.line, side: s.side } });
+      if (isEditing) {
+        editorHandle.current?.scrollTo({ type: "line", id: path, lineNumber: s.line, side: s.side, align: "center" });
+        editorHandle.current?.setSelectedLines({ id: path, range: { start: s.line, end: s.line, side: s.side } });
+      } else {
+        diffHandle.current?.scrollToLine(s.line, s.side, "center");
+        diffHandle.current?.setSelectedLines({ start: s.line, end: s.line, side: s.side, endSide: s.side });
+      }
     },
-    [stops, at, path, fluid, handle],
+    [stops, at, path, fluid, isEditing, diffHandle, editorHandle],
   );
 
   useEffect(() => {
@@ -124,10 +132,15 @@ export function useHunkNav({
       return;
     }
     requestAnimationFrame(() => {
-      handle.current?.scrollTo({ type: "line", id: path, lineNumber: line, side, align: "center" });
-      handle.current?.setSelectedLines({ id: path, range: { start: line, end: line, side } });
+      if (isEditing) {
+        editorHandle.current?.scrollTo({ type: "line", id: path, lineNumber: line, side, align: "center" });
+        editorHandle.current?.setSelectedLines({ id: path, range: { start: line, end: line, side } });
+      } else {
+        diffHandle.current?.scrollToLine(line, side, "center");
+        diffHandle.current?.setSelectedLines({ start: line, end: line, side, endSide: side });
+      }
     });
-  }, [dialog, jumpTarget, path, fileDiff, fluid, handle]);
+  }, [dialog, jumpTarget, path, fileDiff, fluid, isEditing, diffHandle, editorHandle]);
 
   const activeBlocks = useMemo(() => {
     const ch = diffData?.changes;
