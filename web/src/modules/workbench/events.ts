@@ -4,7 +4,7 @@ import { useWorkerPool } from "@pierre/diffs/react";
 import { type Query, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { api, type ChangeEvent, keys } from "@/api";
-import { evictPathHighlights, evictWorktreeHighlights } from "@/lib/highlight-cache";
+import { clearAllHighlights, evictPathHighlights, evictWorktreeHighlights } from "@/lib/highlight-cache";
 import { useCommentsStore } from "@/modules/changes/comments-store";
 import { useReviewedStore } from "@/modules/changes/reviewed-store";
 import { recordTouches } from "./activity";
@@ -19,6 +19,9 @@ const HEAVY_QUERY_ROOTS = new Set([
   "diff",
   "lineChanges",
   "patch",
+  "commit",
+  "commitFileDiff",
+  "compare",
   "blame",
   "search",
   "log",
@@ -28,8 +31,8 @@ const HEAVY_QUERY_ROOTS = new Set([
   "checkpointDiff",
 ]);
 
-/** Drop inactive caches after the window stays hidden this long so backgrounded windows shrink cleanly. */
-const HIDDEN_TRIM_MS = 60_000;
+/** Drop inactive caches after the window stays hidden or unfocused this long so idle windows shrink cleanly. */
+const IDLE_TRIM_MS = 60_000;
 
 /**
  * Subscribe to the worktree's change stream and invalidate exactly the
@@ -167,8 +170,9 @@ export function useWorktreeEvents(worktree: string | null) {
     };
     connect();
 
-    const trimInactive = () => {
-      evictWorktreeHighlights(poolRef.current, worktree);
+    const trimInactive = (flushAllHighlights = false) => {
+      if (flushAllHighlights) clearAllHighlights(poolRef.current);
+      else evictWorktreeHighlights(poolRef.current, worktree);
       qc.removeQueries({
         predicate: (q) =>
           q.getObserversCount() === 0 &&
@@ -178,19 +182,30 @@ export function useWorktreeEvents(worktree: string | null) {
       });
     };
 
-    let hiddenTimer: ReturnType<typeof setTimeout> | undefined;
+    // On macOS, a window behind other apps or on a second monitor stays `visibilityState === "visible"`
+    // indefinitely; trim inactive queries and highlight ASTs after 60s of either hiding or losing focus.
+    let idleTimer: ReturnType<typeof setTimeout> | undefined;
+    const scheduleIdleTrim = () => {
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => trimInactive(true), IDLE_TRIM_MS);
+    };
+    const cancelIdleTrim = () => {
+      clearTimeout(idleTimer);
+    };
     const onVisibility = () => {
-      clearTimeout(hiddenTimer);
-      if (document.visibilityState === "hidden") {
-        hiddenTimer = setTimeout(trimInactive, HIDDEN_TRIM_MS);
-      }
+      if (document.visibilityState === "hidden") scheduleIdleTrim();
+      else if (document.hasFocus()) cancelIdleTrim();
     };
     document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("blur", scheduleIdleTrim);
+    window.addEventListener("focus", cancelIdleTrim);
 
     return () => {
       stopped = true;
       document.removeEventListener("visibilitychange", onVisibility);
-      clearTimeout(hiddenTimer);
+      window.removeEventListener("blur", scheduleIdleTrim);
+      window.removeEventListener("focus", cancelIdleTrim);
+      clearTimeout(idleTimer);
       unsubscribePause();
       useLivePause.getState().reset();
       clearTimeout(retry);

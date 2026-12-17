@@ -1,5 +1,5 @@
 import { type FileDiffMetadata, parsePatchFiles } from "@pierre/diffs";
-import type { CodeViewDiffItem } from "@pierre/diffs/react";
+import { type CodeViewDiffItem, useWorkerPool } from "@pierre/diffs/react";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { type PanelImperativeHandle, useDefaultLayout } from "react-resizable-panels";
@@ -7,6 +7,7 @@ import { type PanelImperativeHandle, useDefaultLayout } from "react-resizable-pa
 import { api, keys } from "@/api";
 import { diffSignature, diffVersion, lineDiffType } from "@/lib/diff-options";
 import { useCodeThemeType } from "@/lib/highlight";
+import { evictPrefixHighlights } from "@/lib/highlight-cache";
 import { layoutStorage, type Preferences, useCodeLineHeight, usePreferences } from "@/lib/state/preferences";
 import { DIFF_LAYOUTS, type DiffSource, useDiffStyle } from "@/modules/files/components/diff-viewer";
 import { useOpenFile } from "@/modules/files/navigation";
@@ -20,7 +21,16 @@ import type { Props } from "./types";
 
 export function useService({ worktree, sha, focusPath }: Props) {
   const handle = useRef<ViewerHandle | null>(null);
+  const pool = useWorkerPool();
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
+
+  // Drop cached patch diff ASTs as soon as the commit detail dialog closes or switches commits
+  useEffect(() => {
+    const prefix = `${worktree}:${sha}:`;
+    return () => {
+      evictPrefixHighlights(pool, prefix);
+    };
+  }, [pool, worktree, sha]);
   const openCommit = useOpenCommit();
   const onOpenCommit = (other: string) => openCommit(other);
   const onOpenRevision = useOpenRevision();

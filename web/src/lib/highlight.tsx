@@ -88,9 +88,10 @@ export function HighlightProvider({ children }: { children: ReactNode }) {
       poolOptions={{
         workerFactory: () => new Worker(new URL("./highlight-worker.ts", import.meta.url), { type: "module" }),
         // 1 worker keeps highlighting off the main thread while saving a full worker JS/WASM heap
-        // (@pierre/highlights runs in milliseconds per file); 20 cached ASTs per LRU keeps tab flips instant.
+        // (@pierre/highlights runs in ~8ms per 1k lines); cap each LRU at 3 entries so multi-MB HAST
+        // trees do not accumulate in WebKit Malloc across file/diff browsing.
         poolSize: 1,
-        totalASTLRUCacheSize: 20,
+        totalASTLRUCacheSize: 3,
       }}
       // read once, when the pool starts (the preferences have loaded: the workbench waits for them);
       // later changes go through HighlightOptionsSync
