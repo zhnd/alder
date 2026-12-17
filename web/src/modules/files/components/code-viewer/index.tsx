@@ -161,7 +161,7 @@ export function CodeViewer(props: Props) {
                 containerRef={setScroller}
                 // Keep CodeView mounted across file switches and brief loads so WebKit reuses its compositing layers.
                 className={cn(
-                  "min-h-0 min-w-0 flex-1 overflow-auto outline-none focus-visible:outline-none",
+                  "min-h-0 min-w-0 flex-1 overflow-auto bg-code-bg outline-none focus-visible:outline-none",
                   !showCodeView && !loading && "hidden",
                 )}
                 items={showCodeView ? items : EMPTY_ITEMS}

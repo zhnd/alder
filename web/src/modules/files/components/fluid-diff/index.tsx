@@ -10,7 +10,8 @@ import { useService } from "./use-service";
 const GUTTER = 56;
 
 // no scroll anchoring: the browser would nudge a column as its rows are redrawn, and the other would follow
-const COLUMN = "min-h-0 min-w-0 flex-1 overflow-auto outline-none [overflow-anchor:none] focus-visible:outline-none";
+const COLUMN =
+  "min-h-0 min-w-0 flex-1 overflow-auto bg-code-bg outline-none [overflow-anchor:none] focus-visible:outline-none";
 
 /**
  * A diff as Kaleidoscope's Fluid view draws it: the old file on the left and

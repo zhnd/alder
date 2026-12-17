@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
+import { applyCodeThemeSurface, CODE_THEME_DEFAULTS, type CodeThemeSettings, codeThemesDiffer } from "../code-themes";
 import { applyDiffLook, DIFF_DEFAULTS, type DiffOptions } from "../diff-options";
 import type { EditorId } from "../editor-links";
 import {
@@ -54,7 +55,8 @@ export type Preferences = {
   /** Prompt format for copying review comments to a coding agent. */
   promptFormat: PromptFormat;
 } & FontSettings &
-  DiffOptions;
+  DiffOptions &
+  CodeThemeSettings;
 
 type PreferencesStore = Preferences & {
   set: <K extends keyof Preferences>(key: K, value: Preferences[K]) => void;
@@ -62,6 +64,8 @@ type PreferencesStore = Preferences & {
   toggleBlame: () => void;
   /** One group of font settings (UI, reading, code) back to its defaults, in one write. */
   resetFonts: (group: FontGroup) => void;
+  /** Light and dark syntax highlighting themes back to their defaults, in one write. */
+  resetCodeThemes: () => void;
 };
 
 /** Settings apply to every window (like VS Code's). */
@@ -83,6 +87,7 @@ export const usePreferences = create<PreferencesStore>()(
       promptFormat: "zh",
       ...FONT_DEFAULTS,
       ...DIFF_DEFAULTS,
+      ...CODE_THEME_DEFAULTS,
       // every `set` is a storage write: only call it when the value changed
       set: (key, value) => {
         if (!Object.is(get()[key], value)) set({ [key]: value });
@@ -93,6 +98,10 @@ export const usePreferences = create<PreferencesStore>()(
         const keys = FONT_GROUPS[group];
         if (!fontsDiffer(get(), FONT_DEFAULTS, keys)) return;
         set(Object.fromEntries(keys.map((k) => [k, FONT_DEFAULTS[k]])));
+      },
+      resetCodeThemes: () => {
+        if (!codeThemesDiffer(get())) return;
+        set({ ...CODE_THEME_DEFAULTS });
       },
     }),
     { name: "preferences", version: 1, storage: shared.storage },
@@ -108,6 +117,7 @@ usePreferences.subscribe((next, prev) => {
   if (fontsDiffer(next, prev)) applyFonts(next);
   if (next.tabSize !== prev.tabSize) applyTabSize(next.tabSize);
   if (next.diffColors !== prev.diffColors || next.diffIntensity !== prev.diffIntensity) applyDiffLook(next);
+  if (codeThemesDiffer(next, prev)) applyCodeThemeSurface(next);
 });
 
 /** The tab width, as @pierre/diffs' `--diffs-tab-size` (its default, 2, when unset). */
