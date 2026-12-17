@@ -1,11 +1,12 @@
 import type { SelectedLineRange } from "@pierre/diffs";
-import type { CodeViewDiffItem } from "@pierre/diffs/react";
+import { type CodeViewDiffItem, useWorkerPool } from "@pierre/diffs/react";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { api, type FileContent, keys } from "@/api";
 import { diffFiles, diffSignature, lineDiffType } from "@/lib/diff-options";
 import { useCodeThemeType } from "@/lib/highlight";
+import { evictLargeHighlights, LARGE_HIGHLIGHT_LINES } from "@/lib/highlight-cache";
 import { type Preferences, useCodeLineHeight, usePreferences } from "@/lib/state/preferences";
 
 import { useFindReferences, useGoToDefinition } from "../../definition";
@@ -25,6 +26,7 @@ export function useDiffStyle() {
 
 export function useService({ worktree, path, oldPath, source, dialog, comments, placeholder, editable }: Props) {
   const handle = useRef<ViewerHandle | null>(null);
+  const pool = useWorkerPool();
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
   useFindShortcut(handle, scroller);
   const goToDefinition = useGoToDefinition(worktree);
@@ -73,6 +75,15 @@ export function useService({ worktree, path, oldPath, source, dialog, comments, 
     : `${sourceKey}:${path}:${q.dataUpdatedAt}:${signature}:${comments?.signature ?? ""}`;
   const [revision, setRevision] = useState({ key: contentKey, n: 1 });
   if (revision.key !== contentKey) setRevision({ key: contentKey, n: revision.n + 1 });
+
+  // Evict large (>800-line) diff HASTs from previously viewed files as we step through diffs
+  const activeDiffCacheKey = edit.activeFileDiff?.cacheKey;
+  useEffect(() => {
+    evictLargeHighlights(pool, LARGE_HIGHLIGHT_LINES, activeDiffCacheKey);
+    return () => {
+      evictLargeHighlights(pool, LARGE_HIGHLIGHT_LINES);
+    };
+  }, [pool, activeDiffCacheKey]);
 
   const [selectedLines, setSelectedLines] = useState<LineRange | null>(null);
   const onLineSelected = useCallback((range: SelectedLineRange | null) => {
