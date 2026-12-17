@@ -514,3 +514,144 @@ html[data-platform="macos"] .title-bar {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
+
+/* ---- Viewport syntax-highlighted code & diff surfaces (lib/syntax/) ---- */
+.alder-code-surface {
+  color: var(--hl-fg, var(--foreground));
+  background-color: var(--hl-bg, var(--code-bg));
+  font-family: var(--diffs-font-family);
+  font-size: var(--diffs-font-size);
+  line-height: var(--diffs-line-height);
+  font-feature-settings: var(--diffs-font-features);
+  tab-size: var(--diffs-tab-size, 2);
+}
+
+.alder-code-surface [data-alder-blame]::after {
+  content: attr(data-alder-blame);
+  margin-left: 3em;
+  opacity: 0.45;
+  font-style: italic;
+  white-space: pre;
+  pointer-events: none;
+  user-select: none;
+}
+
+.alder-code-row:hover {
+  background-color: color-mix(in srgb, var(--hl-fg, var(--foreground)) 4%, transparent);
+}
+.alder-code-row[data-selected="true"] {
+  background-color: color-mix(in srgb, var(--signal) 12%, transparent);
+}
+.alder-code-row[data-selected="true"] [data-column-number] {
+  color: var(--signal);
+}
+
+.alder-code-row[data-diff-kind="addition"],
+.alder-diff-cell[data-diff-kind="addition"] {
+  background-color: color-mix(in srgb, var(--git-add) var(--alder-line-alpha), transparent);
+}
+.alder-code-row[data-diff-kind="deletion"],
+.alder-diff-cell[data-diff-kind="deletion"] {
+  background-color: color-mix(in srgb, var(--git-del) var(--alder-line-alpha), transparent);
+}
+.alder-code-row[data-diff-kind="modified"],
+.alder-diff-cell[data-diff-kind="modified"] {
+  background-color: color-mix(in srgb, var(--git-mod) var(--alder-line-alpha), transparent);
+}
+.alder-diff-cell[data-selected="true"] {
+  background-color: color-mix(in srgb, var(--signal) 12%, transparent);
+}
+.alder-diff-cell[data-selected="true"] [data-column-number] {
+  color: var(--signal);
+}
+.alder-diff-cell[data-diff-kind="addition"] [data-column-number] {
+  color: var(--git-add);
+}
+.alder-diff-cell[data-diff-kind="deletion"] [data-column-number] {
+  color: var(--git-del);
+}
+.alder-diff-cell[data-diff-kind="modified"] [data-column-number] {
+  color: var(--git-mod);
+}
+.alder-diff-cell[data-indicator="bars"][data-diff-kind="addition"] [data-column-number] {
+  background-image: linear-gradient(var(--git-add), var(--git-add));
+  background-repeat: no-repeat;
+  background-position: left top;
+  background-size: 3px 100%;
+}
+.alder-diff-cell[data-indicator="bars"][data-diff-kind="deletion"] [data-column-number] {
+  background-image: linear-gradient(var(--git-del), var(--git-del));
+  background-repeat: no-repeat;
+  background-position: left top;
+  background-size: 3px 100%;
+}
+.alder-diff-cell[data-indicator="bars"][data-diff-kind="modified"] [data-column-number] {
+  background-image: linear-gradient(var(--git-mod), var(--git-mod));
+  background-repeat: no-repeat;
+  background-position: left top;
+  background-size: 3px 100%;
+}
+.alder-diff-empty {
+  background-color: color-mix(in srgb, var(--muted-foreground) 5%, transparent);
+  background-image: repeating-linear-gradient(
+    -45deg,
+    transparent,
+    transparent 5px,
+    color-mix(in srgb, var(--border) 45%, transparent) 5px,
+    color-mix(in srgb, var(--border) 45%, transparent) 6px
+  );
+}
+
+/* Single-side drag selection in split diff: prevents copying interleaved left + right columns */
+[data-select-side="additions"] [data-side="deletions"] {
+  user-select: none;
+  -webkit-user-select: none;
+}
+[data-select-side="deletions"] [data-side="additions"] {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.alder-mark-add {
+  background-color: var(--diffs-bg-addition-emphasis-override);
+  border-radius: 2px;
+}
+.alder-mark-del {
+  background-color: var(--diffs-bg-deletion-emphasis-override);
+  border-radius: 2px;
+}
+.alder-search-hit {
+  background-color: rgb(250 204 21 / 0.32);
+  border-radius: 2px;
+}
+.alder-search-current {
+  background-color: rgb(249 115 22 / 0.55);
+  outline: 1px solid rgb(249 115 22 / 0.85);
+  border-radius: 2px;
+}
+
+/* Git gutter change bars in source view (linear-gradient avoids WebKit inset box-shadow hairline bleed) */
+[data-gutter-diff="add"] {
+  background-image: linear-gradient(var(--git-add), var(--git-add));
+  background-repeat: no-repeat;
+  background-position: left top;
+  background-size: 3px 100%;
+}
+[data-gutter-diff="mod"] {
+  background-image: linear-gradient(var(--git-mod), var(--git-mod));
+  background-repeat: no-repeat;
+  background-position: left top;
+  background-size: 3px 100%;
+}
+[data-gutter-diff="del-top"] {
+  background-image: linear-gradient(var(--git-del), var(--git-del));
+  background-repeat: no-repeat;
+  background-position: left top;
+  background-size: 100% 2px;
+}
+[data-gutter-diff="del-below"] {
+  background-image: linear-gradient(var(--git-del), var(--git-del));
+  background-repeat: no-repeat;
+  background-position: left bottom;
+  background-size: 100% 2px;
+}

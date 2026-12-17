@@ -1,11 +1,10 @@
 "use client";
 
 import type { DiffLineAnnotation, FileDiffMetadata } from "@pierre/diffs";
-import { Editor as CodeEditor } from "@pierre/diffs/edit";
-import { CodeView, type CodeViewAnnotationArgs, type CodeViewDiffItem, EditProvider } from "@pierre/diffs/react";
+import type { CodeViewAnnotationArgs } from "@pierre/diffs/react";
 import { ArrowDown, ArrowUp, Info, Pencil, Undo2 } from "lucide-react";
-import type { ComponentProps } from "react";
 
+import { ViewportDiff } from "@/components/code-surface/viewport-diff";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenuCheckboxItem,
@@ -19,6 +18,7 @@ import type { Preferences } from "@/lib/state/preferences";
 import { cn } from "@/lib/utils";
 
 import { tokenClickOption } from "../../libs";
+import { EditableCodeView } from "../editable-code-view";
 import { FluidDiff } from "../fluid-diff";
 import { IconAction } from "../icon-action";
 import { ImageDiff } from "../image-diff";
@@ -32,15 +32,12 @@ export { DIFF_LAYOUTS } from "./constants";
 export type { DiffComments, DiffSource } from "./types";
 export { useDiffStyle } from "./use-service";
 
-const EMPTY_ITEMS: CodeViewDiffItem[] = [];
-const createCodeEditor: ComponentProps<typeof EditProvider>["createEditor"] = (type, options, key) =>
-  new CodeEditor(type, options, key);
-
 export function DiffViewer(props: Props) {
   const { path, worktree, banner, leading, actions, modeSwitch, comments, placeholder, primary, hideViewControls } =
     props;
   const {
-    handle,
+    diffHandle,
+    editorHandle,
     setScroller,
     goToDefinition,
     findReferences,
@@ -64,19 +61,24 @@ export function DiffViewer(props: Props) {
     unchanged,
     lineHeight,
     themeType,
+    inlineMode,
     inline,
     indicators,
     q,
-    items,
+    editItems,
     selectedLines,
+    rawSelection,
     onLineSelected,
     onGutterUtilityClick,
+    renderViewportAnnotation,
+    onViewportTokenClick,
     reason,
     image,
     fluid,
     fluidTarget,
     fluidLineTarget,
     fileDiff,
+    renderedDiff,
     version,
     stops,
     stats,
@@ -266,51 +268,63 @@ export function DiffViewer(props: Props) {
             comments={comments}
           />
         ) : null;
-        const showCodeView = overlay === null;
+        const showDiff = overlay === null && !!fileDiff;
+        const activeViewportDiff = showDiff ? fileDiff : loading ? renderedDiff : undefined;
         return (
           <div className="relative flex min-h-0 flex-1 flex-col">
-            <EditProvider createEditor={createCodeEditor}>
-              <CodeView
-                ref={handle}
-                containerRef={setScroller}
-                // Keep CodeView mounted across file switches and brief loads so WebKit reuses its compositing layers.
-                className={cn(
-                  "min-h-0 flex-1 overflow-auto bg-code-bg outline-none focus-visible:outline-none",
-                  !showCodeView && !loading && "hidden",
+            {isEditing
+              ? showDiff && (
+                  <EditableCodeView
+                    handleRef={editorHandle}
+                    containerRef={setScroller}
+                    className="min-h-0 flex-1 overflow-auto bg-code-bg outline-none focus-visible:outline-none"
+                    items={editItems}
+                    onItemEditChange={onItemEditChange}
+                    renderAnnotation={
+                      comments
+                        ? (...[annotation, data]: CodeViewAnnotationArgs<undefined>) =>
+                            comments.render(annotation as DiffLineAnnotation, data as FileDiffMetadata)
+                        : undefined
+                    }
+                    options={{
+                      ...codeOptions,
+                      themeType,
+                      itemMetrics: { lineHeight },
+                      diffStyle: style === "unified" ? "unified" : "split",
+                      enableGutterUtility: !!comments,
+                      onGutterUtilityClick,
+                      overflow: wrap ? "wrap" : "scroll",
+                      disableFileHeader: true,
+                      lineHoverHighlight: "both",
+                      lineDiffType: inline,
+                      diffIndicators: indicators,
+                      hunkSeparators: "line-info",
+                      expansionLineCount: 20,
+                      enableLineSelection: true,
+                      onLineSelected,
+                      onTokenClick: tokenClickOption(path, goToDefinition, findReferences),
+                    }}
+                  />
+                )
+              : activeViewportDiff && (
+                  <ViewportDiff
+                    handleRef={diffHandle}
+                    scrollerRef={setScroller}
+                    diff={activeViewportDiff}
+                    diffStyle={style === "unified" ? "unified" : "split"}
+                    wrap={wrap}
+                    lineHeight={lineHeight}
+                    lineDiffType={inlineMode}
+                    diffIndicators={indicators}
+                    selectedLines={rawSelection}
+                    onLineSelected={onLineSelected}
+                    enableGutterUtility={!!comments}
+                    onGutterUtilityClick={onGutterUtilityClick}
+                    annotations={comments?.annotations}
+                    renderAnnotation={renderViewportAnnotation}
+                    onTokenClick={onViewportTokenClick}
+                  />
                 )}
-                items={showCodeView ? items : EMPTY_ITEMS}
-                onItemEditChange={isEditing ? onItemEditChange : undefined}
-                // every item of this view is a diff, so each annotation comes with its file diff
-                renderAnnotation={
-                  comments
-                    ? (...[annotation, data]: CodeViewAnnotationArgs<undefined>) =>
-                        comments.render(annotation as DiffLineAnnotation, data as FileDiffMetadata)
-                    : undefined
-                }
-                options={{
-                  ...codeOptions,
-                  themeType,
-                  // keep the virtualizer's row height in sync with the CSS line height
-                  itemMetrics: { lineHeight },
-                  diffStyle: style === "unified" ? "unified" : "split",
-                  // comments: a "+" beside the hovered line's number; drag it over lines to comment on several
-                  enableGutterUtility: !!comments,
-                  onGutterUtilityClick,
-                  overflow: wrap ? "wrap" : "scroll",
-                  disableFileHeader: true,
-                  lineHoverHighlight: "both",
-                  // VS Code diff editor: word-level highlights, gutter bars, unchanged
-                  // regions collapsed behind "N 行未修改" separators that expand
-                  lineDiffType: inline,
-                  diffIndicators: indicators,
-                  hunkSeparators: "line-info",
-                  expansionLineCount: 20,
-                  enableLineSelection: true,
-                  onLineSelected,
-                  onTokenClick: tokenClickOption(path, goToDefinition, findReferences),
-                }}
-              />
-            </EditProvider>
             {overlay && (
               <div className={cn("flex min-h-0 flex-1 flex-col", loading && "absolute inset-0 bg-island")}>
                 {overlay}

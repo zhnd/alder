@@ -1,10 +1,8 @@
 "use client";
 
-import { useWorkerPool } from "@pierre/diffs/react";
 import { type Query, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { api, type ChangeEvent, keys } from "@/api";
-import { clearAllHighlights, evictPathHighlights, evictWorktreeHighlights } from "@/lib/highlight-cache";
 import { useCommentsStore } from "@/modules/changes/comments-store";
 import { useReviewedStore } from "@/modules/changes/reviewed-store";
 import { recordTouches } from "./activity";
@@ -41,9 +39,6 @@ const IDLE_TRIM_MS = 60_000;
  */
 export function useWorktreeEvents(worktree: string | null) {
   const qc = useQueryClient();
-  const pool = useWorkerPool();
-  const poolRef = useRef(pool);
-  poolRef.current = pool;
 
   useEffect(() => {
     if (!worktree) return;
@@ -66,7 +61,6 @@ export function useWorktreeEvents(worktree: string | null) {
     const invalidateAll = () => {
       staleReviewed();
       if (held(null)) return;
-      evictWorktreeHighlights(poolRef.current, worktree);
       for (const k of ["paths", "fuzzyPaths", "file", "changes", "checkpointDiff", "diff", "lineChanges", "search"]) {
         qc.invalidateQueries({ queryKey: [k, worktree] });
       }
@@ -85,7 +79,6 @@ export function useWorktreeEvents(worktree: string | null) {
       if (ev.scope === "git") {
         if (held(null)) return;
         // commit / add / checkout: status and HEAD-side of diffs move
-        evictWorktreeHighlights(poolRef.current, worktree);
         qc.invalidateQueries({ queryKey: keys.changes(worktree) });
         qc.invalidateQueries({ queryKey: ["checkpointDiff", worktree] });
         qc.invalidateQueries({ queryKey: ["diff", worktree] });
@@ -108,7 +101,6 @@ export function useWorktreeEvents(worktree: string | null) {
       useReviewedStore.getState().stalePaths(worktree, ev.paths);
       useCommentsStore.getState().markFileTouched(worktree, ev.paths);
       if (held(ev.paths)) return;
-      evictPathHighlights(poolRef.current, worktree, ev.paths);
       qc.invalidateQueries({ queryKey: ["compare", worktree] }); // worktree side of a compare moved
       qc.invalidateQueries({ queryKey: keys.changes(worktree) });
       qc.invalidateQueries({ queryKey: ["checkpointDiff", worktree] });
@@ -170,9 +162,7 @@ export function useWorktreeEvents(worktree: string | null) {
     };
     connect();
 
-    const trimInactive = (flushAllHighlights = false) => {
-      if (flushAllHighlights) clearAllHighlights(poolRef.current);
-      else evictWorktreeHighlights(poolRef.current, worktree);
+    const trimInactive = () => {
       qc.removeQueries({
         predicate: (q) =>
           q.getObserversCount() === 0 &&
@@ -183,11 +173,11 @@ export function useWorktreeEvents(worktree: string | null) {
     };
 
     // On macOS, a window behind other apps or on a second monitor stays `visibilityState === "visible"`
-    // indefinitely; trim inactive queries and highlight ASTs after 60s of either hiding or losing focus.
+    // indefinitely; trim inactive queries after 60s of either hiding or losing focus.
     let idleTimer: ReturnType<typeof setTimeout> | undefined;
     const scheduleIdleTrim = () => {
       clearTimeout(idleTimer);
-      idleTimer = setTimeout(() => trimInactive(true), IDLE_TRIM_MS);
+      idleTimer = setTimeout(() => trimInactive(), IDLE_TRIM_MS);
     };
     const cancelIdleTrim = () => {
       clearTimeout(idleTimer);
