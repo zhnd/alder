@@ -5,6 +5,7 @@ import { useWorkerPool, WorkerPoolContextProvider } from "@pierre/diffs/react";
 import { useTheme } from "next-themes";
 import { type ReactNode, useEffect } from "react";
 
+import { registerCodeThemes, resolveCodeThemePair } from "./code-themes";
 import { lineDiffType } from "./diff-options";
 import { usePreferences } from "./state/preferences";
 
@@ -17,6 +18,8 @@ import { usePreferences } from "./state/preferences";
  * - All tokenizing runs in a small worker pool, off the main thread.
  */
 export const HIGHLIGHTER = "highlights" as const;
+
+registerCodeThemes(HIGHLIGHTER);
 
 // Every string the diff / code view renders, in Chinese (VS Code wording).
 i18n.set({
@@ -42,8 +45,6 @@ i18n.set({
   },
 });
 
-export const THEME = { dark: "pierre-dark", light: "pierre-light" } as const;
-
 /**
  * Inside each code view (its shadow root): changed lines mix their tint with
  * the settings' strength (`--alder-tint-*` on <html>, globals.css) instead of
@@ -61,7 +62,6 @@ const TINT_CSS = `
 }`;
 
 export const codeOptions = {
-  theme: THEME,
   unsafeCSS: TINT_CSS,
   preferredHighlighter: HIGHLIGHTER,
   overflow: "scroll",
@@ -81,6 +81,8 @@ export function useCodeThemeType(): ThemeTypes {
 
 export function HighlightProvider({ children }: { children: ReactNode }) {
   const inline = usePreferences((s) => s.diffInline);
+  const codeThemeLight = usePreferences((s) => s.codeThemeLight);
+  const codeThemeDark = usePreferences((s) => s.codeThemeDark);
   return (
     <WorkerPoolContextProvider
       poolOptions={{
@@ -91,30 +93,37 @@ export function HighlightProvider({ children }: { children: ReactNode }) {
         totalASTLRUCacheSize: 20,
       }}
       // read once, when the pool starts (the preferences have loaded: the workbench waits for them);
-      // later changes go through InlineDiffSync
+      // later changes go through HighlightOptionsSync
       highlighterOptions={{
-        theme: THEME,
+        theme: resolveCodeThemePair({ codeThemeLight, codeThemeDark }),
         preferredHighlighter: HIGHLIGHTER,
         useTokenTransformer: true,
         lineDiffType: lineDiffType(inline),
       }}
     >
-      <InlineDiffSync />
+      <HighlightOptionsSync />
       {children}
     </WorkerPoolContextProvider>
   );
 }
 
 /**
- * The pool renders every diff, so the inline highlight setting is the pool's:
- * a change re-renders the diffs on screen (the pool clears its caches and
- * tells each view).
+ * The pool renders every code view and diff, so theme and inline highlight
+ * settings belong to the pool: any change clears its caches, sends the new
+ * options to the worker, and tells every mounted view to redraw.
  */
-function InlineDiffSync() {
+function HighlightOptionsSync() {
   const pool = useWorkerPool();
   const inline = usePreferences((s) => s.diffInline);
+  const codeThemeLight = usePreferences((s) => s.codeThemeLight);
+  const codeThemeDark = usePreferences((s) => s.codeThemeDark);
   useEffect(() => {
-    pool?.setRenderOptions({ lineDiffType: lineDiffType(inline) }).catch(() => {});
-  }, [pool, inline]);
+    pool
+      ?.setRenderOptions({
+        theme: resolveCodeThemePair({ codeThemeLight, codeThemeDark }),
+        lineDiffType: lineDiffType(inline),
+      })
+      .catch(() => {});
+  }, [pool, inline, codeThemeLight, codeThemeDark]);
   return null;
 }

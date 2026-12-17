@@ -40,6 +40,7 @@
 
   --color-canvas: var(--canvas);
   --color-island: var(--island);
+  --color-code-bg: var(--code-bg);
   --color-chrome: var(--chrome);
   --color-chrome-hover: var(--chrome-hover);
   --color-chrome-active: var(--chrome-active);
@@ -196,8 +197,11 @@
   --diffs-line-height: 22px; /* = codeLineHeightPx(FONT_DEFAULTS) */
   --diffs-font-features: "liga" 0, "calt" 0;
   --diffs-gap-inline: 20px;
-  --diffs-light-bg: #fdfdfb;
-  --diffs-dark-bg: #1b1c1a;
+  /* Default code surfaces match Pierre Light / Pierre Dark; selecting another code
+     theme overrides these on <html> (lib/code-themes.ts). */
+  --diffs-light-bg: #ffffff;
+  --diffs-dark-bg: #0a0a0a;
+  --code-bg: var(--diffs-light-bg);
 
   --trees-font-family: var(--app-font-ui);
   --trees-font-size: 13px;
@@ -241,6 +245,7 @@
   --alder-line-alpha: calc(100% - var(--alder-tint-light));
 }
 :root.dark {
+  --code-bg: var(--diffs-dark-bg);
   --alder-word: 20%;
   --alder-line-alpha: calc(100% - var(--alder-tint-dark));
 }
@@ -418,9 +423,10 @@
 .md-preview pre.md-front-matter {
   @apply mt-0 mb-6 bg-transparent px-0 py-0 text-[12px] whitespace-pre-wrap text-muted-foreground;
 }
-/* code blocks: the source view's highlighting (@pierre/diffs File), in a muted box */
+/* code blocks: the source view's highlighting (@pierre/diffs File), matching the active code theme */
 .md-preview .md-code {
   @apply my-4 overflow-hidden rounded-lg border py-2 text-[13px];
+  background-color: var(--code-bg);
 }
 .md-preview .md-mermaid {
   @apply my-4 flex justify-center overflow-x-auto;
