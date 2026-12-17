@@ -26,14 +26,20 @@ export function useService({ worktree, path, scroller }: Props) {
     const measure = () => {
       raf = 0;
       const box = scroller.getBoundingClientRect();
-      for (const host of scroller.querySelectorAll("*")) {
-        const el = host.shadowRoot?.querySelector<HTMLElement>("[data-line]");
-        if (!el) continue;
-        const n = Number(el.getAttribute("data-line"));
-        const y = el.getBoundingClientRect().top - box.top + scroller.scrollTop;
-        setGeo({ line1: y - (n - 1) * lineHeight, top: scroller.scrollTop, height: scroller.clientHeight });
-        return;
+      let el = scroller.querySelector<HTMLElement>("[data-line]");
+      if (!el) {
+        for (const host of scroller.querySelectorAll("*")) {
+          const found = host.shadowRoot?.querySelector<HTMLElement>("[data-line]");
+          if (found) {
+            el = found;
+            break;
+          }
+        }
       }
+      if (!el) return;
+      const n = Number(el.getAttribute("data-line"));
+      const y = el.getBoundingClientRect().top - box.top + scroller.scrollTop;
+      setGeo({ line1: y - (n - 1) * lineHeight, top: scroller.scrollTop, height: scroller.clientHeight });
     };
     const schedule = () => {
       if (!raf) raf = requestAnimationFrame(measure);

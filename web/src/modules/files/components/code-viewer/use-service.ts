@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { api, type FileContent, keys, queries } from "@/api";
+import type { ViewportCodeHandle } from "@/components/code-surface/viewport-code";
 import { hasModalDialog } from "@/lib/dialog";
 import { useCodeThemeType } from "@/lib/highlight";
 import { useCodeLineHeight, usePreferences } from "@/lib/state/preferences";
@@ -12,12 +13,13 @@ import { useIsGit } from "@/modules/workbench/worktree";
 import { useFindReferences, useGoToDefinition } from "../../definition";
 import { unrenderable } from "../../libs";
 import { useFindShortcut, type ViewerHandle } from "../../viewer";
-import { blameText, gutterDiffCss, gutterDiffStops } from "./libs";
+import { blameText, gutterDiffCss, gutterDiffMap, gutterDiffStops } from "./libs";
 import type { Props } from "./types";
 import { useEditing } from "./use-editing";
 
 export function useService({ worktree, path, lines = null, onSelectLines, source }: Props) {
   const handle = useRef<ViewerHandle | null>(null);
+  const viewportHandle = useRef<ViewportCodeHandle | null>(null);
   const goToDefinition = useGoToDefinition(worktree);
   const findReferences = useFindReferences(worktree);
   // blame and "source / changes" only make sense for the working copy of a repository
@@ -30,6 +32,7 @@ export function useService({ worktree, path, lines = null, onSelectLines, source
   const q = useQuery({
     queryKey: source?.queryKey ?? keys.file(worktree, path),
     queryFn: (): Promise<FileContent | null> => (source ? source.load() : api.file(worktree, path)),
+    gcTime: 10_000,
   });
 
   // Git gutter diff indicators for working-tree files that have changes against HEAD;
@@ -42,8 +45,38 @@ export function useService({ worktree, path, lines = null, onSelectLines, source
     enabled: !!fileChange,
   });
   const gutterCss = useMemo(() => gutterDiffCss(lineChangesQ.data?.exact), [lineChangesQ.data?.exact]);
+  const gutterDiff = useMemo(() => gutterDiffMap(lineChangesQ.data?.exact), [lineChangesQ.data?.exact]);
   const diffStops = useMemo(() => gutterDiffStops(lineChangesQ.data?.exact), [lineChangesQ.data?.exact]);
   const stopIdx = useRef(-1);
+
+  const fileContent = q.data?.kind === "text" ? q.data.content : null;
+  // Keep previous file content available during brief loads so ViewportCode stays mounted and reuses DOM nodes
+  const [renderedContent, setRenderedContent] = useState<{ code: string; path: string } | null>(null);
+  if (fileContent !== null && (renderedContent?.code !== fileContent || renderedContent?.path !== path)) {
+    setRenderedContent({ code: fileContent, path });
+  }
+  const canComment = !source && fileContent !== null;
+  const sourceComments = useSourceComments(worktree, path, canComment ? fileContent : null);
+  const openFileComment = useOpenFileComment(worktree);
+  const annotatedLines = useMemo(
+    () => new Set((canComment ? sourceComments.annotations : []).map((a) => a.lineNumber)),
+    [canComment, sourceComments.annotations],
+  );
+
+  const { item, editActive, startEditAt, onItemEditChange, dirty, changedOnDisk, save, discard } = useEditing(
+    worktree,
+    path,
+    q.data,
+    q.dataUpdatedAt,
+    !source,
+    handle,
+    scroller,
+    canComment ? sourceComments.annotations : undefined,
+    canComment ? sourceComments.signature : "",
+  );
+  const items = useMemo(() => (item ? [item] : []), [item]);
+
+  useFindShortcut(editActive ? handle : viewportHandle, scroller);
 
   // F7 / Shift+F7: step through Git diff hunks directly inside Files source view
   useEffect(() => {
@@ -63,37 +96,42 @@ export function useService({ worktree, path, lines = null, onSelectLines, source
       stopIdx.current = next;
       const lineNumber = diffStops[next];
       onSelectLines?.({ start: lineNumber, end: lineNumber });
-      handle.current?.scrollTo({ type: "line", id: path, lineNumber, align: "center" });
-      handle.current?.setSelectedLines({ id: path, range: { start: lineNumber, end: lineNumber } });
+      if (editActive) {
+        handle.current?.scrollTo({ type: "line", id: path, lineNumber, align: "center" });
+        handle.current?.setSelectedLines({ id: path, range: { start: lineNumber, end: lineNumber } });
+      } else {
+        viewportHandle.current?.scrollToLine(lineNumber, "center");
+        viewportHandle.current?.setSelectedLines({ start: lineNumber, end: lineNumber });
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [diffStops, path, onSelectLines]);
-
-  const fileContent = q.data?.kind === "text" ? q.data.content : null;
-  const canComment = !source && fileContent !== null;
-  const sourceComments = useSourceComments(worktree, path, canComment ? fileContent : null);
-  const openFileComment = useOpenFileComment(worktree);
-
-  const { item, onItemEditChange, dirty, changedOnDisk, save, discard } = useEditing(
-    worktree,
-    path,
-    q.data,
-    q.dataUpdatedAt,
-    !source,
-    handle,
-    scroller,
-    canComment ? sourceComments.annotations : undefined,
-    canComment ? sourceComments.signature : "",
-  );
-  const items = useMemo(() => (item ? [item] : []), [item]);
+  }, [diffStops, path, onSelectLines, editActive]);
 
   const onGutterUtilityClick = canComment
     ? (range: SelectedLineRange) => {
         sourceComments.onAdd(range);
-        requestAnimationFrame(() => handle.current?.setSelectedLines(null));
+        requestAnimationFrame(() => {
+          handle.current?.setSelectedLines(null);
+          viewportHandle.current?.setSelectedLines(null);
+        });
       }
     : undefined;
+
+  const onViewportTokenClick = useCallback(
+    (info: { tokenText: string }, event: MouseEvent) => {
+      if (event.altKey && !event.metaKey && !event.ctrlKey) {
+        event.preventDefault();
+        findReferences(info.tokenText);
+        return;
+      }
+      if (event.metaKey || event.ctrlKey) {
+        event.preventDefault();
+        goToDefinition(info.tokenText, path);
+      }
+    },
+    [findReferences, goToDefinition, path],
+  );
 
   // A selection the user just made by clicking line numbers: mirror it in the
   // URL, but don't scroll to it (it is already where they clicked).
@@ -107,7 +145,7 @@ export function useService({ worktree, path, lines = null, onSelectLines, source
     [onSelectLines],
   );
 
-  // Reset scroll and user-pick tracking only when switching to another file in the reused CodeView.
+  // Reset scroll and user-pick tracking when switching to another file.
   const fileTarget = `${worktree}\0${path}`;
   const lastFileTarget = useRef(fileTarget);
   useEffect(() => {
@@ -122,24 +160,35 @@ export function useService({ worktree, path, lines = null, onSelectLines, source
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: the range's numbers, not the object the URL parse makes each render
   useEffect(() => {
-    const h = handle.current;
-    if (!h || !items.length) return;
+    if (editActive) {
+      const h = handle.current;
+      if (!h || !items.length) return;
+      if (!lines) {
+        h.clearSelectedLines();
+        return;
+      }
+      if (userPick.current === `${lines.start}-${lines.end}`) return;
+      const raf = requestAnimationFrame(() => {
+        h.setSelectedLines({ id: path, range: lines });
+        h.scrollTo({ type: "line", id: path, lineNumber: lines.start, align: "center" });
+      });
+      return () => cancelAnimationFrame(raf);
+    }
+    const vh = viewportHandle.current;
+    if (!vh || fileContent === null) return;
     if (!lines) {
-      h.clearSelectedLines();
+      vh.clearSelectedLines();
       return;
     }
     if (userPick.current === `${lines.start}-${lines.end}`) return;
-    // next frame: CodeView lays the item out after the items prop lands
-    const raf = requestAnimationFrame(() => {
-      h.setSelectedLines({ id: path, range: lines });
-      h.scrollTo({ type: "line", id: path, lineNumber: lines.start, align: "center" });
-    });
-    return () => cancelAnimationFrame(raf);
-  }, [path, lines?.start, lines?.end, items]);
+    const t = window.setTimeout(() => {
+      vh.scrollToLine(lines.start, "center");
+    }, 0);
+    return () => window.clearTimeout(t);
+  }, [path, lines?.start, lines?.end, items, editActive, fileContent]);
 
   const reason = q.data ? unrenderable(q.data) : null;
   const lineCount = q.data?.kind === "text" ? q.data.content.split("\n").length : null;
-  useFindShortcut(handle, scroller);
 
   const lineHeight = useCodeLineHeight();
   const themeType = useCodeThemeType();
@@ -147,9 +196,15 @@ export function useService({ worktree, path, lines = null, onSelectLines, source
     lineHeight,
     themeType,
     handle,
+    viewportHandle,
+    editActive,
+    startEditAt,
     goToDefinition,
     findReferences,
+    onViewportTokenClick,
     gutterCss,
+    gutterDiff,
+    annotatedLines,
     onLineEnter,
     onLineLeave,
     wrap,
@@ -170,6 +225,7 @@ export function useService({ worktree, path, lines = null, onSelectLines, source
     discard,
     canComment,
     fileContent,
+    renderedContent,
     outdatedComments: canComment ? sourceComments.outdated : [],
     onGutterUtilityClick,
     onAddFileComment: () => openFileComment(path),

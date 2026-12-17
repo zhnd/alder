@@ -1,12 +1,12 @@
-import type { SelectedLineRange } from "@pierre/diffs";
-import { type CodeViewDiffItem, useWorkerPool } from "@pierre/diffs/react";
+import type { DiffLineAnnotation, FileDiffMetadata, SelectedLineRange } from "@pierre/diffs";
+import type { CodeViewDiffItem } from "@pierre/diffs/react";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { api, type FileContent, keys } from "@/api";
+import type { ViewportDiffHandle } from "@/components/code-surface/viewport-diff";
 import { diffFiles, diffSignature, lineDiffType } from "@/lib/diff-options";
 import { useCodeThemeType } from "@/lib/highlight";
-import { evictLargeHighlights, LARGE_HIGHLIGHT_LINES } from "@/lib/highlight-cache";
 import { type Preferences, useCodeLineHeight, usePreferences } from "@/lib/state/preferences";
 
 import { useFindReferences, useGoToDefinition } from "../../definition";
@@ -25,10 +25,9 @@ export function useDiffStyle() {
 }
 
 export function useService({ worktree, path, oldPath, source, dialog, comments, placeholder, editable }: Props) {
-  const handle = useRef<ViewerHandle | null>(null);
-  const pool = useWorkerPool();
+  const diffHandle = useRef<ViewportDiffHandle | null>(null);
+  const editorHandle = useRef<ViewerHandle | null>(null);
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
-  useFindShortcut(handle, scroller);
   const goToDefinition = useGoToDefinition(worktree);
   const findReferences = useFindReferences(worktree);
   const [style, setStyle] = useDiffStyle();
@@ -37,16 +36,17 @@ export function useService({ worktree, path, oldPath, source, dialog, comments, 
   const setPreference = usePreferences((s) => s.set);
   const toggleIgnoreWhitespace = () => setPreference("diffIgnoreWhitespace", !ignoreWhitespace);
   const context = usePreferences((s) => s.diffContext);
-  const inline = lineDiffType(usePreferences((s) => s.diffInline));
+  const inlineMode = usePreferences((s) => s.diffInline);
+  const inline = lineDiffType(inlineMode);
   const indicators = usePreferences((s) => s.diffIndicators);
   const q = useQuery({
     queryKey: source?.queryKey ?? keys.diff(worktree, path),
     queryFn: () => (source ? source.load() : api.diff(worktree, path, oldPath)),
+    gcTime: 10_000,
   });
 
   // The diff settings change the diff, so they are part of its cache keys.
   const signature = diffSignature({ diffIgnoreWhitespace: ignoreWhitespace, diffContext: context });
-  // Diffs of one path from other sources (a commit, an earlier review) must not share highlight caches.
   const sourceKey = source ? JSON.stringify(source.queryKey) : "worktree";
   const version = `${sourceKey}:${q.dataUpdatedAt}:${signature}`;
   const fileDiff = useMemo(() => {
@@ -62,52 +62,61 @@ export function useService({ worktree, path, oldPath, source, dialog, comments, 
     );
   }, [q.data, q.dataUpdatedAt, sourceKey, worktree, path, oldPath, signature, ignoreWhitespace, context]);
 
+  // Keep the last rendered diff available during brief loads so ViewportDiff stays mounted and reuses DOM nodes
+  const [renderedDiff, setRenderedDiff] = useState<FileDiffMetadata | undefined>(fileDiff);
+  if (fileDiff && fileDiff !== renderedDiff) setRenderedDiff(fileDiff);
+
   const newSide = q.data?.new;
   const newDiskText = newSide?.kind === "text" ? newSide.content : null;
   const canEdit = !!editable && !dialog && !!fileDiff && newSide?.kind === "text" && !newSide.lossy && !newSide.symlink;
 
-  const edit = useDiffEditing({ worktree, path, canEdit, style, setStyle, fileDiff, newDiskText, handle });
+  const edit = useDiffEditing({
+    worktree,
+    path,
+    canEdit,
+    style,
+    setStyle,
+    fileDiff,
+    newDiskText,
+    handle: editorHandle,
+  });
 
-  // CodeView keeps an item it shows until the item's version changes: count every
-  // change of the file, source, diff data, diff settings, comments, or edit toggle.
+  useFindShortcut(edit.isEditing ? editorHandle : diffHandle, scroller);
+
+  // Only needed when `@pierre/diffs` CodeView is actively mounted for editing
   const contentKey = edit.isEditing
     ? `edit:${worktree}:${path}`
     : `${sourceKey}:${path}:${q.dataUpdatedAt}:${signature}:${comments?.signature ?? ""}`;
   const [revision, setRevision] = useState({ key: contentKey, n: 1 });
   if (revision.key !== contentKey) setRevision({ key: contentKey, n: revision.n + 1 });
 
-  // Evict large (>800-line) diff HASTs from previously viewed files as we step through diffs
-  const activeDiffCacheKey = edit.activeFileDiff?.cacheKey;
-  useEffect(() => {
-    evictLargeHighlights(pool, LARGE_HIGHLIGHT_LINES, activeDiffCacheKey);
-    return () => {
-      evictLargeHighlights(pool, LARGE_HIGHLIGHT_LINES);
-    };
-  }, [pool, activeDiffCacheKey]);
-
   const [selectedLines, setSelectedLines] = useState<LineRange | null>(null);
+  const [rawSelection, setRawSelection] = useState<SelectedLineRange | null>(null);
   const onLineSelected = useCallback((range: SelectedLineRange | null) => {
+    setRawSelection(range);
     setSelectedLines(range ? { start: Math.min(range.start, range.end), end: Math.max(range.start, range.end) } : null);
   }, []);
 
-  // Reusing DiffViewer across files keeps CodeView's DOM & compositing layers alive;
-  // reset scroll and line selection only when switching to another file or diff source.
+  // Reset scroll and selection when switching to another file or diff source
   const diffTarget = `${worktree}\0${path}\0${sourceKey}`;
   const lastDiffTarget = useRef(diffTarget);
   useEffect(() => {
     if (lastDiffTarget.current === diffTarget) return;
     lastDiffTarget.current = diffTarget;
     setSelectedLines(null);
-    handle.current?.clearSelectedLines();
+    setRawSelection(null);
+    diffHandle.current?.clearSelectedLines();
+    editorHandle.current?.clearSelectedLines();
     if (scroller) {
       scroller.scrollTop = 0;
       scroller.scrollLeft = 0;
     }
   }, [diffTarget, scroller]);
+
   const annotations = comments?.annotations;
-  const items = useMemo(
+  const editItems = useMemo(
     (): CodeViewDiffItem[] =>
-      edit.activeFileDiff
+      edit.isEditing && edit.activeFileDiff
         ? [
             {
               id: path,
@@ -115,22 +124,40 @@ export function useService({ worktree, path, oldPath, source, dialog, comments, 
               fileDiff: edit.activeFileDiff,
               annotations,
               version: revision.n,
-              edit: edit.isEditing,
+              edit: true,
             },
           ]
         : [],
-    [edit.activeFileDiff, annotations, revision.n, path, edit.isEditing],
+    [edit.isEditing, edit.activeFileDiff, annotations, revision.n, path],
   );
 
-  // The gutter "+" comments on the selected lines when there are some (a drag selects them),
-  // else on the hovered one. Clear selection afterwards so the next "+" does not reuse it.
+  // The gutter "+" comments on the selected lines, else the hovered one.
   const onGutterUtilityClick =
     comments && fileDiff
       ? (range: SelectedLineRange) => {
           comments.onAdd(range, fileDiff);
-          requestAnimationFrame(() => handle.current?.setSelectedLines(null));
+          requestAnimationFrame(() => {
+            diffHandle.current?.setSelectedLines(null);
+            editorHandle.current?.setSelectedLines(null);
+          });
         }
       : undefined;
+
+  const renderViewportAnnotation =
+    comments && fileDiff ? (annotation: DiffLineAnnotation) => comments.render(annotation, fileDiff) : undefined;
+
+  const onViewportTokenClick = useCallback(
+    ({ tokenText }: { tokenText: string; lineNumber: number }, ev: MouseEvent) => {
+      if (ev.altKey && !ev.metaKey && !ev.ctrlKey) {
+        ev.preventDefault();
+        findReferences(tokenText);
+      } else if (ev.metaKey || ev.ctrlKey) {
+        ev.preventDefault();
+        goToDefinition(tokenText, path);
+      }
+    },
+    [path, goToDefinition, findReferences],
+  );
 
   // A raster image is compared as pictures, not bytes: worktree vs HEAD, or source blobs.
   const image = useMemo(() => {
@@ -190,13 +217,15 @@ export function useService({ worktree, path, oldPath, source, dialog, comments, 
     isEditing: edit.isEditing,
     dirty: edit.dirty,
     newDiskText,
-    handle,
+    diffHandle,
+    editorHandle,
   });
 
   const lineHeight = useCodeLineHeight();
   const themeType = useCodeThemeType();
   return {
-    handle,
+    diffHandle,
+    editorHandle,
     setScroller,
     goToDefinition,
     findReferences,
@@ -220,19 +249,24 @@ export function useService({ worktree, path, oldPath, source, dialog, comments, 
     unchanged,
     lineHeight,
     themeType,
+    inlineMode,
     inline,
     indicators,
     q,
-    items,
+    editItems,
     selectedLines,
+    rawSelection,
     onLineSelected,
     onGutterUtilityClick,
+    renderViewportAnnotation,
+    onViewportTokenClick,
     reason,
     image,
     fluid,
     fluidTarget: nav.fluidTarget,
     fluidLineTarget: nav.fluidLineTarget,
     fileDiff,
+    renderedDiff,
     version,
     stops,
     stats,

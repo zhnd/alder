@@ -1,4 +1,5 @@
 import type { Blame } from "@/api";
+import type { GutterDiffKind } from "@/components/code-surface/viewport-code";
 import { formatTime, type TimeFormat } from "@/lib/time";
 
 /** What the end of a line says about its last change: who, when and the commit's summary. */
@@ -57,6 +58,32 @@ export function gutterDiffCss(blocks: readonly [number, number, number, number][
     css += `pre :is(${sel}){box-shadow:inset 0 -2px 0 var(--git-del)}`;
   }
   return css;
+}
+
+/** 1-based line → Git gutter bar kind for ViewportCode (O(visible lines), no CSS string injection). */
+export function gutterDiffMap(
+  blocks: readonly [number, number, number, number][] | undefined,
+): Map<number, GutterDiffKind> {
+  const map = new Map<number, GutterDiffKind>();
+  if (!blocks || blocks.length === 0) return map;
+  let total = 0;
+  for (const [o0, o1, n0, n1] of blocks) {
+    const oldCount = o1 - o0;
+    const newCount = n1 - n0;
+    if (newCount === 0 && oldCount > 0) {
+      map.set(n0 === 0 ? 1 : n0, n0 === 0 ? "del-top" : "del-below");
+      total++;
+    } else if (oldCount === 0 && newCount > 0) {
+      total += newCount;
+      if (total > MAX_GUTTER_LINES) return new Map();
+      for (let i = n0; i < n1; i++) map.set(i + 1, "add");
+    } else if (newCount > 0) {
+      total += newCount;
+      if (total > MAX_GUTTER_LINES) return new Map();
+      for (let i = n0; i < n1; i++) map.set(i + 1, "mod");
+    }
+  }
+  return map;
 }
 
 /** 1-based start line of each change block in source view, for F7 / Shift+F7 navigation. */

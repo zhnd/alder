@@ -1,11 +1,10 @@
 import type { LineAnnotation } from "@pierre/diffs";
 import type { EditorChangeEvent, EditorType } from "@pierre/diffs/edit";
-import { type CodeViewFileItem, useWorkerPool } from "@pierre/diffs/react";
+import type { CodeViewFileItem } from "@pierre/diffs/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 
 import { type FileContent, keys } from "@/api";
-import { evictLargeHighlights, LARGE_HIGHLIGHT_LINES } from "@/lib/highlight-cache";
 import { usePreferences } from "@/lib/state/preferences";
 
 import { draftKey, useDraftStore, useIsDirty } from "../../draft-store";
@@ -62,7 +61,6 @@ export function useEditing(
 ) {
   const key = draftKey(worktree, path);
   const qc = useQueryClient();
-  const pool = useWorkerPool();
   const autoSave = usePreferences((s) => s.autoSave);
   const editable = working && data?.kind === "text" && !data.lossy && !data.symlink;
   const hasDraft = useDraftStore((s) => s.drafts[key] !== undefined);
@@ -127,15 +125,6 @@ export function useEditing(
     shown.current = next;
     setItem(next);
   }, [editActive, path]);
-
-  // Evict large (>800-line) HAST trees from other files as soon as we navigate away or unmount
-  const currentCacheKey = item?.file.cacheKey;
-  useEffect(() => {
-    evictLargeHighlights(pool, LARGE_HIGHLIGHT_LINES, currentCacheKey);
-    return () => {
-      evictLargeHighlights(pool, LARGE_HIGHLIGHT_LINES);
-    };
-  }, [pool, currentCacheKey]);
 
   // Sync inline comment threads into the CodeView item without losing any unsaved editor edits
   useEffect(() => {
@@ -202,6 +191,9 @@ export function useEditing(
         .querySelector("diffs-container")
         ?.shadowRoot?.querySelector('[contenteditable="true"]');
       if (ed && editableRoot) {
+        if (line > 1) {
+          handle.current?.scrollTo({ type: "line", id: path, lineNumber: line, align: "center" });
+        }
         ed.focus({ lineNumber: line });
         if (scroller.contains(document.activeElement)) {
           pendingFocusLine.current = null;
@@ -372,5 +364,14 @@ export function useEditing(
   const base = useDraftStore((s) => s.drafts[key]?.base);
   const changedOnDisk = base !== undefined && data?.kind === "text" && data.content !== base;
 
-  return { item, onItemEditChange, dirty, changedOnDisk, save, discard };
+  const startEditAt = useCallback(
+    (lineNumber: number) => {
+      if (!editable) return;
+      pendingFocusLine.current = lineNumber;
+      activateEdit();
+    },
+    [editable, activateEdit],
+  );
+
+  return { item, editActive, startEditAt, onItemEditChange, dirty, changedOnDisk, save, discard };
 }

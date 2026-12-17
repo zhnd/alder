@@ -165,20 +165,21 @@ test("Alt+Click on a symbol opens Find References in Search view with whole-word
   const { browser } = app;
   await browser.$(">>>[data-line='1']").waitForDisplayed({ timeout: 30_000 });
 
-  // Wait for Shiki highlight worker to tokenize `uniqueToken` into a span, then Alt+Click it
+  // Wait for viewport tokenizer to highlight `uniqueToken` into a span, then Alt+Click it
   await browser.waitUntil(
     () =>
       browser.execute(() => {
-        const sr = document.querySelector("diffs-container")?.shadowRoot;
-        if (!sr) return false;
-        const span = [...sr.querySelectorAll<HTMLElement>("span")].find((s) => s.textContent?.trim() === "uniqueToken");
+        const root = document.querySelector("diffs-container")?.shadowRoot ?? document;
+        const span = [...root.querySelectorAll<HTMLElement>("[data-line] span")].find(
+          (s) => s.textContent?.trim() === "uniqueToken",
+        );
         if (!span) return false;
         span.dispatchEvent(
           new MouseEvent("click", { bubbles: true, composed: true, cancelable: true, altKey: true, button: 0 }),
         );
         return true;
       }),
-    { timeout: 10_000, timeoutMsg: "could not find highlighted uniqueToken span in shadow DOM" },
+    { timeout: 10_000, timeoutMsg: "could not find highlighted uniqueToken span" },
   );
 
   // Should navigate to Search view with whole_word + case_sensitive and find 2 files (excluding 'UNIQUEtoken')
@@ -201,15 +202,18 @@ test("source view shows Git gutter diff bars, steps with F7, and copies path:lin
 
   await browser.$(">>>[data-line='4']").waitForDisplayed({ timeout: 30_000 });
 
-  // Wait for Git gutter diff bar (box-shadow) to appear on line 4's gutter cell inside shadow DOM
+  // Wait for Git gutter diff bar (linear-gradient bar or box-shadow) to appear on line 4's gutter cell
   await browser.waitUntil(
     () =>
       browser.execute(() => {
-        const sr = document.querySelector("diffs-container")?.shadowRoot;
-        const cell = sr?.querySelector<HTMLElement>('[data-column-number="4"]');
+        const root = document.querySelector("diffs-container")?.shadowRoot ?? document;
+        const cell = root.querySelector<HTMLElement>('[data-column-number="4"]');
         if (!cell) return false;
-        const shadow = getComputedStyle(cell).boxShadow;
-        return shadow !== "none" && shadow.length > 0;
+        const style = getComputedStyle(cell);
+        return (
+          (style.backgroundImage !== "none" && style.backgroundImage.length > 0) ||
+          (style.boxShadow !== "none" && style.boxShadow.length > 0)
+        );
       }),
     { timeout: 10_000, timeoutMsg: "Git gutter diff bar did not render on modified line 4" },
   );

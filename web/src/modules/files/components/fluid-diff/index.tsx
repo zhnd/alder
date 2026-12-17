@@ -1,6 +1,6 @@
 "use client";
 
-import { CodeView } from "@pierre/diffs/react";
+import { ViewportFluidColumn } from "@/components/code-surface/viewport-fluid-column";
 
 import { FluidLinks } from "../fluid-links";
 import type { Props } from "./types";
@@ -8,10 +8,6 @@ import { useService } from "./use-service";
 
 /** Width of the gutter between the columns, where the lines run. */
 const GUTTER = 56;
-
-// no scroll anchoring: the browser would nudge a column as its rows are redrawn, and the other would follow
-const COLUMN =
-  "min-h-0 min-w-0 flex-1 overflow-auto bg-code-bg outline-none [overflow-anchor:none] focus-visible:outline-none";
 
 /**
  * A diff as Kaleidoscope's Fluid view draws it: the old file on the left and
@@ -23,45 +19,90 @@ const COLUMN =
 export function FluidDiff(props: Props) {
   const {
     handles,
-    items,
-    options,
+    diff,
+    path,
+    oldName,
+    blocks,
+    expandedHunks,
+    onExpandHunk,
+    wrap,
+    lineHeight,
+    indicators,
+    newAnnotations,
+    hasComments,
+    onGutterUtilityClick,
     renderAnnotation,
+    onTokenClick,
     setContainer,
     left,
     right,
     setLeft,
     setRight,
     rulers,
-    blocks,
     at,
     only,
   } = useService(props);
-  if (only)
+
+  if (only) {
     return (
-      <CodeView
-        ref={handles[only]}
-        containerRef={setContainer}
-        className={COLUMN}
-        items={items[only]}
-        options={options[only]}
+      <ViewportFluidColumn
+        handleRef={handles[only]}
+        scrollerRef={setContainer}
+        diff={diff}
+        side={only}
+        path={only === "old" ? oldName : path}
+        blocks={blocks}
+        expandedHunks={expandedHunks}
+        onExpandHunk={onExpandHunk}
+        wrap={wrap}
+        lineHeight={lineHeight}
+        diffIndicators={indicators}
+        enableGutterUtility={only === "new" && hasComments}
+        onGutterUtilityClick={only === "new" ? onGutterUtilityClick : undefined}
+        annotations={only === "new" ? newAnnotations : undefined}
         renderAnnotation={only === "new" ? renderAnnotation : undefined}
+        onTokenClick={only === "new" ? onTokenClick : undefined}
       />
     );
+  }
+
   return (
     <div ref={setContainer} className="relative flex min-h-0 flex-1">
-      <CodeView ref={handles.old} containerRef={setLeft} className={COLUMN} items={items.old} options={options.old} />
+      <ViewportFluidColumn
+        handleRef={handles.old}
+        scrollerRef={setLeft}
+        diff={diff}
+        side="old"
+        path={oldName}
+        blocks={blocks}
+        expandedHunks={expandedHunks}
+        onExpandHunk={onExpandHunk}
+        wrap={wrap}
+        lineHeight={lineHeight}
+        diffIndicators={indicators}
+      />
       <div
         aria-hidden
         className="shrink-0 border-x border-border/70 bg-muted/45 dark:bg-canvas/50"
         style={{ width: GUTTER }}
       />
-      <CodeView
-        ref={handles.new}
-        containerRef={setRight}
-        className={COLUMN}
-        items={items.new}
-        options={options.new}
+      <ViewportFluidColumn
+        handleRef={handles.new}
+        scrollerRef={setRight}
+        diff={diff}
+        side="new"
+        path={path}
+        blocks={blocks}
+        expandedHunks={expandedHunks}
+        onExpandHunk={onExpandHunk}
+        wrap={wrap}
+        lineHeight={lineHeight}
+        diffIndicators={indicators}
+        enableGutterUtility={hasComments}
+        onGutterUtilityClick={onGutterUtilityClick}
+        annotations={newAnnotations}
         renderAnnotation={renderAnnotation}
+        onTokenClick={onTokenClick}
       />
       <FluidLinks left={left} right={right} rulers={rulers} blocks={blocks} gutter={GUTTER} at={at} />
     </div>

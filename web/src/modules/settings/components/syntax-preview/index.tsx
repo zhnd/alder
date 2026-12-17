@@ -1,7 +1,6 @@
 "use client";
 
-import { File } from "@pierre/diffs/react";
-
+import { StaticCode } from "@/components/code-surface/static-code";
 import { Segmented } from "@/components/segmented";
 
 import type { SyntaxPreviewProps } from "./types";
@@ -12,9 +11,9 @@ const PREVIEW_MODES = [
   { value: "dark", label: "深色" },
 ] as const;
 
-/** Live syntax-highlighted code sample using the same worker pool as the editor and diffs. */
+/** Live syntax-highlighted code sample using the 75-slot CSS palette (instant theme switching). */
 export function SyntaxPreview({ mode, onMode }: SyntaxPreviewProps) {
-  const { file, options, themeLabel, bg } = useService({ mode });
+  const { code, themeLabel, bg } = useService({ mode });
   return (
     <div className="pt-3.5">
       <div className="mb-2 flex items-center justify-between text-[12px] text-muted-foreground">
@@ -27,8 +26,8 @@ export function SyntaxPreview({ mode, onMode }: SyntaxPreviewProps) {
           onChange={(v) => onMode(v as "light" | "dark")}
         />
       </div>
-      <div className="overflow-hidden rounded-lg border py-2" style={{ backgroundColor: bg }}>
-        <File file={file} options={options} />
+      <div className="overflow-hidden rounded-lg border py-1" style={{ backgroundColor: bg }}>
+        <StaticCode code={code} lang="typescript" showLineNumbers mode={mode} />
       </div>
     </div>
   );
