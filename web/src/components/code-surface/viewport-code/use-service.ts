@@ -9,8 +9,11 @@ import {
   useState,
 } from "react";
 
+import { usePreferences } from "@/lib/state/preferences";
+
 import { findInLines } from "../find-bar/libs";
 import { useFindNavigation, useFindState } from "../find-bar/use-viewer-find";
+import { useStickyLines } from "../sticky-lines";
 import { CHUNKED_DIRECT_THRESHOLD, remeasureVirtualizer, scrollToDirectRow, useBlockWindow } from "../use-block-window";
 import { useViewportTokenizer } from "../use-viewport-tokenizer";
 import {
@@ -31,6 +34,7 @@ export function useService({
   handleRef,
   scrollerRef,
   gutterDiff,
+  onGutterDiffClick,
   selectedLines,
   onLineSelected,
   onLineEnter,
@@ -266,6 +270,16 @@ export function useService({
     (e: ReactMouseEvent<HTMLDivElement>) => {
       const target = e.target as Element | null;
       if (!target) return;
+      const gutterDiffBtn = target.closest<HTMLElement>("[data-gutter-diff-line]");
+      if (gutterDiffBtn && onGutterDiffClick) {
+        e.stopPropagation();
+        const n = Number(gutterDiffBtn.dataset.gutterDiffLine);
+        if (n > 0) {
+          const rect = gutterDiffBtn.getBoundingClientRect();
+          onGutterDiffClick(n, rect.top);
+        }
+        return;
+      }
       const commentBtn = target.closest<HTMLElement>("[data-comment-line]");
       if (commentBtn) {
         e.stopPropagation();
@@ -285,7 +299,7 @@ export function useService({
         if (n > 0) onCodeAreaClick(n, e);
       }
     },
-    [onCommentClick, selectLine, onCodeAreaClick],
+    [onGutterDiffClick, onCommentClick, selectLine, onCodeAreaClick],
   );
 
   const lastHoveredEl = useRef<HTMLElement | null>(null);
@@ -330,6 +344,18 @@ export function useService({
     (rowIndex: number) => scrollToLineIndex(rowIndex, "center"),
     [scrollToLineIndex],
   );
+  const stickyEnabled = usePreferences((s) => s.stickyLines);
+  const stickyScopes = useStickyLines({
+    lines: tokenizer.lines,
+    path,
+    enabled: stickyEnabled,
+    scrollEl,
+    resolveTopLine: (scrollTop) => (scrollTop <= 4 ? 1 : Math.floor((scrollTop - 4) / lineHeight) + 1),
+  });
+  const onJumpStickyLine = useCallback(
+    (lineNumber: number) => scrollToLineIndex(Math.max(0, lineNumber - 1), "start"),
+    [scrollToLineIndex],
+  );
 
   return {
     setScroller,
@@ -362,6 +388,9 @@ export function useService({
     overviewTicks: findNav.overviewTicks,
     overviewMarkers,
     onJumpOverviewRow,
+    stickyScopes,
+    onJumpStickyLine,
+    hasGutterDiffClick: !!onGutterDiffClick,
     onFindChange: find.onChange,
     onFindCommitHistory: find.onCommitHistory,
     onFindToggleInSelection: find.onToggleInSelection,

@@ -82,6 +82,25 @@ export function gutterDiffStops(blocks: readonly [number, number, number, number
   return blocks.map(([, , n0, n1]) => (n1 > n0 ? n0 + 1 : Math.max(1, n0)));
 }
 
+/** Find the index of the change block covering 1-based `lineNumber` in source view (or `-1`). */
+export function findBlockAtLine(
+  blocks: readonly [number, number, number, number][] | undefined,
+  lineNumber: number,
+): number {
+  if (!blocks || blocks.length === 0 || lineNumber <= 0) return -1;
+  const idx0 = lineNumber - 1;
+  for (let i = 0; i < blocks.length; i++) {
+    const [, , n0, n1] = blocks[i];
+    if (n1 > n0) {
+      if (idx0 >= n0 && idx0 < n1) return i;
+    } else {
+      const markerLine = n0 === 0 ? 1 : n0;
+      if (lineNumber === markerLine) return i;
+    }
+  }
+  return -1;
+}
+
 /**
  * Compute the scrollTop for `EditableCodeView` so a clicked line stays at the exact
  * same vertical offset inside the viewport as it had in `ViewportCode` (zero scroll jump).

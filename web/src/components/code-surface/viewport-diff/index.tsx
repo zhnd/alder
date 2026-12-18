@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 
 import { FindBar, FindOverviewRuler } from "../find-bar";
 import { SeparatorBar } from "../separator-bar";
+import { StickyLines } from "../sticky-lines";
 import { SyntaxLine } from "../syntax-line";
 import { DIRECT_CHUNK_SIZE } from "../use-block-window";
 import type { DiffSide, ViewportDiffProps } from "./types";
@@ -457,6 +458,8 @@ export function ViewportDiff(props: ViewportDiffProps) {
     overviewTicks,
     overviewMarkers,
     onJumpOverviewRow,
+    stickyScopes,
+    onJumpStickyLine,
     onFindChange,
     onFindCommitHistory,
     onFindToggleInSelection,
@@ -577,6 +580,7 @@ export function ViewportDiff(props: ViewportDiffProps) {
         markers={overviewMarkers}
         onJumpRow={onJumpOverviewRow}
       />
+      <StickyLines scopes={stickyScopes} digits={digits} lineHeight={lineHeight} onJump={onJumpStickyLine} />
       {/* biome-ignore lint/a11y/useKeyWithClickEvents: delegated clicks handle comment button, line selection, and Cmd+click token jump */}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: delegated diff scroll surface */}
       <div

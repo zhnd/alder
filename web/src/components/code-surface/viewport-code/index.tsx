@@ -6,6 +6,7 @@ import type { SpanRange } from "@/lib/syntax";
 import { cn } from "@/lib/utils";
 
 import { FindBar, FindOverviewRuler } from "../find-bar";
+import { StickyLines } from "../sticky-lines";
 import { SyntaxLine } from "../syntax-line";
 import { DIRECT_CHUNK_SIZE } from "../use-block-window";
 import { computeGutterWidth } from "./libs";
@@ -30,6 +31,7 @@ type CodeRowProps = {
   lineHeight: number;
   wrap: boolean;
   enableGutterUtility: boolean;
+  clickableGutterDiff: boolean;
   /** True in direct normal flow or quantized block mode (no absolute positioning). */
   flowMode: boolean;
   /** True when rows are guaranteed single-line fixed height (unwrapped, no annotations). */
@@ -57,6 +59,7 @@ const CodeRow = memo(function CodeRow({
   lineHeight,
   wrap,
   enableGutterUtility,
+  clickableGutterDiff,
   flowMode,
   fixedHeight,
   measureRow,
@@ -73,9 +76,19 @@ const CodeRow = memo(function CodeRow({
       <div
         data-column-number={lineNumber}
         data-gutter-diff={gutterDiff}
-        className="flex shrink-0 items-start justify-end pr-[12px] pl-[8px] text-right text-muted-foreground/60 select-none tabular-nums"
+        className="relative flex shrink-0 items-start justify-end pr-[12px] pl-[8px] text-right text-muted-foreground/60 select-none tabular-nums"
         style={{ width: gutterWidth, minWidth: gutterWidth }}
       >
+        {gutterDiff && clickableGutterDiff && (
+          <button
+            type="button"
+            tabIndex={-1}
+            data-gutter-diff-line={lineNumber}
+            aria-label={`查看第 ${lineNumber} 行的修改`}
+            title="点击查看此处的改动对比"
+            className="absolute inset-y-0 left-0 z-[2] w-[7px] cursor-pointer hover:bg-foreground/10"
+          />
+        )}
         <span className="flex items-center" style={{ height: `${lineHeight}px` }}>
           {enableGutterUtility && (
             <button
@@ -168,6 +181,9 @@ export function ViewportCode(props: ViewportCodeProps) {
     overviewTicks,
     overviewMarkers,
     onJumpOverviewRow,
+    stickyScopes,
+    onJumpStickyLine,
+    hasGutterDiffClick,
     onFindChange,
     onFindCommitHistory,
     onFindToggleInSelection,
@@ -202,6 +218,7 @@ export function ViewportCode(props: ViewportCodeProps) {
         markers={overviewMarkers}
         onJumpRow={onJumpOverviewRow}
       />
+      <StickyLines scopes={stickyScopes} digits={digits} lineHeight={lineHeight} onJump={onJumpStickyLine} />
       {/* biome-ignore lint/a11y/useKeyWithClickEvents: delegated clicks activate inline edit, comments, line selection, or token navigation */}
       {/* biome-ignore lint/a11y/useKeyWithMouseEvents: pointer-only inline blame hover delegation */}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: delegated code surface click and blame hover container */}
@@ -255,6 +272,7 @@ export function ViewportCode(props: ViewportCodeProps) {
                             lineHeight={lineHeight}
                             wrap={wrap}
                             enableGutterUtility={enableGutterUtility}
+                            clickableGutterDiff={hasGutterDiffClick}
                             flowMode
                             fixedHeight={fixedHeightRows}
                             renderAnnotation={renderAnnotation}
@@ -280,6 +298,7 @@ export function ViewportCode(props: ViewportCodeProps) {
                       lineHeight={lineHeight}
                       wrap={wrap}
                       enableGutterUtility={enableGutterUtility}
+                      clickableGutterDiff={hasGutterDiffClick}
                       flowMode
                       fixedHeight={fixedHeightRows}
                       renderAnnotation={renderAnnotation}
@@ -304,6 +323,7 @@ export function ViewportCode(props: ViewportCodeProps) {
                 lineHeight={lineHeight}
                 wrap={wrap}
                 enableGutterUtility={enableGutterUtility}
+                clickableGutterDiff={hasGutterDiffClick}
                 flowMode={false}
                 fixedHeight={false}
                 measureRow={measureRow}

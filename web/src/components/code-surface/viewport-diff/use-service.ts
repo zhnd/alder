@@ -10,9 +10,11 @@ import {
   useState,
 } from "react";
 
+import { usePreferences } from "@/lib/state/preferences";
 import { computeInlineDiff, type SpanRange } from "@/lib/syntax";
 
 import { useFindNavigation, useFindState } from "../find-bar/use-viewer-find";
+import { useStickyLines } from "../sticky-lines";
 import { CHUNKED_DIRECT_THRESHOLD, remeasureVirtualizer, scrollToDirectRow, useBlockWindow } from "../use-block-window";
 import { useViewportTokenizer } from "../use-viewport-tokenizer";
 import {
@@ -503,6 +505,41 @@ export function useService({
   );
   const onJumpOverviewRow = useCallback((rowIndex: number) => scrollToRowIndex(rowIndex, "center"), [scrollToRowIndex]);
 
+  const stickyEnabled = usePreferences((s) => s.stickyLines);
+  const stickyScopes = useStickyLines({
+    lines: newTokenizer.lines,
+    path: diff.name,
+    enabled: stickyEnabled,
+    scrollEl,
+    resolveTopLine: (scrollTop) => {
+      if (scrollTop <= 4 || rows.length === 0) return 1;
+      const approx = Math.min(rows.length - 1, Math.max(0, Math.floor((scrollTop - 4) / lineHeight)));
+      for (let i = approx; i < rows.length; i++) {
+        const r = rows[i];
+        if (r.type === "separator") return r.newRange[0];
+        if (r.type === "unified") {
+          if (r.newLine !== null) return r.newLine;
+        } else if (r.right) {
+          return r.right.lineNumber;
+        }
+      }
+      return 0;
+    },
+  });
+  const onJumpStickyLine = useCallback(
+    (lineNumber: number) => {
+      const hit = findRowForLine(rows, lineNumber, "additions");
+      if (!hit) return;
+      if ("rowIndex" in hit) {
+        scrollToRowIndex(hit.rowIndex, "start");
+      } else {
+        pendingScroll.current = { lineNumber, side: "additions", align: "start" };
+        expandHunk(hit.gapIndex, "all");
+      }
+    },
+    [rows, scrollToRowIndex, expandHunk],
+  );
+
   // Horizontal content width computed once per file so unwrapped lines never jitter width while scrolling
   const stableMaxChars = Math.max(oldTokenizer.maxLineLength, newTokenizer.maxLineLength);
   const contentMinWidth = computeDiffMinWidth(wrap, diffStyle, stableMaxChars, digits);
@@ -541,6 +578,8 @@ export function useService({
     overviewTicks: findNav.overviewTicks,
     overviewMarkers,
     onJumpOverviewRow,
+    stickyScopes,
+    onJumpStickyLine,
     onFindChange: find.onChange,
     onFindCommitHistory: find.onCommitHistory,
     onFindToggleInSelection: find.onToggleInSelection,

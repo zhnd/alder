@@ -21,6 +21,8 @@ export type ViewportCodeProps = {
   scrollerRef?: (el: HTMLDivElement | null) => void;
   /** Optional 1-based line → Git gutter bar kind. */
   gutterDiff?: ReadonlyMap<number, GutterDiffKind>;
+  /** Called when the user clicks a Git gutter change bar (WebStorm micro-diff popup). */
+  onGutterDiffClick?: (lineNumber: number, anchorTop: number) => void;
   /** Controlled or initial line selection (1-based inclusive). */
   selectedLines?: LineSelection | null;
   onLineSelected?: (range: LineSelection | null) => void;

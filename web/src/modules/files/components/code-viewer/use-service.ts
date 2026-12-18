@@ -12,9 +12,11 @@ import { useIsGit } from "@/modules/workbench/worktree";
 
 import { useFindReferences, useGoToDefinition } from "../../definition";
 import { unrenderable } from "../../libs";
+import { useOpenDiff } from "../../navigation";
 import { useFindShortcut, type ViewerHandle } from "../../viewer";
+import type { GutterDiffPopupState } from "../gutter-diff-popover/types";
 import type { LineBlameHandle, LineBlameTarget } from "../line-blame-overlay";
-import { buildEditSurfaceCss, gutterDiffCss, gutterDiffMap, gutterDiffStops } from "./libs";
+import { buildEditSurfaceCss, findBlockAtLine, gutterDiffCss, gutterDiffMap, gutterDiffStops } from "./libs";
 import type { Props } from "./types";
 import { useEditing } from "./use-editing";
 
@@ -92,10 +94,39 @@ export function useService({ worktree, path, revision = null, lines = null, onSe
     queryFn: () => api.lineChanges(worktree, path, fileChange?.old_path ?? null),
     enabled: !!fileChange,
   });
-  const gutterCss = useMemo(() => gutterDiffCss(lineChangesQ.data?.exact), [lineChangesQ.data?.exact]);
-  const gutterDiff = useMemo(() => gutterDiffMap(lineChangesQ.data?.exact), [lineChangesQ.data?.exact]);
-  const diffStops = useMemo(() => gutterDiffStops(lineChangesQ.data?.exact), [lineChangesQ.data?.exact]);
+  const gutterBlocks = lineChangesQ.data?.exact;
+  const gutterCss = useMemo(() => gutterDiffCss(gutterBlocks), [gutterBlocks]);
+  const gutterDiff = useMemo(() => gutterDiffMap(gutterBlocks), [gutterBlocks]);
+  const diffStops = useMemo(() => gutterDiffStops(gutterBlocks), [gutterBlocks]);
   const stopIdx = useRef(-1);
+  const openDiff = useOpenDiff();
+  const [gutterPopup, setGutterPopup] = useState<GutterDiffPopupState | null>(null);
+  const [popupFor, setPopupFor] = useState(baseKey);
+  if (popupFor !== baseKey) {
+    setPopupFor(baseKey);
+    if (gutterPopup !== null) setGutterPopup(null);
+  }
+  const onGutterDiffClick = useCallback(
+    (lineNumber: number, anchorTop: number) => {
+      const idx = findBlockAtLine(gutterBlocks, lineNumber);
+      if (idx < 0) return;
+      setGutterPopup((cur) => (cur && cur.blockIndex === idx ? null : { blockIndex: idx, anchorTop }));
+    },
+    [gutterBlocks],
+  );
+  const onStepGutterPopup = useCallback(
+    (nextIndex: number) => {
+      setGutterPopup((cur) => (cur ? { ...cur, blockIndex: nextIndex } : null));
+      const lineNumber = diffStops[nextIndex];
+      if (lineNumber) viewportHandle.current?.scrollToLine(lineNumber, "center");
+    },
+    [diffStops],
+  );
+  const onOpenFullDiffFromPopup = useCallback(() => {
+    setGutterPopup(null);
+    openDiff(path, fileChange?.old_path ?? null);
+  }, [openDiff, path, fileChange?.old_path]);
+  const closeGutterPopup = useCallback(() => setGutterPopup(null), []);
 
   const fileContent = q.data?.kind === "text" ? q.data.content : null;
   const canComment = !effectiveSource && fileContent !== null;
@@ -313,6 +344,13 @@ export function useService({ worktree, path, revision = null, lines = null, onSe
     onViewportTokenClick,
     editCss,
     gutterDiff,
+    gutterBlocks,
+    fileOldPath: fileChange?.old_path ?? null,
+    gutterPopup,
+    onGutterDiffClick: !effectiveSource && gutterBlocks && gutterBlocks.length > 0 ? onGutterDiffClick : undefined,
+    onStepGutterPopup,
+    onOpenFullDiffFromPopup,
+    closeGutterPopup,
     annotatedLines,
     onLineEnter,
     onLineLeave,

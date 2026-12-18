@@ -14,6 +14,7 @@ import { FileCommentsBanner } from "@/modules/changes/components/file-comments-b
 import { formatSize, tokenClickOption } from "../../libs";
 import { BlameGutter } from "../blame-gutter";
 import { EditableCodeView } from "../editable-code-view";
+import { GutterDiffPopover } from "../gutter-diff-popover";
 import { IconAction } from "../icon-action";
 import { LineBlameOverlay } from "../line-blame-overlay";
 import { ViewerHeader } from "../viewer-header";
@@ -41,6 +42,13 @@ export function CodeViewer(props: Props) {
     onViewportTokenClick,
     editCss,
     gutterDiff,
+    gutterBlocks,
+    fileOldPath,
+    gutterPopup,
+    onGutterDiffClick,
+    onStepGutterPopup,
+    onOpenFullDiffFromPopup,
+    closeGutterPopup,
     annotatedLines,
     onLineEnter,
     onLineLeave,
@@ -269,6 +277,7 @@ export function CodeViewer(props: Props) {
                     wrap={wrap && !blameOn}
                     lineHeight={lineHeight}
                     gutterDiff={activeCode.gutterDiff}
+                    onGutterDiffClick={onGutterDiffClick}
                     selectedLines={activeCode.selectedLines}
                     onLineSelected={onLineSelected}
                     onLineEnter={onLineEnter}
@@ -340,6 +349,19 @@ export function CodeViewer(props: Props) {
                   />
                 )}
               </div>
+            )}
+            {showCodeView && gutterPopup && gutterBlocks && gutterBlocks.length > 0 && !editActive && (
+              <GutterDiffPopover
+                worktree={worktree}
+                path={path}
+                oldPath={fileOldPath}
+                blocks={gutterBlocks}
+                state={gutterPopup}
+                host={overlayHost}
+                onStep={onStepGutterPopup}
+                onOpenFullDiff={onOpenFullDiffFromPopup}
+                onClose={closeGutterPopup}
+              />
             )}
             {showCodeView && lineBlameOn && (
               <LineBlameOverlay

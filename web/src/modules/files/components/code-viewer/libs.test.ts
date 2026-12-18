@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { buildEditSurfaceCss, computeAlignedEditScrollTop, gutterDiffMap, gutterDiffStops } from "./libs";
+import {
+  buildEditSurfaceCss,
+  computeAlignedEditScrollTop,
+  findBlockAtLine,
+  gutterDiffMap,
+  gutterDiffStops,
+} from "./libs";
 
 describe("code-viewer libs", () => {
   it("buildEditSurfaceCss matches ViewportCode top/bottom padding, gutter width, and line insets", () => {
@@ -41,5 +47,10 @@ describe("code-viewer libs", () => {
     assert.equal(map.get(6), "mod");
     assert.equal(map.get(10), "del-below");
     assert.deepEqual(gutterDiffStops(blocks), [1, 6, 10]);
+    assert.equal(findBlockAtLine(blocks, 1), 0);
+    assert.equal(findBlockAtLine(blocks, 2), 0);
+    assert.equal(findBlockAtLine(blocks, 6), 1);
+    assert.equal(findBlockAtLine(blocks, 10), 2);
+    assert.equal(findBlockAtLine(blocks, 4), -1);
   });
 });

@@ -12,6 +12,7 @@ const EDITOR_OPTIONS = [
 export function useService() {
   const wrap = usePreferences((s) => s.wrap);
   const blame = usePreferences((s) => s.blame);
+  const stickyLines = usePreferences((s) => s.stickyLines);
   const tabSize = usePreferences((s) => s.tabSize);
   const editor = usePreferences((s) => s.editor);
   const autoSave = usePreferences((s) => s.autoSave);
@@ -36,6 +37,14 @@ export function useService() {
           description: "在文件左侧显示每行最后由哪个提交修改",
           checked: blame,
           onChange: (v) => set("blame", v),
+        },
+        {
+          id: "setting-sticky-lines",
+          kind: "switch",
+          label: "作用域吸顶（Sticky Lines）",
+          description: "滚动长代码或 Diff 时，在顶部固定当前所在的函数、类或标题行",
+          checked: stickyLines,
+          onChange: (v) => set("stickyLines", v),
         },
         {
           id: "tab-size",

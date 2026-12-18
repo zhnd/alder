@@ -84,6 +84,7 @@ export function useCommands(): Command[] {
     diffIgnoreWhitespace: usePreferences((s) => s.diffIgnoreWhitespace),
     wrap: usePreferences((s) => s.wrap),
     blame: usePreferences((s) => s.blame),
+    stickyLines: usePreferences((s) => s.stickyLines),
     autoRevealTree: usePreferences((s) => s.autoRevealTree),
     fileView: usePreferences((s) => s.fileView),
     diffIndicators: usePreferences((s) => s.diffIndicators),
@@ -93,6 +94,7 @@ export function useCommands(): Command[] {
     set: usePreferences((s) => s.set),
     toggleWrap: usePreferences((s) => s.toggleWrap),
     toggleBlame: usePreferences((s) => s.toggleBlame),
+    toggleStickyLines: usePreferences((s) => s.toggleStickyLines),
     toggleAutoRevealTree: usePreferences((s) => s.toggleAutoRevealTree),
   };
   const codeThemeMode = useCodeThemeType();
@@ -307,6 +309,12 @@ export function useCommands(): Command[] {
       keywords: "blame annotate",
       keys: "⌥B",
       run: prefs.toggleBlame,
+    },
+    {
+      id: "sticky-lines",
+      label: prefs.stickyLines ? "关闭作用域吸顶（Sticky Lines）" : "开启作用域吸顶（Sticky Lines）",
+      keywords: "sticky lines scroll scope header 吸顶 作用域",
+      run: prefs.toggleStickyLines,
     },
     {
       id: "file-view",
