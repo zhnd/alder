@@ -1,37 +1,155 @@
 "use client";
 
-import { Plus } from "lucide-react";
+import { memo, type ReactNode } from "react";
 
+import type { SpanRange } from "@/lib/syntax";
 import { cn } from "@/lib/utils";
 
 import { FindBar } from "../find-bar";
 import { SyntaxLine } from "../syntax-line";
-import type { ViewportCodeProps } from "./types";
+import { DIRECT_CHUNK_SIZE } from "../use-block-window";
+import type { GutterDiffKind, ViewportCodeProps } from "./types";
 import { useService } from "./use-service";
 
 export type { GutterDiffKind, LineSelection, ViewportCodeHandle, ViewportCodeProps } from "./types";
 
+type CodeRowProps = {
+  index: number;
+  start: number;
+  lineNumber: number;
+  text: string;
+  runs: readonly number[];
+  selected: boolean;
+  gutterDiff?: GutterDiffKind;
+  searchMarks?: readonly SpanRange[];
+  currentSearch: SpanRange | null;
+  hasAnnotation: boolean;
+  digits: number;
+  lineHeight: number;
+  wrap: boolean;
+  enableGutterUtility: boolean;
+  /** True in direct normal flow or quantized block mode (no absolute positioning). */
+  flowMode: boolean;
+  /** True when rows are guaranteed single-line fixed height (unwrapped, no annotations). */
+  fixedHeight: boolean;
+  measureRow?: (el: HTMLElement | null) => void;
+  renderAnnotation?: (lineNumber: number) => ReactNode;
+};
+
 /**
- * Virtualized Light-DOM viewport code view backed by `@pierre/highlights`
- * `LiveTokenizer` flat token arrays. Only the visible ~50 lines are decoded
- * and rendered, keeping memory O(viewport) even on huge files.
+ * Memoized single source line row with delegated event attributes (zero inline closures and
+ * zero hidden SVGs per row), so overlapping rows skip React reconciliation completely on scroll.
+ */
+const CodeRow = memo(function CodeRow({
+  index,
+  start,
+  lineNumber,
+  text,
+  runs,
+  selected,
+  gutterDiff,
+  searchMarks,
+  currentSearch,
+  hasAnnotation,
+  digits,
+  lineHeight,
+  wrap,
+  enableGutterUtility,
+  flowMode,
+  fixedHeight,
+  measureRow,
+  renderAnnotation,
+}: CodeRowProps) {
+  const rowContent = (
+    <div
+      className="alder-code-row group/row flex items-stretch"
+      data-row-index={flowMode && !hasAnnotation ? index : undefined}
+      data-selected={selected ? "true" : undefined}
+      style={fixedHeight ? { height: `${lineHeight}px` } : { minHeight: `${lineHeight}px` }}
+    >
+      <div
+        data-column-number={lineNumber}
+        data-gutter-diff={gutterDiff}
+        className="flex shrink-0 items-start justify-end pr-3 pl-2 text-right text-muted-foreground/60 select-none tabular-nums"
+        style={{ minWidth: `calc(${digits}ch + ${enableGutterUtility ? "2.4rem" : "1.5rem"})` }}
+      >
+        <span className="flex items-center" style={{ height: `${lineHeight}px` }}>
+          {enableGutterUtility && (
+            <button
+              type="button"
+              data-comment-line={lineNumber}
+              aria-label={`在第 ${lineNumber} 行添加评论`}
+              className="mr-1 flex size-4 items-center justify-center rounded bg-signal text-[13px] leading-none font-semibold text-signal-strong-foreground opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100"
+            >
+              +
+            </button>
+          )}
+          <button
+            type="button"
+            tabIndex={-1}
+            data-select-line={lineNumber}
+            className="cursor-pointer hover:text-foreground"
+          >
+            {lineNumber}
+          </button>
+        </span>
+      </div>
+      <div
+        data-line={lineNumber}
+        className={cn("min-w-0 flex-1 pr-5 pl-2", wrap ? "break-words whitespace-pre-wrap" : "whitespace-pre")}
+      >
+        <SyntaxLine text={text} runs={runs} searchMarks={searchMarks} currentSearch={currentSearch} />
+      </div>
+    </div>
+  );
+
+  const annotationEl = hasAnnotation && renderAnnotation && (
+    <div data-line-annotation={lineNumber} className="my-1 mr-4 ml-14">
+      {renderAnnotation(lineNumber)}
+    </div>
+  );
+
+  if (flowMode) {
+    if (!annotationEl) return rowContent;
+    return (
+      <div data-row-index={index}>
+        {rowContent}
+        {annotationEl}
+      </div>
+    );
+  }
+
+  return (
+    <div ref={measureRow} data-index={index} className="absolute inset-x-0" style={{ top: `${start + 8}px` }}>
+      {rowContent}
+      {annotationEl}
+    </div>
+  );
+});
+
+/**
+ * Light-DOM viewport code surface backed by synchronous `@pierre/highlights` Wasm
+ * with direct normal-flow rendering (up to 4,000 lines in 50-line `content-visibility: auto` chunks,
+ * including wrap & comments) and quantized block windowing for larger files.
  */
 export function ViewportCode(props: ViewportCodeProps) {
   const { className, renderAnnotation } = props;
   const {
     setScroller,
     totalSize,
+    directMode,
+    fixedMode,
+    fixedHeightRows,
+    blockOffsetY,
     rows,
     digits,
     lineHeight,
     wrap,
     contentMinWidth,
     measureRow,
-    selectLine,
-    onCommentClick,
-    onCodeAreaClick,
-    onLineEnter,
-    onLineLeave,
+    onContainerClick,
+    onContainerMouseOver,
+    onContainerMouseLeave,
     enableGutterUtility,
     findOpen,
     findFocusSeq,
@@ -59,102 +177,115 @@ export function ViewportCode(props: ViewportCodeProps) {
         onClose={onFindClose}
         focusSeq={findFocusSeq}
       />
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: pointer leave clears hovered inline blame label */}
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents: delegated clicks activate inline edit, comments, line selection, or token navigation */}
+      {/* biome-ignore lint/a11y/useKeyWithMouseEvents: pointer-only inline blame hover delegation */}
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: delegated code surface click and blame hover container */}
       <div
         ref={setScroller}
         tabIndex={-1}
-        onMouseLeave={onLineLeave}
-        className="alder-code-surface min-h-0 min-w-0 flex-1 overflow-auto outline-none focus-visible:outline-none"
+        onClick={onContainerClick}
+        onMouseOver={onContainerMouseOver}
+        onMouseLeave={onContainerMouseLeave}
+        className="alder-code-surface min-h-0 min-w-0 flex-1 overflow-auto outline-none [overflow-anchor:none] focus-visible:outline-none"
       >
         <div
           className="relative py-2"
           style={{
-            height: `${Math.max(totalSize, lineHeight) + 16}px`,
+            height: directMode ? undefined : `${Math.max(totalSize, lineHeight) + 16}px`,
             minWidth: contentMinWidth,
             width: wrap ? "100%" : undefined,
           }}
         >
           {rows.length === 0 && (
-            /* biome-ignore lint/a11y/useKeyWithClickEvents: clicking empty file canvas activates CodeEditor at line 1 */
-            /* biome-ignore lint/a11y/noStaticElementInteractions: empty-file click target */
             <div
               data-line={1}
-              onClick={(e) => onCodeAreaClick(1, e)}
               className="flex items-center px-4 text-muted-foreground/50 select-none"
               style={{ height: `${lineHeight}px` }}
             >
               <span className="pr-4 tabular-nums">1</span>
             </div>
           )}
-          {rows.map((row) => (
-            <div
-              key={row.key}
-              ref={measureRow}
-              data-index={row.index}
-              className="absolute inset-x-0 top-0"
-              style={{ transform: `translateY(${row.start + 8}px)` }}
-            >
-              <div
-                className="alder-code-row group/row flex items-stretch"
-                data-selected={row.selected ? "true" : undefined}
-                style={{ minHeight: `${lineHeight}px` }}
-              >
-                <div
-                  data-column-number={row.lineNumber}
-                  data-gutter-diff={row.gutterDiff}
-                  className="flex shrink-0 items-start justify-end pr-3 pl-2 text-right text-muted-foreground/60 select-none tabular-nums"
-                  style={{ minWidth: `calc(${digits}ch + ${enableGutterUtility ? "2.4rem" : "1.5rem"})` }}
-                >
-                  <span className="flex items-center" style={{ height: `${lineHeight}px` }}>
-                    {enableGutterUtility && (
-                      <button
-                        type="button"
-                        aria-label={`在第 ${row.lineNumber} 行添加评论`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onCommentClick(row.lineNumber);
-                        }}
-                        className="mr-1 flex size-4 items-center justify-center rounded bg-signal text-signal-strong-foreground opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100"
-                      >
-                        <Plus className="size-3 stroke-[2.5]" />
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      tabIndex={-1}
-                      onClick={(e) => selectLine(row.lineNumber, e.shiftKey)}
-                      className="cursor-pointer hover:text-foreground"
-                    >
-                      {row.lineNumber}
-                    </button>
-                  </span>
-                </div>
-                {/* biome-ignore lint/a11y/useKeyWithClickEvents: clicking code activates CodeEditor or handles Cmd/Alt+click token jump */}
-                {/* biome-ignore lint/a11y/noStaticElementInteractions: code line container delegates token clicks and click-to-edit */}
-                <div
-                  data-line={row.lineNumber}
-                  onMouseEnter={(e) => onLineEnter?.({ lineNumber: row.lineNumber, lineElement: e.currentTarget })}
-                  onClick={(e) => onCodeAreaClick(row.lineNumber, e)}
-                  className={cn(
-                    "min-w-0 flex-1 pr-5 pl-2",
-                    wrap ? "break-words whitespace-pre-wrap" : "whitespace-pre",
-                  )}
-                >
-                  <SyntaxLine
-                    text={row.text}
-                    runs={row.runs}
-                    searchMarks={row.searchMarks}
-                    currentSearch={row.currentSearch}
-                  />
-                </div>
-              </div>
-              {row.hasAnnotation && renderAnnotation && (
-                <div data-line-annotation={row.lineNumber} className="my-1 mr-4 ml-14">
-                  {renderAnnotation(row.lineNumber)}
-                </div>
-              )}
+          {fixedMode ? (
+            <div style={blockOffsetY > 0 ? { paddingTop: `${blockOffsetY}px` } : undefined}>
+              {directMode && rows.length > DIRECT_CHUNK_SIZE * 2
+                ? Array.from({ length: Math.ceil(rows.length / DIRECT_CHUNK_SIZE) }, (_, chunkIdx) => {
+                    const start = chunkIdx * DIRECT_CHUNK_SIZE;
+                    const slice = rows.slice(start, start + DIRECT_CHUNK_SIZE);
+                    return (
+                      <div key={slice[0]?.key ?? start} className={chunkIdx > 0 ? "alder-code-chunk" : undefined}>
+                        {slice.map((row) => (
+                          <CodeRow
+                            key={row.key}
+                            index={row.index}
+                            start={row.start}
+                            lineNumber={row.lineNumber}
+                            text={row.text}
+                            runs={row.runs}
+                            selected={row.selected}
+                            gutterDiff={row.gutterDiff}
+                            searchMarks={row.searchMarks}
+                            currentSearch={row.currentSearch}
+                            hasAnnotation={row.hasAnnotation}
+                            digits={digits}
+                            lineHeight={lineHeight}
+                            wrap={wrap}
+                            enableGutterUtility={enableGutterUtility}
+                            flowMode
+                            fixedHeight={fixedHeightRows}
+                            renderAnnotation={renderAnnotation}
+                          />
+                        ))}
+                      </div>
+                    );
+                  })
+                : rows.map((row) => (
+                    <CodeRow
+                      key={row.key}
+                      index={row.index}
+                      start={row.start}
+                      lineNumber={row.lineNumber}
+                      text={row.text}
+                      runs={row.runs}
+                      selected={row.selected}
+                      gutterDiff={row.gutterDiff}
+                      searchMarks={row.searchMarks}
+                      currentSearch={row.currentSearch}
+                      hasAnnotation={row.hasAnnotation}
+                      digits={digits}
+                      lineHeight={lineHeight}
+                      wrap={wrap}
+                      enableGutterUtility={enableGutterUtility}
+                      flowMode
+                      fixedHeight={fixedHeightRows}
+                      renderAnnotation={renderAnnotation}
+                    />
+                  ))}
             </div>
-          ))}
+          ) : (
+            rows.map((row) => (
+              <CodeRow
+                key={row.key}
+                index={row.index}
+                start={row.start}
+                lineNumber={row.lineNumber}
+                text={row.text}
+                runs={row.runs}
+                selected={row.selected}
+                gutterDiff={row.gutterDiff}
+                searchMarks={row.searchMarks}
+                currentSearch={row.currentSearch}
+                hasAnnotation={row.hasAnnotation}
+                digits={digits}
+                lineHeight={lineHeight}
+                wrap={wrap}
+                enableGutterUtility={enableGutterUtility}
+                flowMode={false}
+                fixedHeight={false}
+                measureRow={measureRow}
+                renderAnnotation={renderAnnotation}
+              />
+            ))
+          )}
         </div>
       </div>
     </div>

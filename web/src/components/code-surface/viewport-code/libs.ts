@@ -1,0 +1,36 @@
+import type { LineSelection } from "./types";
+
+/** Compute gutter digit width and stable horizontal `minWidth` for `ViewportCode`. */
+export function computeCodeMetrics(
+  lineCount: number,
+  maxLineLength: number,
+  wrap: boolean,
+): { digits: number; contentMinWidth: string } {
+  const digits = Math.max(3, String(Math.max(1, lineCount)).length);
+  const contentMinWidth = wrap ? "100%" : `max(100%, ${maxLineLength + digits + 10}ch)`;
+  return { digits, contentMinWidth };
+}
+
+/** Compute next single or Shift-extended line selection in `ViewportCode`. */
+export function computeNextCodeSelection(
+  lineNumber: number,
+  shiftKey: boolean,
+  anchorLine: number | null,
+): LineSelection {
+  if (shiftKey && anchorLine !== null) {
+    return { start: Math.min(anchorLine, lineNumber), end: Math.max(anchorLine, lineNumber) };
+  }
+  return { start: lineNumber, end: lineNumber };
+}
+
+/** Resolve the line range for clicking the gutter `+` comment button (reuses active selection if clicked inside it). */
+export function computeCodeCommentRange(lineNumber: number, selection: LineSelection | null): LineSelection {
+  if (selection) {
+    const lo = Math.min(selection.start, selection.end);
+    const hi = Math.max(selection.start, selection.end);
+    if (lineNumber >= lo && lineNumber <= hi) {
+      return { start: lo, end: hi };
+    }
+  }
+  return { start: lineNumber, end: lineNumber };
+}

@@ -23,6 +23,7 @@ export function ViewportMultiDiff(props: ViewportMultiDiffProps) {
   const { className, header } = props;
   const {
     setScroller,
+    directMode,
     totalSize,
     visibleRows,
     stickyFile,
@@ -87,12 +88,12 @@ export function ViewportMultiDiff(props: ViewportMultiDiffProps) {
         ref={setScroller}
         tabIndex={-1}
         data-select-side={selectSide ?? undefined}
-        className="h-full min-h-0 min-w-0 flex-1 overflow-auto bg-code-bg outline-none focus-visible:outline-none"
+        className="h-full min-h-0 min-w-0 flex-1 overflow-auto bg-code-bg outline-none [overflow-anchor:none] focus-visible:outline-none"
       >
         <div
-          className="relative"
+          className="relative pb-4"
           style={{
-            height: `${totalSize + 16}px`,
+            height: directMode ? undefined : `${totalSize + 16}px`,
             minWidth: contentMinWidth,
             width: wrap ? "100%" : undefined,
           }}
@@ -102,10 +103,11 @@ export function ViewportMultiDiff(props: ViewportMultiDiffProps) {
               return (
                 <div
                   key={item.key}
-                  ref={measureRow}
+                  ref={directMode ? undefined : measureRow}
                   data-index={item.index}
-                  className="absolute inset-x-0 top-0 bg-island"
-                  style={{ transform: `translateY(${item.start}px)` }}
+                  data-row-index={directMode ? item.index : undefined}
+                  className={directMode ? "bg-island" : "absolute inset-x-0 bg-island"}
+                  style={directMode ? undefined : { top: `${item.start}px` }}
                 >
                   {header}
                 </div>
@@ -116,10 +118,11 @@ export function ViewportMultiDiff(props: ViewportMultiDiffProps) {
               return (
                 <div
                   key={item.key}
-                  ref={measureRow}
+                  ref={directMode ? undefined : measureRow}
                   data-index={item.index}
-                  className="absolute inset-x-0 top-0"
-                  style={{ transform: `translateY(${item.start}px)` }}
+                  data-row-index={directMode ? item.index : undefined}
+                  className={directMode ? "sticky top-0 z-10" : "absolute inset-x-0"}
+                  style={directMode ? undefined : { top: `${item.start}px` }}
                 >
                   <button
                     type="button"
@@ -147,10 +150,11 @@ export function ViewportMultiDiff(props: ViewportMultiDiffProps) {
               return (
                 <div
                   key={item.key}
-                  ref={measureRow}
+                  ref={directMode ? undefined : measureRow}
                   data-index={item.index}
-                  className="absolute inset-x-0 top-0"
-                  style={{ transform: `translateY(${item.start}px)` }}
+                  data-row-index={directMode ? item.index : undefined}
+                  className={directMode ? undefined : "absolute inset-x-0"}
+                  style={directMode ? undefined : { top: `${item.start}px` }}
                 >
                   <SeparatorBar
                     row={item.row}
@@ -165,10 +169,11 @@ export function ViewportMultiDiff(props: ViewportMultiDiffProps) {
               return (
                 <div
                   key={item.key}
-                  ref={measureRow}
+                  ref={directMode ? undefined : measureRow}
                   data-index={item.index}
-                  className="alder-code-surface absolute inset-x-0 top-0"
-                  style={{ transform: `translateY(${item.start}px)` }}
+                  data-row-index={directMode ? item.index : undefined}
+                  className={directMode ? "alder-code-surface" : "alder-code-surface absolute inset-x-0"}
+                  style={directMode ? undefined : { top: `${item.start}px` }}
                 >
                   <div
                     className="alder-code-row alder-diff-cell flex items-stretch"
@@ -221,10 +226,11 @@ export function ViewportMultiDiff(props: ViewportMultiDiffProps) {
             return (
               <div
                 key={item.key}
-                ref={measureRow}
+                ref={directMode ? undefined : measureRow}
                 data-index={item.index}
-                className="alder-code-surface absolute inset-x-0 top-0"
-                style={{ transform: `translateY(${item.start}px)` }}
+                data-row-index={directMode ? item.index : undefined}
+                className={directMode ? "alder-code-surface" : "alder-code-surface absolute inset-x-0"}
+                style={directMode ? undefined : { top: `${item.start}px` }}
               >
                 <div className="grid grid-cols-2" style={{ minHeight: `${lineHeight}px` }}>
                   {item.left ? (

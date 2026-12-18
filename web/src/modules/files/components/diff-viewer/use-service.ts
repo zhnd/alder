@@ -1,7 +1,7 @@
 import type { DiffLineAnnotation, FileDiffMetadata, SelectedLineRange } from "@pierre/diffs";
 import type { CodeViewDiffItem } from "@pierre/diffs/react";
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { api, type FileContent, keys } from "@/api";
 import type { ViewportDiffHandle } from "@/components/code-surface/viewport-diff";
@@ -42,7 +42,7 @@ export function useService({ worktree, path, oldPath, source, dialog, comments, 
   const q = useQuery({
     queryKey: source?.queryKey ?? keys.diff(worktree, path),
     queryFn: () => (source ? source.load() : api.diff(worktree, path, oldPath)),
-    gcTime: 10_000,
+    gcTime: 60_000,
   });
 
   // The diff settings change the diff, so they are part of its cache keys.
@@ -62,9 +62,49 @@ export function useService({ worktree, path, oldPath, source, dialog, comments, 
     );
   }, [q.data, q.dataUpdatedAt, sourceKey, worktree, path, oldPath, signature, ignoreWhitespace, context]);
 
-  // Keep the last rendered diff available during brief loads so ViewportDiff stays mounted and reuses DOM nodes
-  const [renderedDiff, setRenderedDiff] = useState<FileDiffMetadata | undefined>(fileDiff);
-  if (fileDiff && fileDiff !== renderedDiff) setRenderedDiff(fileDiff);
+  const currentOnly: "old" | "new" | undefined = q.data
+    ? !q.data.old
+      ? "new"
+      : !q.data.new
+        ? "old"
+        : undefined
+    : undefined;
+
+  // Keep the last rendered diff's complete display snapshot (including `path`, `oldName`, `only`,
+  // and `version`) during brief loads so switching between newly created/deleted/modified files
+  // never flips FluidDiff from single-column to split-column or tears down ViewportTokenizer.
+  const [renderedSnapshot, setRenderedSnapshot] = useState<{
+    diff: FileDiffMetadata;
+    path: string;
+    oldName: string;
+    only: "old" | "new" | undefined;
+    version: string;
+  } | null>(() => (fileDiff ? { diff: fileDiff, path, oldName: oldPath ?? path, only: currentOnly, version } : null));
+  if (
+    fileDiff &&
+    (renderedSnapshot?.diff !== fileDiff ||
+      renderedSnapshot?.path !== path ||
+      renderedSnapshot?.only !== currentOnly ||
+      renderedSnapshot?.version !== version)
+  ) {
+    setRenderedSnapshot({ diff: fileDiff, path, oldName: oldPath ?? path, only: currentOnly, version });
+  } else if (q.data !== undefined && !fileDiff && renderedSnapshot !== null) {
+    // Release retained diff metadata when switching to an image, binary, or unchanged file
+    setRenderedSnapshot(null);
+  }
+  const renderedDiff = renderedSnapshot?.diff;
+
+  const loading = !q.error && !q.data;
+  const [slowLoading, setSlowLoading] = useState(false);
+  useEffect(() => {
+    if (!loading || !renderedSnapshot) {
+      setSlowLoading(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setSlowLoading(true), 180);
+    return () => window.clearTimeout(timer);
+  }, [loading, renderedSnapshot]);
+  const showLoadingOverlay = loading && (!renderedSnapshot || slowLoading);
 
   const newSide = q.data?.new;
   const newDiskText = newSide?.kind === "text" ? newSide.content : null;
@@ -97,12 +137,12 @@ export function useService({ worktree, path, oldPath, source, dialog, comments, 
     setSelectedLines(range ? { start: Math.min(range.start, range.end), end: Math.max(range.start, range.end) } : null);
   }, []);
 
-  // Reset scroll and selection when switching to another file or diff source
-  const diffTarget = `${worktree}\0${path}\0${sourceKey}`;
-  const lastDiffTarget = useRef(diffTarget);
-  useEffect(() => {
-    if (lastDiffTarget.current === diffTarget) return;
-    lastDiffTarget.current = diffTarget;
+  // Reset scroll and selection synchronously BEFORE paint when the newly loaded diff replaces the previous one
+  // (never prematurely while the old diff is still shown during loading).
+  const lastRenderedDiff = useRef(renderedDiff);
+  useLayoutEffect(() => {
+    if (lastRenderedDiff.current === renderedDiff) return;
+    lastRenderedDiff.current = renderedDiff;
     setSelectedLines(null);
     setRawSelection(null);
     diffHandle.current?.clearSelectedLines();
@@ -111,7 +151,7 @@ export function useService({ worktree, path, oldPath, source, dialog, comments, 
       scroller.scrollTop = 0;
       scroller.scrollLeft = 0;
     }
-  }, [diffTarget, scroller]);
+  }, [renderedDiff, scroller]);
 
   const annotations = comments?.annotations;
   const editItems = useMemo(
@@ -267,6 +307,9 @@ export function useService({ worktree, path, oldPath, source, dialog, comments, 
     fluidLineTarget: nav.fluidLineTarget,
     fileDiff,
     renderedDiff,
+    renderedSnapshot,
+    loading,
+    showLoadingOverlay,
     version,
     stops,
     stats,

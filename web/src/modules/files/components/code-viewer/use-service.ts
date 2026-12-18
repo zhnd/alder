@@ -1,6 +1,6 @@
 import type { SelectedLineRange } from "@pierre/diffs/react";
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { api, type FileContent, keys, queries } from "@/api";
 import type { ViewportCodeHandle } from "@/components/code-surface/viewport-code";
@@ -32,7 +32,7 @@ export function useService({ worktree, path, lines = null, onSelectLines, source
   const q = useQuery({
     queryKey: source?.queryKey ?? keys.file(worktree, path),
     queryFn: (): Promise<FileContent | null> => (source ? source.load() : api.file(worktree, path)),
-    gcTime: 10_000,
+    gcTime: 60_000,
   });
 
   // Git gutter diff indicators for working-tree files that have changes against HEAD;
@@ -50,11 +50,6 @@ export function useService({ worktree, path, lines = null, onSelectLines, source
   const stopIdx = useRef(-1);
 
   const fileContent = q.data?.kind === "text" ? q.data.content : null;
-  // Keep previous file content available during brief loads so ViewportCode stays mounted and reuses DOM nodes
-  const [renderedContent, setRenderedContent] = useState<{ code: string; path: string } | null>(null);
-  if (fileContent !== null && (renderedContent?.code !== fileContent || renderedContent?.path !== path)) {
-    setRenderedContent({ code: fileContent, path });
-  }
   const canComment = !source && fileContent !== null;
   const sourceComments = useSourceComments(worktree, path, canComment ? fileContent : null);
   const openFileComment = useOpenFileComment(worktree);
@@ -62,6 +57,51 @@ export function useService({ worktree, path, lines = null, onSelectLines, source
     () => new Set((canComment ? sourceComments.annotations : []).map((a) => a.lineNumber)),
     [canComment, sourceComments.annotations],
   );
+
+  // Keep previous file's complete display snapshot during brief loads so switching to an unopened
+  // file never collapses the gutter width, drops git bars, or tears down ViewportTokenizer.
+  const [renderedContent, setRenderedContent] = useState<{
+    code: string;
+    path: string;
+    canComment: boolean;
+    gutterDiff: typeof gutterDiff;
+    annotatedLines: ReadonlySet<number>;
+    selectedLines: typeof lines;
+  } | null>(null);
+  if (
+    fileContent !== null &&
+    (renderedContent?.code !== fileContent ||
+      renderedContent?.path !== path ||
+      renderedContent?.gutterDiff !== gutterDiff ||
+      renderedContent?.annotatedLines !== annotatedLines ||
+      renderedContent?.selectedLines?.start !== lines?.start ||
+      renderedContent?.selectedLines?.end !== lines?.end)
+  ) {
+    setRenderedContent({
+      code: fileContent,
+      path,
+      canComment,
+      gutterDiff,
+      annotatedLines,
+      selectedLines: lines,
+    });
+  } else if (q.data !== undefined && fileContent === null && renderedContent !== null) {
+    // Release retained text buffer when switching to a binary, oversized, or missing file
+    setRenderedContent(null);
+  }
+
+  // Only show the `<Loading />` skeleton overlay when we have no previous file OR loading lasts > 180ms.
+  const loading = !q.error && q.data === undefined;
+  const [slowLoading, setSlowLoading] = useState(false);
+  useEffect(() => {
+    if (!loading || !renderedContent) {
+      setSlowLoading(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setSlowLoading(true), 180);
+    return () => window.clearTimeout(timer);
+  }, [loading, renderedContent]);
+  const showLoadingOverlay = loading && (!renderedContent || slowLoading);
 
   const { item, editActive, startEditAt, onItemEditChange, dirty, changedOnDisk, save, discard } = useEditing(
     worktree,
@@ -145,18 +185,20 @@ export function useService({ worktree, path, lines = null, onSelectLines, source
     [onSelectLines],
   );
 
-  // Reset scroll and user-pick tracking when switching to another file.
-  const fileTarget = `${worktree}\0${path}`;
-  const lastFileTarget = useRef(fileTarget);
-  useEffect(() => {
-    if (lastFileTarget.current === fileTarget) return;
-    lastFileTarget.current = fileTarget;
+  // Reset scroll synchronously BEFORE paint on the exact commit when the newly rendered file replaces the old one
+  // (never prematurely while the old file is still visible during loading).
+  const renderedPath = renderedContent?.path ?? "";
+  const lastRenderedTarget = useRef(`${worktree}\0${renderedPath}`);
+  useLayoutEffect(() => {
+    const target = `${worktree}\0${renderedPath}`;
+    if (lastRenderedTarget.current === target) return;
+    lastRenderedTarget.current = target;
     userPick.current = null;
     if (!lines && scroller) {
       scroller.scrollTop = 0;
       scroller.scrollLeft = 0;
     }
-  }, [fileTarget, scroller, lines]);
+  }, [worktree, renderedPath, scroller, lines]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: the range's numbers, not the object the URL parse makes each render
   useEffect(() => {
@@ -226,6 +268,8 @@ export function useService({ worktree, path, lines = null, onSelectLines, source
     canComment,
     fileContent,
     renderedContent,
+    loading,
+    showLoadingOverlay,
     outdatedComments: canComment ? sourceComments.outdated : [],
     onGutterUtilityClick,
     onAddFileComment: () => openFileComment(path),

@@ -12,68 +12,28 @@ import {
 
 import { computeInlineDiff, type SpanRange } from "@/lib/syntax";
 
-import { type FindOptions, findInLines } from "../find-bar/libs";
+import type { FindOptions } from "../find-bar/libs";
+import { CHUNKED_DIRECT_THRESHOLD, remeasureVirtualizer, scrollToDirectRow, useBlockWindow } from "../use-block-window";
 import { useViewportTokenizer } from "../use-viewport-tokenizer";
-import { applyHunkExpansion, buildDiffRows, EXPANSION_STEP, findRowForLine } from "./libs";
-import type { DiffDisplayRow, DiffLineSelection, DiffSide, HunkExpansion, ViewportDiffProps } from "./types";
+import {
+  applyHunkExpansion,
+  buildDiffRows,
+  collectMaxDiffLineIndices,
+  computeDiffCommentRange,
+  computeDiffMaxLineNum,
+  computeDiffMinWidth,
+  computeNextDiffSelection,
+  EXPANSION_STEP,
+  findInDiffRows,
+  findRowForLine,
+  indexDiffAnnotations,
+} from "./libs";
+import type { DiffLineSelection, DiffSide, HunkExpansion, ViewportDiffProps } from "./types";
 
 const DEFAULT_FIND: FindOptions = { query: "", matchCase: false, wholeWord: false, regex: false };
 const SEPARATOR_HEIGHT = 28;
-
-type DiffFindMatch = {
-  rowIndex: number;
-  side: DiffSide;
-  start: number;
-  end: number;
-};
-
-function findInDiffRows(
-  rows: readonly DiffDisplayRow[],
-  oldLines: readonly string[],
-  newLines: readonly string[],
-  options: FindOptions,
-): {
-  matches: DiffFindMatch[];
-  byRowSide: Map<string, SpanRange[]>;
-  invalidRegex: boolean;
-  truncated: boolean;
-} {
-  // Collect searchable texts in row order so FindBar steps top-to-bottom naturally
-  const entries: { rowIndex: number; side: DiffSide; text: string }[] = [];
-  for (let i = 0; i < rows.length; i++) {
-    const r = rows[i];
-    if (r.type === "separator") continue;
-    if (r.type === "unified") {
-      if (r.kind === "deletion" && r.oldIdx !== null) {
-        entries.push({ rowIndex: i, side: "deletions", text: oldLines[r.oldIdx] ?? "" });
-      } else if (r.newIdx !== null) {
-        entries.push({ rowIndex: i, side: "additions", text: newLines[r.newIdx] ?? "" });
-      }
-    } else {
-      if (r.left) entries.push({ rowIndex: i, side: "deletions", text: oldLines[r.left.lineIndex] ?? "" });
-      if (r.right) entries.push({ rowIndex: i, side: "additions", text: newLines[r.right.lineIndex] ?? "" });
-    }
-  }
-  const res = findInLines(
-    entries.map((e) => e.text),
-    options,
-  );
-  const matches: DiffFindMatch[] = [];
-  const byRowSide = new Map<string, SpanRange[]>();
-  for (const m of res.matches) {
-    const entry = entries[m.lineIndex];
-    if (!entry) continue;
-    matches.push({ rowIndex: entry.rowIndex, side: entry.side, start: m.start, end: m.end });
-    const key = `${entry.rowIndex}:${entry.side}`;
-    let list = byRowSide.get(key);
-    if (!list) {
-      list = [];
-      byRowSide.set(key, list);
-    }
-    list.push([m.start, m.end]);
-  }
-  return { matches, byRowSide, invalidRegex: res.invalidRegex, truncated: res.truncated };
-}
+const EMPTY_ANNOTATIONS: readonly { key: string; annotation: DiffLineAnnotation }[] = Object.freeze([]);
+const EMPTY_RUNS: readonly number[] = Object.freeze([]);
 
 export function useService({
   diff,
@@ -156,27 +116,14 @@ export function useService({
     [diff, diffStyle, activeExpanded, onHydrate],
   );
 
-  // Index annotations by side + 1-based lineNumber for O(1) lookup per visible row
-  const { delAnnotations, addAnnotations } = useMemo(() => {
-    const del = new Map<number, { key: string; annotation: DiffLineAnnotation }[]>();
-    const add = new Map<number, { key: string; annotation: DiffLineAnnotation }[]>();
-    if (annotations) {
-      let seq = 0;
-      for (const annotation of annotations) {
-        const map = annotation.side === "deletions" ? del : add;
-        let list = map.get(annotation.lineNumber);
-        if (!list) {
-          list = [];
-          map.set(annotation.lineNumber, list);
-        }
-        list.push({ key: `${annotation.side}-${annotation.lineNumber}-${seq++}`, annotation });
-      }
-    }
-    return { delAnnotations: del, addAnnotations: add };
-  }, [annotations]);
+  const { delAnnotations, addAnnotations } = useMemo(() => indexDiffAnnotations(annotations), [annotations]);
 
   const hasAnnotations = delAnnotations.size > 0 || addAnnotations.size > 0;
   const dynamicHeight = wrap || hasAnnotations;
+  // Diffs up to 4,000 rows render directly in native HTML flow (50-row `content-visibility: auto` chunks)
+  // regardless of `wrap` or comments: zero scroll listeners, zero React renders on scroll, zero tile flashing.
+  const directMode = rows.length <= CHUNKED_DIRECT_THRESHOLD;
+  const virtualDynamic = !directMode && dynamicHeight;
 
   // Selection state
   const [localSelection, setLocalSelection] = useState<DiffLineSelection | null>(selectedLines ?? null);
@@ -202,23 +149,53 @@ export function useService({
   const clampedMatchIdx = matchCount > 0 ? ((activeMatchIdx % matchCount) + matchCount) % matchCount : 0;
   const activeMatch = findResults && matchCount > 0 ? findResults.matches[clampedMatchIdx] : null;
 
-  const virtualizer = useVirtualizer({
+  const fixedRowHeights = useMemo(
+    () =>
+      directMode || dynamicHeight ? null : rows.map((r) => (r.type === "separator" ? SEPARATOR_HEIGHT : lineHeight)),
+    [directMode, dynamicHeight, rows, lineHeight],
+  );
+
+  const blockWindow = useBlockWindow({
     count: rows.length,
-    getScrollElement: () => scrollEl,
-    estimateSize: (index) => (rows[index]?.type === "separator" ? SEPARATOR_HEIGHT : lineHeight),
-    overscan: 10,
-    measureElement: dynamicHeight ? (el) => el.getBoundingClientRect().height : undefined,
+    rowHeight: lineHeight,
+    rowHeights: fixedRowHeights,
+    scrollEl,
+    enabled: !directMode && !dynamicHeight,
+    resetKey: diff,
+    directThreshold: 0,
   });
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: re-measure virtual rows when layout metrics change
+  const virtualizer = useVirtualizer({
+    count: virtualDynamic ? rows.length : 0,
+    getScrollElement: () => scrollEl,
+    estimateSize: (index) => (rows[index]?.type === "separator" ? SEPARATOR_HEIGHT : lineHeight),
+    overscan: 100,
+    useFlushSync: false,
+    measureElement: virtualDynamic ? (el) => el.getBoundingClientRect().height : undefined,
+  });
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-measure virtual rows when diff or layout metrics change
   useEffect(() => {
-    virtualizer.measure();
-  }, [wrap, lineHeight, diffStyle, hasAnnotations, rows.length]);
+    if (virtualDynamic) remeasureVirtualizer(virtualizer, scrollEl);
+  }, [virtualDynamic, diff, rows, wrap, lineHeight, diffStyle, hasAnnotations, scrollEl]);
+
+  const scrollToRowIndex = useCallback(
+    (idx: number, align: "start" | "center" | "auto" = "center") => {
+      if (directMode) {
+        scrollToDirectRow(scrollEl, idx, align);
+      } else if (blockWindow) {
+        blockWindow.scrollToIndex(idx, align);
+      } else {
+        virtualizer.scrollToIndex(idx, { align });
+      }
+    },
+    [directMode, scrollEl, blockWindow, virtualizer],
+  );
 
   useEffect(() => {
     if (!activeMatch) return;
-    virtualizer.scrollToIndex(activeMatch.rowIndex, { align: "center" });
-  }, [activeMatch, virtualizer]);
+    scrollToRowIndex(activeMatch.rowIndex, "center");
+  }, [activeMatch, scrollToRowIndex]);
 
   // Deferred scroll target when jumping to a line that had to be unfolded first
   const pendingScroll = useRef<{ lineNumber: number; side: DiffSide; align: "start" | "center" | "auto" } | null>(null);
@@ -228,9 +205,9 @@ export function useService({
     const hit = findRowForLine(rows, req.lineNumber, req.side);
     if (hit && "rowIndex" in hit) {
       pendingScroll.current = null;
-      virtualizer.scrollToIndex(hit.rowIndex, { align: req.align });
+      scrollToRowIndex(hit.rowIndex, req.align);
     }
-  }, [rows, virtualizer]);
+  }, [rows, scrollToRowIndex]);
 
   useImperativeHandle(
     handleRef,
@@ -239,7 +216,7 @@ export function useService({
         const hit = findRowForLine(rows, lineNumber, side);
         if (!hit) return;
         if ("rowIndex" in hit) {
-          virtualizer.scrollToIndex(hit.rowIndex, { align });
+          scrollToRowIndex(hit.rowIndex, align);
         } else {
           pendingScroll.current = { lineNumber, side, align };
           expandHunk(hit.gapIndex, "all");
@@ -258,33 +235,43 @@ export function useService({
       },
       expandHunk,
     }),
-    [rows, virtualizer, onLineSelected, expandHunk],
+    [rows, scrollToRowIndex, onLineSelected, expandHunk],
   );
 
   // React Compiler rule: drain virtualizer outputs inside hook
-  const totalSize = virtualizer.getTotalSize();
-  const virtualItems = virtualizer.getVirtualItems();
+  const dynamicTotalSize = virtualDynamic ? virtualizer.getTotalSize() : 0;
+  const virtualItems = virtualDynamic ? virtualizer.getVirtualItems() : [];
   const measureRow = useCallback(
     (el: HTMLElement | null) => {
-      if (el && dynamicHeight) virtualizer.measureElement(el);
+      if (el && virtualDynamic) virtualizer.measureElement(el);
     },
-    [dynamicHeight, virtualizer],
+    [virtualDynamic, virtualizer],
   );
 
-  // Advance old & new Wasm tokenizers ONLY through the highest visible line index
-  let maxOldIdx = -1;
-  let maxNewIdx = -1;
-  for (const vi of virtualItems) {
-    const r = rows[vi.index];
-    if (!r || r.type === "separator") continue;
-    if (r.type === "unified") {
-      if (r.oldIdx !== null && r.oldIdx > maxOldIdx) maxOldIdx = r.oldIdx;
-      if (r.newIdx !== null && r.newIdx > maxNewIdx) maxNewIdx = r.newIdx;
-    } else {
-      if (r.left && r.left.lineIndex > maxOldIdx) maxOldIdx = r.left.lineIndex;
-      if (r.right && r.right.lineIndex > maxNewIdx) maxNewIdx = r.right.lineIndex;
-    }
-  }
+  const totalSize = directMode ? 0 : blockWindow ? blockWindow.totalSize : dynamicTotalSize;
+  const blockOffsetY = blockWindow ? blockWindow.offsetY : 0;
+
+  // Build list of active row descriptors (direct normal flow, quantized fixed-height block, or dynamic virtualizer)
+  const activeSlice: { key: number | string | bigint; index: number; start: number }[] = directMode
+    ? (() => {
+        const out: { key: number; index: number; start: number }[] = [];
+        for (let i = 0; i < rows.length; i++) {
+          out.push({ key: i, index: i, start: 0 });
+        }
+        return out;
+      })()
+    : blockWindow
+      ? (() => {
+          const out: { key: number; index: number; start: number }[] = [];
+          for (let i = blockWindow.startIndex; i <= blockWindow.endIndex; i++) {
+            out.push({ key: i, index: i, start: 0 });
+          }
+          return out;
+        })()
+      : virtualItems;
+
+  // Advance old & new tokenizers ONLY through the highest mounted line index
+  const { maxOldIdx, maxNewIdx } = collectMaxDiffLineIndices(rows, activeSlice);
   if (maxOldIdx >= 0) oldTokenizer.ensureRange(maxOldIdx + 15);
   if (maxNewIdx >= 0) newTokenizer.ensureRange(maxNewIdx + 15);
 
@@ -294,9 +281,8 @@ export function useService({
   const isSelected = (lineNumber: number | null, side: DiffSide) =>
     selection !== null && lineNumber !== null && selSide === side && lineNumber >= selLo && lineNumber <= selHi;
 
-  // Build render models for ONLY the visible rows (~40–60 items)
-  let maxRowChars = 0;
-  const visibleRows = virtualItems.map((vi) => {
+  // Build render models for active rows
+  const visibleRows = activeSlice.map((vi) => {
     const row = rows[vi.index];
     if (row.type === "separator") {
       return { type: "separator" as const, key: vi.key, index: vi.index, start: vi.start, row };
@@ -305,7 +291,6 @@ export function useService({
     if (row.type === "unified") {
       const isDel = row.kind === "deletion";
       const text = isDel ? oldTokenizer.getLine(row.oldIdx ?? -1) : newTokenizer.getLine(row.newIdx ?? -1);
-      if (text.length > maxRowChars) maxRowChars = text.length;
       const runs = isDel ? oldTokenizer.getLineRuns(row.oldIdx ?? -1) : newTokenizer.getLineRuns(row.newIdx ?? -1);
 
       let diffMarks: SpanRange[] | undefined;
@@ -326,15 +311,9 @@ export function useService({
           ? ([activeMatch.start, activeMatch.end] as const)
           : null;
 
-      const rowAnnotations: { key: string; annotation: DiffLineAnnotation }[] = [];
-      if (row.oldLine !== null) {
-        const list = delAnnotations.get(row.oldLine);
-        if (list) rowAnnotations.push(...list);
-      }
-      if (row.newLine !== null) {
-        const list = addAnnotations.get(row.newLine);
-        if (list) rowAnnotations.push(...list);
-      }
+      const oldAnns = row.oldLine !== null ? delAnnotations.get(row.oldLine) : undefined;
+      const newAnns = row.newLine !== null ? addAnnotations.get(row.newLine) : undefined;
+      const rowAnnotations = oldAnns && newAnns ? [...oldAnns, ...newAnns] : (oldAnns ?? newAnns ?? EMPTY_ANNOTATIONS);
 
       return {
         type: "unified" as const,
@@ -361,11 +340,9 @@ export function useService({
     // Split row
     const leftText = row.left ? oldTokenizer.getLine(row.left.lineIndex) : "";
     const rightText = row.right ? newTokenizer.getLine(row.right.lineIndex) : "";
-    if (leftText.length > maxRowChars) maxRowChars = leftText.length;
-    if (rightText.length > maxRowChars) maxRowChars = rightText.length;
 
-    const leftRuns = row.left ? oldTokenizer.getLineRuns(row.left.lineIndex) : [];
-    const rightRuns = row.right ? newTokenizer.getLineRuns(row.right.lineIndex) : [];
+    const leftRuns = row.left ? oldTokenizer.getLineRuns(row.left.lineIndex) : EMPTY_RUNS;
+    const rightRuns = row.right ? newTokenizer.getLineRuns(row.right.lineIndex) : EMPTY_RUNS;
 
     let leftDiffMarks: SpanRange[] | undefined;
     let rightDiffMarks: SpanRange[] | undefined;
@@ -386,8 +363,12 @@ export function useService({
         ? ([activeMatch.start, activeMatch.end] as const)
         : null;
 
-    const leftAnnotations = row.left ? (delAnnotations.get(row.left.lineNumber) ?? []) : [];
-    const rightAnnotations = row.right ? (addAnnotations.get(row.right.lineNumber) ?? []) : [];
+    const leftAnnotations = row.left
+      ? (delAnnotations.get(row.left.lineNumber) ?? EMPTY_ANNOTATIONS)
+      : EMPTY_ANNOTATIONS;
+    const rightAnnotations = row.right
+      ? (addAnnotations.get(row.right.lineNumber) ?? EMPTY_ANNOTATIONS)
+      : EMPTY_ANNOTATIONS;
 
     return {
       type: "split" as const,
@@ -421,48 +402,79 @@ export function useService({
     };
   });
 
-  const maxLineNum = Math.max(
-    1,
-    diff.deletionLines.length,
-    diff.additionLines.length,
-    ...diff.hunks.map((h) => Math.max(h.deletionStart + h.deletionCount, h.additionStart + h.additionCount)),
+  const digits = Math.max(3, String(computeDiffMaxLineNum(diff)).length);
+
+  const selectLine = useCallback(
+    (lineNumber: number, side: DiffSide, shiftKey: boolean) => {
+      const cur = anchor.current?.diff === diff ? anchor.current : null;
+      const next = computeNextDiffSelection(lineNumber, side, shiftKey, cur);
+      if (!shiftKey) anchor.current = { diff, lineNumber, side };
+      setLocalSelection(next);
+      onLineSelected?.(next);
+    },
+    [diff, onLineSelected],
   );
-  const digits = Math.max(3, String(maxLineNum).length);
 
-  const selectLine = (lineNumber: number, side: DiffSide, shiftKey: boolean) => {
-    const cur = anchor.current?.diff === diff ? anchor.current : null;
-    const next: DiffLineSelection =
-      shiftKey && cur && cur.side === side
-        ? {
-            start: Math.min(cur.lineNumber, lineNumber),
-            end: Math.max(cur.lineNumber, lineNumber),
-            side,
-            endSide: side,
-          }
-        : { start: lineNumber, end: lineNumber, side, endSide: side };
-    if (!shiftKey) anchor.current = { diff, lineNumber, side };
-    setLocalSelection(next);
-    onLineSelected?.(next);
-  };
+  const onCommentClick = useCallback(
+    (lineNumber: number, side: DiffSide) => {
+      if (!onGutterUtilityClick) return;
+      onGutterUtilityClick(computeDiffCommentRange(lineNumber, side, selection));
+    },
+    [onGutterUtilityClick, selection],
+  );
 
-  const onCommentClick = (lineNumber: number, side: DiffSide) => {
-    if (!onGutterUtilityClick) return;
-    const range: DiffLineSelection =
-      selection && selSide === side && lineNumber >= selLo && lineNumber <= selHi
-        ? { start: selLo, end: selHi, side, endSide: side }
-        : { start: lineNumber, end: lineNumber, side, endSide: side };
-    onGutterUtilityClick(range);
-  };
+  const onCodeCellClick = useCallback(
+    (lineNumber: number, side: DiffSide, e: ReactMouseEvent<HTMLDivElement>) => {
+      if (!onTokenClick || !(e.metaKey || e.ctrlKey || e.altKey)) return;
+      const target = e.target as Element | null;
+      const tokenEl = target?.closest<HTMLElement>("[data-char]");
+      const tokenText = tokenEl?.textContent?.trim() ?? "";
+      if (tokenText) {
+        onTokenClick({ tokenText, lineNumber, side }, e.nativeEvent);
+      }
+    },
+    [onTokenClick],
+  );
 
-  const onCodeCellClick = (lineNumber: number, side: DiffSide, e: ReactMouseEvent<HTMLDivElement>) => {
-    if (!onTokenClick || !(e.metaKey || e.ctrlKey || e.altKey)) return;
-    const target = e.target as Element | null;
-    const tokenEl = target?.closest<HTMLElement>("[data-char]");
-    const tokenText = tokenEl?.textContent?.trim() ?? "";
-    if (tokenText) {
-      onTokenClick({ tokenText, lineNumber, side }, e.nativeEvent);
-    }
-  };
+  // Delegated container handlers so memoized UnifiedDiffRow / SplitDiffRow receive zero per-row closures
+  const onContainerClick = useCallback(
+    (e: ReactMouseEvent<HTMLDivElement>) => {
+      const target = e.target as Element | null;
+      if (!target) return;
+      const commentBtn = target.closest<HTMLElement>("[data-comment-line]");
+      if (commentBtn) {
+        e.stopPropagation();
+        const line = Number(commentBtn.dataset.commentLine);
+        const side = commentBtn.dataset.commentSide as DiffSide | undefined;
+        if (line > 0 && side) onCommentClick(line, side);
+        return;
+      }
+      const selectBtn = target.closest<HTMLElement>("[data-select-line]");
+      if (selectBtn) {
+        const line = Number(selectBtn.dataset.selectLine);
+        const side = selectBtn.dataset.selectSide as DiffSide | undefined;
+        if (line > 0 && side) selectLine(line, side, e.shiftKey);
+        return;
+      }
+      const cellEl = target.closest<HTMLElement>("[data-line][data-side]");
+      if (cellEl) {
+        const line = Number(cellEl.dataset.line);
+        const side = cellEl.dataset.side as DiffSide | undefined;
+        if (line > 0 && side) onCodeCellClick(line, side, e);
+      }
+    },
+    [onCommentClick, selectLine, onCodeCellClick],
+  );
+
+  const onContainerMouseDown = useCallback(
+    (e: ReactMouseEvent<HTMLDivElement>) => {
+      const target = e.target as Element | null;
+      const cellEl = target?.closest<HTMLElement>("[data-split-side]");
+      const side = cellEl?.dataset.splitSide as DiffSide | undefined;
+      if (side) onCellMouseDown(side);
+    },
+    [onCellMouseDown],
+  );
 
   const onFindChange = (next: FindOptions) => {
     setFindOptions(next);
@@ -477,30 +489,29 @@ export function useService({
     scrollEl?.focus();
   };
 
-  // Horizontal content width so long unwrapped lines scroll cleanly even with absolute-positioned virtual rows
-  const contentMinWidth = wrap
-    ? "100%"
-    : diffStyle === "split"
-      ? `max(100%, ${(maxRowChars + digits + 8) * 2}ch)`
-      : `max(100%, ${maxRowChars + digits * 2 + 12}ch)`;
+  // Horizontal content width computed once per file so unwrapped lines never jitter width while scrolling
+  const stableMaxChars = Math.max(oldTokenizer.maxLineLength, newTokenizer.maxLineLength);
+  const contentMinWidth = computeDiffMinWidth(wrap, diffStyle, stableMaxChars, digits);
 
   return {
     setScroller,
     totalSize,
+    directMode,
+    flowMode: !virtualDynamic,
+    fixedHeightRows: !dynamicHeight,
+    blockOffsetY,
     visibleRows,
     digits,
     lineHeight,
     wrap,
     diffIndicators,
     contentMinWidth,
-    measureRow,
+    measureRow: virtualDynamic ? measureRow : undefined,
     expandHunk,
     hydrating: !!hydrating,
-    selectLine,
     selectSide,
-    onCellMouseDown,
-    onCommentClick,
-    onCodeCellClick,
+    onContainerClick,
+    onContainerMouseDown,
     enableGutterUtility: !!enableGutterUtility,
     findOpen,
     findFocusSeq,

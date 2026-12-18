@@ -1,5 +1,5 @@
 import type { DiffLineAnnotation, SelectedLineRange } from "@pierre/diffs";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { applyHunkExpansion, type HunkExpansion } from "@/components/code-surface/viewport-diff";
 import type { ViewportFluidColumnHandle } from "@/components/code-surface/viewport-fluid-column";
@@ -80,10 +80,17 @@ export function useService({ worktree, path, oldName, diff, only, at, target, li
   // the aligned coordinate's top, in pixels: what scrolling moves
   const top = useRef(0);
   const scrollTo = useRef<(v: number) => void>(() => {});
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reset on a new path only
-  useEffect(() => {
+  const lastFluidPath = useRef(path);
+  // Reset scroll synchronously before paint on file switch (including single-column `only` new/deleted files)
+  useLayoutEffect(() => {
+    if (lastFluidPath.current === path) return;
+    lastFluidPath.current = path;
     top.current = 0;
-  }, [path]);
+    if (only && container) {
+      container.scrollTop = 0;
+      container.scrollLeft = 0;
+    }
+  }, [path, only, container]);
 
   // Synchronized scrolling between the two Fluid columns
   useEffect(() => {

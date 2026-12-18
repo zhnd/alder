@@ -10,6 +10,11 @@ export type SpanRange = readonly [start: number, end: number];
 /** Skip quadratic LCS on pathological minified lines. */
 const MAX_INLINE_DIFF_LENGTH = 1_000;
 const MAX_TOKENS = 256;
+const MAX_INLINE_CACHE = 256;
+
+type InlineDiffResult = { oldRanges: SpanRange[]; newRanges: SpanRange[] };
+const EMPTY_INLINE_DIFF: InlineDiffResult = Object.freeze({ oldRanges: [], newRanges: [] });
+const inlineDiffCache = new Map<string, InlineDiffResult>();
 
 const WORD_TOKEN_RE = /[A-Za-z0-9_$]+|\s+|[^\sA-Za-z0-9_$]/gu;
 
@@ -48,16 +53,30 @@ function mergeRanges(ranges: SpanRange[]): SpanRange[] {
  * Compute changed UTF-16 ranges `[start, end]` on `oldLine` and `newLine`.
  * Only invoked for visible paired deletion/addition lines.
  */
-export function computeInlineDiff(
-  oldLine: string,
-  newLine: string,
-  mode: "word" | "char" | "none",
-): { oldRanges: SpanRange[]; newRanges: SpanRange[] } {
-  if (mode === "none" || oldLine === newLine) return { oldRanges: [], newRanges: [] };
+export function computeInlineDiff(oldLine: string, newLine: string, mode: "word" | "char" | "none"): InlineDiffResult {
+  if (mode === "none" || oldLine === newLine) return EMPTY_INLINE_DIFF;
   if (oldLine.length > MAX_INLINE_DIFF_LENGTH || newLine.length > MAX_INLINE_DIFF_LENGTH) {
-    return { oldRanges: [], newRanges: [] };
+    return EMPTY_INLINE_DIFF;
   }
 
+  const cacheKey = `${mode}\0${oldLine}\0${newLine}`;
+  const cached = inlineDiffCache.get(cacheKey);
+  if (cached !== undefined) {
+    inlineDiffCache.delete(cacheKey);
+    inlineDiffCache.set(cacheKey, cached);
+    return cached;
+  }
+
+  const result = computeInlineDiffUncached(oldLine, newLine, mode);
+  if (inlineDiffCache.size >= MAX_INLINE_CACHE) {
+    const oldest = inlineDiffCache.keys().next().value;
+    if (oldest !== undefined) inlineDiffCache.delete(oldest);
+  }
+  inlineDiffCache.set(cacheKey, result);
+  return result;
+}
+
+function computeInlineDiffUncached(oldLine: string, newLine: string, mode: "word" | "char"): InlineDiffResult {
   const a = tokenizeUnits(oldLine, mode);
   const b = tokenizeUnits(newLine, mode);
 

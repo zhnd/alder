@@ -79,6 +79,9 @@ export function DiffViewer(props: Props) {
     fluidLineTarget,
     fileDiff,
     renderedDiff,
+    renderedSnapshot,
+    loading,
+    showLoadingOverlay,
     version,
     stops,
     stats,
@@ -227,11 +230,38 @@ export function DiffViewer(props: Props) {
       </ViewerHeader>
       {fluidCommentBanner}
       {(() => {
-        const loading = !q.error && !q.data;
+        const activeFluidSnapshot = fluid
+          ? fileDiff
+            ? {
+                diff: fileDiff,
+                path,
+                oldName: props.oldPath ?? path,
+                only: stats?.created ? ("new" as const) : stats?.removed ? ("old" as const) : undefined,
+                version,
+              }
+            : loading
+              ? renderedSnapshot
+              : null
+          : null;
         const overlay = q.error ? (
           <Unviewable title="读取 diff 失败" detail={q.error.message} />
-        ) : loading ? (
+        ) : showLoadingOverlay ? (
           <Loading />
+        ) : loading ? (
+          activeFluidSnapshot ? (
+            <FluidDiff
+              worktree={worktree}
+              path={activeFluidSnapshot.path}
+              oldName={activeFluidSnapshot.oldName}
+              diff={activeFluidSnapshot.diff}
+              version={activeFluidSnapshot.version}
+              only={activeFluidSnapshot.only}
+              at={at}
+              target={fluidTarget}
+              lineTarget={fluidLineTarget}
+              comments={comments}
+            />
+          ) : null
         ) : image && !placeholder ? (
           <ImageDiff {...image} />
         ) : reason ? (
@@ -254,22 +284,22 @@ export function DiffViewer(props: Props) {
           <NoLineChanges
             title={{ created: "新建了一个空文件", removed: "删除了一个空文件", same: "内容没有变化" }[unchanged]}
           />
-        ) : fluid && fileDiff ? (
+        ) : activeFluidSnapshot ? (
           <FluidDiff
             worktree={worktree}
-            path={path}
-            oldName={props.oldPath ?? path}
-            diff={fileDiff}
-            version={version}
-            only={stats?.created ? "new" : stats?.removed ? "old" : undefined}
+            path={activeFluidSnapshot.path}
+            oldName={activeFluidSnapshot.oldName}
+            diff={activeFluidSnapshot.diff}
+            version={activeFluidSnapshot.version}
+            only={activeFluidSnapshot.only}
             at={at}
             target={fluidTarget}
             lineTarget={fluidLineTarget}
             comments={comments}
           />
         ) : null;
-        const showDiff = overlay === null && !!fileDiff;
-        const activeViewportDiff = showDiff ? fileDiff : loading ? renderedDiff : undefined;
+        const showDiff = !loading && overlay === null && !!fileDiff;
+        const activeViewportDiff = fluid ? undefined : showDiff ? fileDiff : loading ? renderedDiff : undefined;
         return (
           <div className="relative flex min-h-0 flex-1 flex-col">
             {isEditing
@@ -326,7 +356,7 @@ export function DiffViewer(props: Props) {
                   />
                 )}
             {overlay && (
-              <div className={cn("flex min-h-0 flex-1 flex-col", loading && "absolute inset-0 bg-island")}>
+              <div className={cn("flex min-h-0 flex-1 flex-col", showLoadingOverlay && "absolute inset-0 bg-island")}>
                 {overlay}
               </div>
             )}

@@ -59,7 +59,9 @@ describe("syntax engine (flat tokens + viewport highlighting)", () => {
     }
   });
 
-  it("loads and compiles CSS palettes for all 23 built-in themes", async () => {
+  it("loads and compiles CSS palettes for all 23 built-in themes with distinct semantic colors", async () => {
+    // Core token slot indices: keyword(17), type(55), function(14), constant(6), string(44), comment(4), number(24)
+    const coreSlotIds = [17, 55, 14, 6, 44, 4, 24];
     for (const t of [...CODE_LIGHT_THEMES, ...CODE_DARK_THEMES]) {
       const palette = await loadSyntaxPalette(t.id);
       assert.equal(palette.id, t.id);
@@ -67,6 +69,13 @@ describe("syntax engine (flat tokens + viewport highlighting)", () => {
       assert.equal(palette.slots.length, 75);
       const colored = palette.slots.filter((s) => !!s.color).length;
       assert.ok(colored > 15, `${t.id}: expected >15 colored token slots, got ${colored}`);
+
+      // Verify core semantic roles resolve to distinct hues rather than collapsing onto one color
+      const distinctCore = new Set(coreSlotIds.map((idx) => palette.slots[idx]?.color ?? palette.fg));
+      assert.ok(
+        distinctCore.size >= 4,
+        `${t.id}: expected >=4 distinct colors across core semantic slots, got ${distinctCore.size}`,
+      );
     }
 
     const light = await loadSyntaxPalette("vscode-light-modern");

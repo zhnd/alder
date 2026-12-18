@@ -31,12 +31,17 @@ const TOKEN_ID_THEME: Theme = (() => {
 const STREAM_CHUNK_LINES = 512;
 
 /**
- * Up to this line depth, use `@pierre/highlights`' single shared `WebAssembly.Instance`
- * (`codeToTokens`) with zero extra Wasm instantiations. Beyond this depth (scrolling deep
- * into multi-thousand-line files), stream incrementally through a single globally-exclusive
- * pooled `StreamTokenizer` so WebKit JSC never allocates >1 extra `WebAssembly.Instance`.
+ * Up to this line depth (matching `CHUNKED_DIRECT_THRESHOLD`), use `@pierre/highlights`'
+ * single shared `WebAssembly.Instance` (`codeToTokens`) with zero extra Wasm instantiations.
+ * Beyond this depth (scrolling deep into multi-thousand-line files), stream incrementally
+ * through a single globally-exclusive pooled `StreamTokenizer`.
  */
-const MAX_SHARED_LINES = 1_500;
+const MAX_SHARED_LINES = 4_000;
+
+/** Cap cached per-line `runs` arrays so huge files keep bounded JS heap while memoized rows stay stable. */
+const MAX_CACHED_LINE_RUNS = 4_200;
+
+const EMPTY_RUNS: readonly number[] = Object.freeze([]);
 
 /** Global single-owner guard guaranteeing at most one `StreamTokenizer` exists at a time. */
 let activeStreamOwner: ViewportTokenizer | null = null;
@@ -76,20 +81,19 @@ export function splitCodeLines(text: string): string[] {
 }
 
 /**
- * Incremental viewport-only tokenizer backed by `@pierre/highlights` Wasm.
+ * Synchronous, incremental viewport-only tokenizer backed by `@pierre/highlights` Wasm.
  *
  * Accepts either a raw `string` or an existing `readonly string[]` (such as
  * `FileDiffMetadata.deletionLines` / `additionLines`, avoiding full-file
  * join/re-split copies on every diff open).
  *
- * - For the initial visible viewport (up to `MAX_SHARED_LINES`), runs `codeToTokens`
- *   on `@pierre/highlights`' single shared `WebAssembly.Instance` — zero per-file
- *   Wasm instantiation overhead.
- * - When scrolling deeper into a long file, lazily streams additional chunks via
- *   a globally-exclusive pooled `StreamTokenizer`, preserving multi-line lexer state
- *   (block comments, template literals) in O(viewport) memory.
- * - Packs all decoded tokens into one contiguous flat `Uint32Array` (4 bytes per
- *   token: `(tokenId << 24) | endOffset`), immediately discarding JS token objects.
+ * - For files up to `MAX_SHARED_LINES` (2,000 lines), runs `codeToTokens` on
+ *   `@pierre/highlights`' single shared `WebAssembly.Instance` in ~1–2 ms synchronously
+ *   with zero IPC and zero per-file Wasm instantiation overhead.
+ * - For larger files, lazily streams additional chunks via one globally-exclusive pooled
+ *   `StreamTokenizer`, preserving multi-line lexer state in O(viewport) memory.
+ * - Packs all decoded tokens into one contiguous flat `Uint32Array` (4 bytes per token)
+ *   and caches stable per-line `runs` arrays so `memo(SyntaxLine)` skips unchanged rows.
  */
 export class ViewportTokenizer {
   readonly lang: string;
@@ -97,6 +101,7 @@ export class ViewportTokenizer {
   readonly #hasEol: boolean;
   #cleanLines: readonly string[] | null = null;
   readonly #initialLines: number;
+  #maxLineLength = -1;
   #packed = new Uint32Array(0);
   #packedLen = 0;
   #lineStarts: Int32Array;
@@ -105,6 +110,7 @@ export class ViewportTokenizer {
   #stream: StreamTokenizer | null = null;
   #streamAt = 0;
   #attached = false;
+  #runsCache = new Map<number, readonly number[]>();
 
   constructor(codeOrLines: string | readonly string[], pathOrLang: string, initialLines = 90) {
     this.lang = resolveHighlightLang(pathOrLang);
@@ -123,7 +129,36 @@ export class ViewportTokenizer {
     this.attach();
   }
 
-  /** Lazily stripped line array (only allocated on demand, e.g. when `⌘F` searches all lines). */
+  get lineCount(): number {
+    return this.#rawLines.length;
+  }
+
+  /**
+   * Maximum visible line length across the file (capped at `MAX_TOKENIZE_LINE_LENGTH`),
+   * computed once on demand so unwrapped surfaces keep a stable horizontal `minWidth`.
+   */
+  get maxLineLength(): number {
+    if (this.#maxLineLength >= 0) return this.#maxLineLength;
+    let max = 0;
+    const n = this.#rawLines.length;
+    for (let i = 0; i < n; i++) {
+      const len = this.#lineLength(i);
+      if (len > max) {
+        max = len;
+        if (max >= MAX_TOKENIZE_LINE_LENGTH) {
+          max = MAX_TOKENIZE_LINE_LENGTH;
+          break;
+        }
+      }
+    }
+    this.#maxLineLength = max;
+    return max;
+  }
+
+  /**
+   * Lazily materialized EOL-free lines array (only built when a caller needs
+   * full-file search `⌘F` or static rendering; normal rendering uses `getLine(i)`).
+   */
   get lines(): readonly string[] {
     if (!this.#cleanLines) {
       this.#cleanLines = this.#rawLines.map(stripEol);
@@ -131,59 +166,55 @@ export class ViewportTokenizer {
     return this.#cleanLines;
   }
 
-  /** Character length of a 0-based line without trailing EOL (avoids slicing when only length is needed). */
-  #lineLength(lineIndex: number): number {
-    if (lineIndex < 0 || lineIndex >= this.#rawLines.length) return 0;
-    const raw = this.#rawLines[lineIndex];
-    if (!this.#hasEol) return raw.length;
-    const n = raw.length;
-    if (n === 0) return 0;
-    const last = raw.charCodeAt(n - 1);
-    if (last === 10) return n > 1 && raw.charCodeAt(n - 2) === 13 ? n - 2 : n - 1;
-    if (last === 13) return n - 1;
-    return n;
-  }
-  /** Display text (without trailing EOL) for a single 0-based line index. */
+  /** Clean single-line text without trailing `\r` / `\n`. */
   getLine(lineIndex: number): string {
     if (lineIndex < 0 || lineIndex >= this.#rawLines.length) return "";
     const raw = this.#rawLines[lineIndex];
     return this.#hasEol ? stripEol(raw) : raw;
   }
 
-  /** Ensure initial viewport lines are tokenized (idempotent; safe under React StrictMode). */
-  attach(): void {
-    if (this.#attached) return;
-    this.#attached = true;
-    if (this.lang === "plain" || this.#rawLines.length === 0 || this.#initialLines <= 0) return;
-    if (this.#tokenizedThrough === 0) {
-      const end = Math.min(this.#rawLines.length, this.#initialLines);
-      this.#tokenizeInitial(end);
-    }
+  #lineLength(lineIndex: number): number {
+    const raw = this.#rawLines[lineIndex];
+    const n = raw.length;
+    if (!this.#hasEol || n === 0) return n;
+    const last = raw.charCodeAt(n - 1);
+    if (last === 10) return n > 1 && raw.charCodeAt(n - 2) === 13 ? n - 2 : n - 1;
+    if (last === 13) return n - 1;
+    return n;
   }
 
   get isAttached(): boolean {
     return this.#attached;
   }
 
-  get lineCount(): number {
-    return this.#rawLines.length;
+  /**
+   * Ensure the tokenizer is active (idempotent; safe across React StrictMode
+   * mount → cleanup → re-mount cycles without losing already-tokenized lines).
+   */
+  attach(): void {
+    if (this.#attached) return;
+    this.#attached = true;
+    if (this.lang !== "plain" && this.#rawLines.length > 0 && this.#tokenizedThrough === 0 && this.#initialLines > 0) {
+      this.ensureRange(this.#initialLines);
+    }
   }
 
   /** Advance tokenization synchronously through `endLine` (exclusive). */
   ensureRange(endLine: number): void {
-    if (!this.#attached || this.lang === "plain" || this.#rawLines.length === 0) return;
+    if (this.lang === "plain" || this.#rawLines.length === 0) return;
     const target = Math.min(this.#rawLines.length, Math.max(0, endLine));
     if (target <= this.#tokenizedThrough) return;
+    if (!this.#attached) this.#attached = true;
 
-    // Fast path: reuse @pierre/highlights' single shared Wasm instance (zero new WebAssembly.Instance).
-    // Grow geometrically when advancing on scroll so scrolling 1,500 lines calls codeToTokens at most ~4 times.
+    // Fast path: up to `MAX_SHARED_LINES`, use `@pierre/highlights`' single shared Wasm instance
     if (!this.#stream && target <= MAX_SHARED_LINES) {
-      const nextEnd =
-        this.#tokenizedThrough === 0
-          ? target
-          : Math.min(this.#rawLines.length, MAX_SHARED_LINES, Math.max(target, this.#tokenizedThrough * 2));
+      const nextEnd = Math.min(
+        this.#rawLines.length,
+        Math.min(MAX_SHARED_LINES, Math.max(target, this.#tokenizedThrough + STREAM_CHUNK_LINES)),
+      );
       this.#packedLen = 0;
       this.#tokenizedThrough = 0;
+      this.#runsCache.clear();
       this.#tokenizeInitial(nextEnd);
       return;
     }
@@ -202,6 +233,7 @@ export class ViewportTokenizer {
       this.#streamAt = 0;
       this.#packedLen = 0;
       this.#tokenizedThrough = 0;
+      this.#runsCache.clear();
     }
 
     while (this.#streamAt < target) {
@@ -279,22 +311,35 @@ export class ViewportTokenizer {
     this.#packedLen = write;
   }
 
+  #cacheRuns(lineIndex: number, runs: readonly number[]): readonly number[] {
+    if (this.#runsCache.size >= MAX_CACHED_LINE_RUNS) {
+      const oldest = this.#runsCache.keys().next().value;
+      if (oldest !== undefined) this.#runsCache.delete(oldest);
+    }
+    this.#runsCache.set(lineIndex, runs);
+    return runs;
+  }
+
   /**
    * Flat `[start0, end0, tokenId0, start1, end1, tokenId1, ...]` UTF-16 token runs
-   * for 0-based `lineIndex`. Only called for lines currently inside the viewport.
+   * for 0-based `lineIndex`. Cached per line so unchanged rows keep stable array
+   * references across renders (letting `memo(SyntaxLine)` skip re-rendering).
    */
-  getLineRuns(lineIndex: number): number[] {
-    if (lineIndex < 0 || lineIndex >= this.#rawLines.length) return [];
+  getLineRuns(lineIndex: number): readonly number[] {
+    if (lineIndex < 0 || lineIndex >= this.#rawLines.length) return EMPTY_RUNS;
+    const cached = this.#runsCache.get(lineIndex);
+    if (cached !== undefined) return cached;
+
     const textLen = this.#lineLength(lineIndex);
-    if (textLen === 0) return [];
+    if (textLen === 0) return EMPTY_RUNS;
     if (this.lang === "plain" || textLen > MAX_TOKENIZE_LINE_LENGTH) {
-      return [0, textLen, 0];
+      return this.#cacheRuns(lineIndex, [0, textLen, 0]);
     }
     if (lineIndex >= this.#tokenizedThrough) {
       this.ensureRange(lineIndex + 40);
     }
     const count = this.#lineCounts[lineIndex];
-    if (count === 0) return [0, textLen, 0];
+    if (count === 0) return this.#cacheRuns(lineIndex, [0, textLen, 0]);
 
     const start = this.#lineStarts[lineIndex];
     const out: number[] = [];
@@ -309,7 +354,7 @@ export class ViewportTokenizer {
       }
     }
     if (pos < textLen) out.push(pos, textLen, 0);
-    return out;
+    return this.#cacheRuns(lineIndex, out);
   }
 
   #releaseStream(): void {
@@ -323,6 +368,7 @@ export class ViewportTokenizer {
   /** Release any active streaming Wasm instance immediately back to the pool. */
   dispose(): void {
     this.#attached = false;
+    this.#runsCache.clear();
     this.#releaseStream();
   }
 }

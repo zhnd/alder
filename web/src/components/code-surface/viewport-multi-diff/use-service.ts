@@ -4,53 +4,26 @@ import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState 
 
 import { computeInlineDiff, type SpanRange, ViewportTokenizer } from "@/lib/syntax";
 
-import { type FindOptions, findInLines } from "../find-bar/libs";
-import { applyHunkExpansion, buildDiffRows, EXPANSION_STEP } from "../viewport-diff/libs";
-import type { DiffDisplayRow, DiffSide, HunkExpansion } from "../viewport-diff/types";
+import type { FindOptions } from "../find-bar/libs";
+import { remeasureVirtualizer, scrollToDirectRow } from "../use-block-window";
+import { applyHunkExpansion, EXPANSION_STEP } from "../viewport-diff/libs";
+import type { DiffSide, HunkExpansion } from "../viewport-diff/types";
+import { buildMultiRows, collectMaxLineByFile, computeMultiMinWidth, findInMultiRows, findStickyFile } from "./libs";
 import type { ViewportMultiDiffProps } from "./types";
 
 const DEFAULT_FIND: FindOptions = { query: "", matchCase: false, wholeWord: false, regex: false };
+const EMPTY_RUNS: readonly number[] = Object.freeze([]);
 const HEADER_ESTIMATE = 180;
 const FILE_HEADER_HEIGHT = 36;
 const SEPARATOR_HEIGHT = 28;
-const MAX_TOKENIZER_FILES = 6;
-
-type MultiRow =
-  | { type: "header"; key: string }
-  | {
-      type: "file-header";
-      key: string;
-      fileIndex: number;
-      name: string;
-      prevName?: string;
-      add: number;
-      del: number;
-      collapsed: boolean;
-    }
-  | { type: "diff"; key: string; fileIndex: number; row: DiffDisplayRow };
+const MAX_TOKENIZER_FILES = 12;
+const MULTI_DIRECT_THRESHOLD = 1_500;
 
 type TokenizerEntry = {
   diff: FileDiffMetadata;
   oldTok: ViewportTokenizer;
   newTok: ViewportTokenizer;
 };
-
-type MultiFindMatch = {
-  rowIndex: number;
-  side: DiffSide;
-  start: number;
-  end: number;
-};
-
-function fileStats(diff: FileDiffMetadata) {
-  let add = 0;
-  let del = 0;
-  for (const h of diff.hunks) {
-    add += h.additionLines;
-    del += h.deletionLines;
-  }
-  return { add, del };
-}
 
 export function useService({
   files,
@@ -80,17 +53,19 @@ export function useService({
   const [hydratingMap, setHydratingMap] = useState<Record<string, boolean>>({});
   const [expandedMap, setExpandedMap] = useState<Record<string, Record<number, HunkExpansion>>>({});
   const [filesFor, setFilesFor] = useState(files);
+  const [maxCharsHighWater, setMaxCharsHighWater] = useState(0);
   if (filesFor !== files) {
     setFilesFor(files);
     setCollapsedMap({});
     setHydratedMap({});
     setHydratingMap({});
     setExpandedMap({});
+    setMaxCharsHighWater(0);
   }
 
   const effectiveFiles = useMemo(() => files.map((f) => hydratedMap[f.name] ?? f), [files, hydratedMap]);
 
-  // Bounded LRU cache of paused Wasm tokenizers (max 6 visible files at once), disposed immediately on eviction/unmount
+  // Bounded LRU cache of tokenizers (max 12 visible files at once), disposed immediately on eviction/unmount
   const tokCacheRef = useRef<Map<string, TokenizerEntry>>(new Map());
   const disposeAllTokenizers = useCallback(() => {
     for (const entry of tokCacheRef.current.values()) {
@@ -105,20 +80,11 @@ export function useService({
   }, [disposeAllTokenizers]);
 
   // Re-attach tokenizers after React StrictMode dev cleanup
-  const [, setTokEpoch] = useState(0);
   useEffect(() => {
-    let reattached = false;
     for (const entry of tokCacheRef.current.values()) {
-      if (!entry.oldTok.isAttached) {
-        entry.oldTok.attach();
-        reattached = true;
-      }
-      if (!entry.newTok.isAttached) {
-        entry.newTok.attach();
-        reattached = true;
-      }
+      entry.oldTok.attach();
+      entry.newTok.attach();
     }
-    if (reattached) setTokEpoch((v) => v + 1);
   }, []);
 
   const getTokenizers = (diff: FileDiffMetadata): TokenizerEntry => {
@@ -145,11 +111,9 @@ export function useService({
       victim?.newTok.dispose();
       cache.delete(oldest);
     }
-    const entry: TokenizerEntry = {
-      diff,
-      oldTok: new ViewportTokenizer(diff.deletionLines, diff.prevName ?? diff.name, 0),
-      newTok: new ViewportTokenizer(diff.additionLines, diff.name, 0),
-    };
+    const oldTok = new ViewportTokenizer(diff.deletionLines, diff.prevName ?? diff.name, 0);
+    const newTok = new ViewportTokenizer(diff.additionLines, diff.name, 0);
+    const entry: TokenizerEntry = { diff, oldTok, newTok };
     cache.set(diff.name, entry);
     return entry;
   };
@@ -190,35 +154,20 @@ export function useService({
     [effectiveFiles, onHydrateFile, hydratingMap],
   );
 
-  // Flatten header + all file headers + expanded diff rows into one virtual list
-  const { rows, fileHeaderRow } = useMemo(() => {
-    const out: MultiRow[] = [];
-    const headerIndex = new Map<string, number>();
-    if (header) out.push({ type: "header", key: "commit-header" });
-    for (let fi = 0; fi < effectiveFiles.length; fi++) {
-      const diff = effectiveFiles[fi];
-      const collapsed = collapsedMap[diff.name] ?? defaultCollapsed;
-      const { add, del } = fileStats(diff);
-      headerIndex.set(diff.name, out.length);
-      out.push({
-        type: "file-header",
-        key: `fh-${fi}-${diff.name}`,
-        fileIndex: fi,
-        name: diff.name,
-        prevName: diff.prevName,
-        add,
-        del,
-        collapsed,
-      });
-      if (!collapsed) {
-        const diffRows = buildDiffRows(diff, diffStyle, expandedMap[diff.name] ?? {}, !!onHydrateFile);
-        for (const r of diffRows) {
-          out.push({ type: "diff", key: `f${fi}-${r.key}`, fileIndex: fi, row: r });
-        }
-      }
-    }
-    return { rows: out, fileHeaderRow: headerIndex };
-  }, [header, effectiveFiles, collapsedMap, defaultCollapsed, diffStyle, expandedMap, onHydrateFile]);
+  // Flatten header + all file headers + expanded diff rows into one list
+  const { rows, fileHeaderRow } = useMemo(
+    () =>
+      buildMultiRows({
+        hasHeader: !!header,
+        files: effectiveFiles,
+        collapsedMap,
+        defaultCollapsed,
+        diffStyle,
+        expandedMap,
+        canHydrate: !!onHydrateFile,
+      }),
+    [header, effectiveFiles, collapsedMap, defaultCollapsed, diffStyle, expandedMap, onHydrateFile],
+  );
 
   // Single-side drag selection in split diff
   const [selectSide, setSelectSide] = useState<DiffSide | null>(null);
@@ -232,66 +181,19 @@ export function useService({
   const [findOptions, setFindOptions] = useState<FindOptions>(DEFAULT_FIND);
   const [activeMatchIdx, setActiveMatchIdx] = useState(0);
 
-  const findResults = useMemo(() => {
-    if (!findOpen || !findOptions.query) return null;
-    const entries: { rowIndex: number; side: DiffSide; text: string }[] = [];
-    const strip = (s: string) =>
-      s.endsWith("\r\n") ? s.slice(0, -2) : s.endsWith("\n") || s.endsWith("\r") ? s.slice(0, -1) : s;
-    for (let i = 0; i < rows.length; i++) {
-      const item = rows[i];
-      if (item.type !== "diff" || item.row.type === "separator") continue;
-      const diff = effectiveFiles[item.fileIndex];
-      if (!diff) continue;
-      if (item.row.type === "unified") {
-        if (item.row.kind === "deletion" && item.row.oldIdx !== null) {
-          entries.push({ rowIndex: i, side: "deletions", text: strip(diff.deletionLines[item.row.oldIdx] ?? "") });
-        } else if (item.row.newIdx !== null) {
-          entries.push({ rowIndex: i, side: "additions", text: strip(diff.additionLines[item.row.newIdx] ?? "") });
-        }
-      } else {
-        if (item.row.left) {
-          entries.push({
-            rowIndex: i,
-            side: "deletions",
-            text: strip(diff.deletionLines[item.row.left.lineIndex] ?? ""),
-          });
-        }
-        if (item.row.right) {
-          entries.push({
-            rowIndex: i,
-            side: "additions",
-            text: strip(diff.additionLines[item.row.right.lineIndex] ?? ""),
-          });
-        }
-      }
-    }
-    const res = findInLines(
-      entries.map((e) => e.text),
-      findOptions,
-    );
-    const matches: MultiFindMatch[] = [];
-    const byRowSide = new Map<string, SpanRange[]>();
-    for (const m of res.matches) {
-      const entry = entries[m.lineIndex];
-      if (!entry) continue;
-      matches.push({ rowIndex: entry.rowIndex, side: entry.side, start: m.start, end: m.end });
-      const key = `${entry.rowIndex}:${entry.side}`;
-      let list = byRowSide.get(key);
-      if (!list) {
-        list = [];
-        byRowSide.set(key, list);
-      }
-      list.push([m.start, m.end]);
-    }
-    return { matches, byRowSide, invalidRegex: res.invalidRegex, truncated: res.truncated };
-  }, [findOpen, findOptions, rows, effectiveFiles]);
+  const findResults = useMemo(
+    () => (findOpen && findOptions.query ? findInMultiRows(rows, effectiveFiles, findOptions) : null),
+    [findOpen, findOptions, rows, effectiveFiles],
+  );
 
   const matchCount = findResults?.matches.length ?? 0;
   const clampedMatchIdx = matchCount > 0 ? ((activeMatchIdx % matchCount) + matchCount) % matchCount : 0;
   const activeMatch = findResults && matchCount > 0 ? findResults.matches[clampedMatchIdx] : null;
 
+  const directMode = rows.length <= MULTI_DIRECT_THRESHOLD && effectiveFiles.length <= MAX_TOKENIZER_FILES;
+
   const virtualizer = useVirtualizer({
-    count: rows.length,
+    count: directMode ? 0 : rows.length,
     getScrollElement: () => scrollEl,
     estimateSize: (index) => {
       const r = rows[index];
@@ -301,19 +203,21 @@ export function useService({
       if (r.row.type === "separator") return SEPARATOR_HEIGHT;
       return lineHeight;
     },
-    overscan: 10,
-    measureElement: (el) => el.getBoundingClientRect().height,
+    overscan: 100,
+    useFlushSync: false,
+    measureElement: directMode ? undefined : (el) => el.getBoundingClientRect().height,
   });
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: re-measure virtual rows when layout options change
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-measure virtual rows when files, rows, or layout options change
   useEffect(() => {
-    virtualizer.measure();
-  }, [wrap, lineHeight, diffStyle, rows.length]);
+    if (!directMode) remeasureVirtualizer(virtualizer, scrollEl);
+  }, [directMode, files, rows, wrap, lineHeight, diffStyle, scrollEl]);
 
   useEffect(() => {
     if (!activeMatch) return;
-    virtualizer.scrollToIndex(activeMatch.rowIndex, { align: "center" });
-  }, [activeMatch, virtualizer]);
+    if (directMode) scrollToDirectRow(scrollEl, activeMatch.rowIndex, "center");
+    else virtualizer.scrollToIndex(activeMatch.rowIndex, { align: "center" });
+  }, [activeMatch, directMode, scrollEl, virtualizer]);
 
   useImperativeHandle(
     handleRef,
@@ -323,7 +227,10 @@ export function useService({
         setCollapsedMap((prev) => ((prev[path] ?? defaultCollapsed) ? { ...prev, [path]: false } : prev));
         const idx = fileHeaderRow.get(path);
         if (idx !== undefined) {
-          requestAnimationFrame(() => virtualizer.scrollToIndex(idx, { align: "start" }));
+          requestAnimationFrame(() => {
+            if (directMode) scrollToDirectRow(scrollEl, idx, "start");
+            else virtualizer.scrollToIndex(idx, { align: "start" });
+          });
         }
       },
       openSearch: () => {
@@ -331,59 +238,34 @@ export function useService({
         setFindFocusSeq((n) => n + 1);
       },
     }),
-    [defaultCollapsed, fileHeaderRow, virtualizer],
+    [defaultCollapsed, fileHeaderRow, directMode, scrollEl, virtualizer],
   );
 
   // React Compiler rule: drain virtualizer outputs inside hook
-  const totalSize = virtualizer.getTotalSize();
-  const virtualItems = virtualizer.getVirtualItems();
+  const totalSize = directMode ? 0 : virtualizer.getTotalSize();
+  const virtualItems = directMode ? [] : virtualizer.getVirtualItems();
+  const activeSlice: { key: number | string | bigint; index: number; start: number }[] = directMode
+    ? rows.map((r, i) => ({ key: r.key, index: i, start: 0 }))
+    : virtualItems;
   const measureRow = useCallback(
     (el: HTMLElement | null) => {
-      if (el) virtualizer.measureElement(el);
+      if (!el || directMode) return;
+      // Only measure wrapped rows or the dynamic commit header (row 0); fixed-height diff/separator/file-header rows match estimateSize
+      if (wrap || el.dataset.index === "0") {
+        virtualizer.measureElement(el);
+      }
     },
-    [virtualizer],
+    [directMode, wrap, virtualizer],
   );
 
-  // Sticky current-file bar: show when scrolled inside a file's diff rows (below its header)
-  const scrollOffset = virtualizer.scrollOffset ?? 0;
-  let stickyFile: { name: string; prevName?: string; add: number; del: number; collapsed: boolean } | null = null;
-  for (const vi of virtualItems) {
-    if (vi.end <= scrollOffset) continue;
-    const topItem = rows[vi.index];
-    if (topItem?.type === "diff") {
-      const f = effectiveFiles[topItem.fileIndex];
-      if (f) {
-        const { add, del } = fileStats(f);
-        stickyFile = {
-          name: f.name,
-          prevName: f.prevName,
-          add,
-          del,
-          collapsed: collapsedMap[f.name] ?? defaultCollapsed,
-        };
-      }
-    }
-    break;
-  }
+  // Sticky current-file bar: directMode uses native CSS `sticky top-0` on file headers; virtualized mode uses JS bar
+  const scrollOffset = directMode ? 0 : (virtualizer.scrollOffset ?? 0);
+  const stickyFile = directMode
+    ? null
+    : findStickyFile(virtualItems, rows, effectiveFiles, scrollOffset, collapsedMap, defaultCollapsed);
 
-  // Advance tokenizers ONLY for files currently visible in the viewport
-  const maxByFile = new Map<number, { oldMax: number; newMax: number }>();
-  for (const vi of virtualItems) {
-    const item = rows[vi.index];
-    if (item?.type !== "diff" || item.row.type === "separator") continue;
-    let m = maxByFile.get(item.fileIndex);
-    if (!m) {
-      m = { oldMax: -1, newMax: -1 };
-      maxByFile.set(item.fileIndex, m);
-    }
-    if (item.row.type === "unified") {
-      if (item.row.oldIdx !== null && item.row.oldIdx > m.oldMax) m.oldMax = item.row.oldIdx;
-      if (item.row.newIdx !== null && item.row.newIdx > m.newMax) m.newMax = item.row.newIdx;
-    } else {
-      if (item.row.left && item.row.left.lineIndex > m.oldMax) m.oldMax = item.row.left.lineIndex;
-      if (item.row.right && item.row.right.lineIndex > m.newMax) m.newMax = item.row.right.lineIndex;
-    }
-  }
+  // Advance tokenizers ONLY for files currently mounted
+  const maxByFile = collectMaxLineByFile(rows, activeSlice);
   const activeTokenizers = new Map<number, TokenizerEntry>();
   for (const [fi, m] of maxByFile) {
     const diff = effectiveFiles[fi];
@@ -395,7 +277,7 @@ export function useService({
   }
 
   let maxRowChars = 0;
-  const visibleRows = virtualItems.map((vi) => {
+  const visibleRows = activeSlice.map((vi) => {
     const item = rows[vi.index];
     if (item.type === "header") {
       return { type: "header" as const, key: vi.key, index: vi.index, start: vi.start };
@@ -473,8 +355,8 @@ export function useService({
     const rightText = row.right && tok ? tok.newTok.getLine(row.right.lineIndex) : "";
     if (leftText.length > maxRowChars) maxRowChars = leftText.length;
     if (rightText.length > maxRowChars) maxRowChars = rightText.length;
-    const leftRuns = row.left && tok ? tok.oldTok.getLineRuns(row.left.lineIndex) : [];
-    const rightRuns = row.right && tok ? tok.newTok.getLineRuns(row.right.lineIndex) : [];
+    const leftRuns = row.left && tok ? tok.oldTok.getLineRuns(row.left.lineIndex) : EMPTY_RUNS;
+    const rightRuns = row.right && tok ? tok.newTok.getLineRuns(row.right.lineIndex) : EMPTY_RUNS;
     let leftDiffMarks: SpanRange[] | undefined;
     let rightDiffMarks: SpanRange[] | undefined;
     if (row.paired && lineDiffType !== "none") {
@@ -534,14 +416,15 @@ export function useService({
     scrollEl?.focus();
   };
 
-  const contentMinWidth = wrap
-    ? "100%"
-    : diffStyle === "split"
-      ? `max(100%, ${(maxRowChars + 12) * 2}ch)`
-      : `max(100%, ${maxRowChars + 18}ch)`;
+  const stableMaxChars = Math.max(maxCharsHighWater, maxRowChars);
+  if (maxRowChars > maxCharsHighWater) {
+    setMaxCharsHighWater(maxRowChars);
+  }
+  const contentMinWidth = computeMultiMinWidth(wrap, diffStyle, stableMaxChars);
 
   return {
     setScroller,
+    directMode,
     totalSize,
     visibleRows,
     stickyFile,

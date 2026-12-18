@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useEffectEvent, useMemo } from "react";
 import { toast } from "sonner";
 
@@ -21,9 +21,10 @@ import { useCommentAnchors } from "../../use-comment-anchors";
 import { useMarkReviewed } from "../../use-mark-reviewed";
 import { useOpenFileComment, useReviewComments } from "../../use-review-comments";
 import { useVisibleChanges } from "../../use-visible-changes";
-import { isTyping } from "./libs";
+import { isTyping, pickPrefetchNeighbors } from "./libs";
 
 export function useService() {
+  const queryClient = useQueryClient();
   const worktree = useOpenWorktree();
   // stepping follows the side bar: its filter, status filter, and tree order when it shows a tree
   // the entry under review: the one in the location (even if the filter hides it), else the side bar's first
@@ -231,6 +232,38 @@ export function useService() {
     window.addEventListener("keydown", onReviewKey);
     return () => window.removeEventListener("keydown", onReviewKey);
   }, []);
+
+  // Quietly prefetch the next & previous changed files' diffs into TanStack Query cache after 120ms idle
+  // so stepping through a PR (`]` / `[` / `⌥↓` / `R`) renders in 0ms without competing with the active file.
+  useEffect(() => {
+    const targets = pickPrefetchNeighbors({ files, index, unfolded, staleList });
+    if (targets.length === 0) return;
+
+    const timer = window.setTimeout(() => {
+      for (const { entry: target, part: targetPart } of targets) {
+        const c = target.change;
+        let queryKey: readonly unknown[];
+        let queryFn: () => ReturnType<typeof api.diff>;
+        if (checkpointId) {
+          queryKey = [...keys.diff(worktree, c.path), "checkpoint", checkpointId];
+          queryFn = () => api.checkpointFileDiff(worktree, checkpointId, c.path);
+        } else if (targetPart === "staged") {
+          queryKey = [...keys.diff(worktree, c.path), "staged", c.head_oid ?? null, c.index_oid ?? null];
+          queryFn = () =>
+            api.blobDiff(worktree, c.path, c.old_path ?? null, { old: c.head_oid ?? null, new: c.index_oid ?? null });
+        } else if (targetPart === "unstaged") {
+          queryKey = [...keys.diff(worktree, c.path), "unstaged", c.index_oid ?? null];
+          queryFn = () => api.blobDiff(worktree, c.path, null, { old: c.index_oid ?? null, new: "worktree" });
+        } else {
+          queryKey = keys.diff(worktree, c.path);
+          queryFn = () => api.diff(worktree, c.path, c.old_path);
+        }
+        void queryClient.prefetchQuery({ queryKey, queryFn, staleTime: Number.POSITIVE_INFINITY, gcTime: 60_000 });
+      }
+    }, 120);
+
+    return () => window.clearTimeout(timer);
+  }, [queryClient, worktree, files, index, checkpointId, unfolded, staleList]);
 
   const outdated = useCommentAnchors(worktree, currentPath, currentOldPath);
   const review = useReviewComments(worktree, currentPath, outdated);

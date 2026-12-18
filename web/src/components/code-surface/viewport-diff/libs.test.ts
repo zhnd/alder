@@ -3,7 +3,20 @@ import { describe, it } from "node:test";
 
 import { diffFiles } from "@/lib/diff-options";
 
-import { applyHunkExpansion, buildDiffRows, buildFluidColumnRows, findRowForLine, joinDiffLines } from "./libs";
+import {
+  applyHunkExpansion,
+  buildDiffRows,
+  buildFluidColumnRows,
+  collectMaxDiffLineIndices,
+  computeDiffCommentRange,
+  computeDiffMaxLineNum,
+  computeDiffMinWidth,
+  computeNextDiffSelection,
+  findInDiffRows,
+  findRowForLine,
+  indexDiffAnnotations,
+  joinDiffLines,
+} from "./libs";
 
 function makeLines(count: number, prefix = "line"): string {
   return `${Array.from({ length: count }, (_, i) => `${prefix} ${i + 1}`).join("\n")}\n`;
@@ -96,5 +109,139 @@ describe("viewport-diff layout model", () => {
     assert.equal(row15.type, "line");
     if (row15.type === "line") assert.equal(row15.kind, "modified");
     assert.equal(model.separators.length, 2);
+  });
+
+  it("findInDiffRows locates matches in both split and unified diff rows", () => {
+    const oldLines = ["alpha", "beta old", "gamma"];
+    const newLines = ["alpha", "beta new", "gamma"];
+    const diff = diffFiles(
+      { name: "s.ts", contents: `${oldLines.join("\n")}\n` },
+      { name: "s.ts", contents: `${newLines.join("\n")}\n` },
+      { exact: [[1, 2, 1, 2]], ignoring_whitespace: null },
+      { diffIgnoreWhitespace: false, diffContext: 3 },
+    );
+
+    const splitRows = buildDiffRows(diff, "split", {});
+    const splitFind = findInDiffRows(splitRows, oldLines, newLines, {
+      query: "beta",
+      matchCase: false,
+      wholeWord: false,
+      regex: false,
+    });
+    assert.equal(splitFind.invalidRegex, false);
+    assert.equal(splitFind.matches.length, 2);
+    assert.deepEqual(
+      splitFind.matches.map((m) => m.side),
+      ["deletions", "additions"],
+    );
+    assert.equal(splitFind.byRowSide.size, 2);
+
+    const unifiedRows = buildDiffRows(diff, "unified", {});
+    const unifiedFind = findInDiffRows(unifiedRows, oldLines, newLines, {
+      query: "beta",
+      matchCase: false,
+      wholeWord: false,
+      regex: false,
+    });
+    assert.equal(unifiedFind.matches.length, 2);
+    assert.deepEqual(
+      unifiedFind.matches.map((m) => m.side),
+      ["deletions", "additions"],
+    );
+  });
+
+  it("indexDiffAnnotations separates deletions and additions with unique keys", () => {
+    const empty = indexDiffAnnotations(undefined);
+    assert.equal(empty.delAnnotations.size, 0);
+    assert.equal(empty.addAnnotations.size, 0);
+
+    const { delAnnotations, addAnnotations } = indexDiffAnnotations([
+      { side: "deletions", lineNumber: 4 },
+      { side: "additions", lineNumber: 7 },
+      { side: "additions", lineNumber: 7 },
+    ]);
+    assert.equal(delAnnotations.get(4)?.length, 1);
+    assert.equal(addAnnotations.get(7)?.length, 2);
+    assert.notEqual(addAnnotations.get(7)?.[0].key, addAnnotations.get(7)?.[1].key);
+  });
+
+  it("collectMaxDiffLineIndices and computeDiffMaxLineNum compute accurate bounds", () => {
+    const oldText = makeLines(10);
+    const newText = makeLines(12);
+    const diff = diffFiles(
+      { name: "m.ts", contents: oldText },
+      { name: "m.ts", contents: newText },
+      { exact: [[10, 10, 10, 12]], ignoring_whitespace: null },
+      { diffIgnoreWhitespace: false, diffContext: 2 },
+    );
+    assert.ok(computeDiffMaxLineNum(diff) >= 12);
+
+    const splitRows = buildDiffRows(diff, "split", {});
+    const splitMax = collectMaxDiffLineIndices(
+      splitRows,
+      splitRows.map((_, index) => ({ index })),
+    );
+    assert.equal(splitMax.maxOldIdx, 9);
+    assert.equal(splitMax.maxNewIdx, 11);
+
+    const unifiedRows = buildDiffRows(diff, "unified", {});
+    const unifiedMax = collectMaxDiffLineIndices(
+      unifiedRows,
+      unifiedRows.map((_, index) => ({ index })),
+    );
+    assert.equal(unifiedMax.maxOldIdx, 9);
+    assert.equal(unifiedMax.maxNewIdx, 11);
+  });
+
+  it("computeDiffMinWidth, computeNextDiffSelection, and computeDiffCommentRange handle all edge cases", () => {
+    assert.equal(computeDiffMinWidth(true, "split", 100, 4), "100%");
+    assert.equal(computeDiffMinWidth(false, "split", 80, 4), "max(100%, 184ch)");
+    assert.equal(computeDiffMinWidth(false, "unified", 80, 4), "max(100%, 100ch)");
+
+    // Selection: plain, shift same side (forward & backward), shift opposite side
+    assert.deepEqual(computeNextDiffSelection(10, "additions", false, { lineNumber: 5, side: "additions" }), {
+      start: 10,
+      end: 10,
+      side: "additions",
+      endSide: "additions",
+    });
+    assert.deepEqual(computeNextDiffSelection(10, "additions", true, { lineNumber: 5, side: "additions" }), {
+      start: 5,
+      end: 10,
+      side: "additions",
+      endSide: "additions",
+    });
+    assert.deepEqual(computeNextDiffSelection(3, "deletions", true, { lineNumber: 8, side: "deletions" }), {
+      start: 3,
+      end: 8,
+      side: "deletions",
+      endSide: "deletions",
+    });
+    assert.deepEqual(computeNextDiffSelection(10, "additions", true, { lineNumber: 5, side: "deletions" }), {
+      start: 10,
+      end: 10,
+      side: "additions",
+      endSide: "additions",
+    });
+
+    // Comment range: inside same-side selection vs outside or opposite side
+    assert.deepEqual(computeDiffCommentRange(7, "additions", { start: 5, end: 10, side: "additions" }), {
+      start: 5,
+      end: 10,
+      side: "additions",
+      endSide: "additions",
+    });
+    assert.deepEqual(computeDiffCommentRange(7, "deletions", { start: 5, end: 10, side: "additions" }), {
+      start: 7,
+      end: 7,
+      side: "deletions",
+      endSide: "deletions",
+    });
+    assert.deepEqual(computeDiffCommentRange(12, "additions", { start: 5, end: 10, side: "additions" }), {
+      start: 12,
+      end: 12,
+      side: "additions",
+      endSide: "additions",
+    });
   });
 });

@@ -536,6 +536,14 @@ html[data-platform="macos"] .title-bar {
   user-select: none;
 }
 
+.alder-code-chunk {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 1100px;
+}
+
+.alder-code-row {
+  contain: layout style;
+}
 .alder-code-row:hover {
   background-color: color-mix(in srgb, var(--hl-fg, var(--foreground)) 4%, transparent);
 }

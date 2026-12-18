@@ -48,9 +48,9 @@ Never import another module's component internals (`use-service.ts`, `libs.ts`, 
 **A component is a folder** (kebab-case):
 
 - `index.tsx`: renders only. No `useState`, `useEffect`, `useRef`, `useMemo`, `useCallback`, queries, store selectors or router hooks; it calls `useService(props)` and renders what it returns. A `memo` row stays `memo` here.
-- `use-service.ts`: every hook, query, store read, handler and effect; exports one `useService`.
+- `use-service.ts`: hooks, queries, store reads, handlers and effects only; exports one `useService`. Do not place non-trivial pure calculations in `use-service.ts` or custom `use-*.ts` hooks — extract them to `libs.ts`.
 - `types.ts`: props and other types; no `enum` (`as const` objects).
-- `libs.ts`: pure functions, no hooks. `constants.ts`: constants (`UPPER_SNAKE_CASE` primitives, `as const` objects).
+- `libs.ts` (or `<name>-libs.ts` beside a standalone hook): pure functions, no hooks. All non-trivial pure calculations (layout/scroll geometry, row/tree building, search, filtering, indexing, selection/range math, neighbor/prefetch picking, formatting) must live here rather than inside `use-service.ts` or hooks, and must be covered by unit tests in a sibling `libs.test.ts` (or `<name>-libs.test.ts`, automatically run by `pnpm test`). `constants.ts`: constants (`UPPER_SNAKE_CASE` primitives, `as const` objects).
 - A presentational component without hooks is just `index.tsx` (plus `types.ts` if its props are complex).
 
 **Where code goes:** used by one component, in its folder; by several components of a module, at the module root; by several modules, in `lib/` or `components/` (generic UI) or the owning module's public surface.

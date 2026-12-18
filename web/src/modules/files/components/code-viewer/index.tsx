@@ -60,6 +60,8 @@ export function CodeViewer(props: Props) {
     canComment,
     fileContent,
     renderedContent,
+    loading,
+    showLoadingOverlay,
     outdatedComments,
     onGutterUtilityClick,
     onAddFileComment,
@@ -111,7 +113,7 @@ export function CodeViewer(props: Props) {
             </button>
           )
         )}
-        {canComment && (
+        {(canComment || (loading && renderedContent?.canComment)) && (
           <IconAction label="添加文件整体意见" onClick={onAddFileComment}>
             <MessageSquarePlus className="size-3.5" />
           </IconAction>
@@ -146,17 +148,16 @@ export function CodeViewer(props: Props) {
         </details>
       )}
       {(() => {
-        const loading = !q.error && q.data === undefined;
         const overlay = q.error ? (
           <Unviewable title="读取失败" detail={q.error.message} />
-        ) : loading ? (
+        ) : showLoadingOverlay ? (
           <Loading />
-        ) : q.data === null ? (
+        ) : !loading && q.data === null ? (
           <Unviewable title="这个版本里还没有这个文件" />
-        ) : reason ? (
+        ) : !loading && reason ? (
           <Unviewable title={reason} detail="Alder 只显示文本文件" />
         ) : null;
-        const showCodeView = overlay === null;
+        const showCodeView = !loading && overlay === null;
         return (
           <div className="relative flex min-h-0 flex-1">
             {showCodeView && blameOn && <BlameGutter worktree={worktree} path={path} scroller={scroller} />}
@@ -206,7 +207,18 @@ export function CodeViewer(props: Props) {
             ) : (
               (() => {
                 const activeCode =
-                  showCodeView && fileContent !== null ? { code: fileContent, path } : loading ? renderedContent : null;
+                  showCodeView && fileContent !== null
+                    ? {
+                        code: fileContent,
+                        path,
+                        canComment,
+                        gutterDiff,
+                        annotatedLines,
+                        selectedLines: lines,
+                      }
+                    : loading
+                      ? renderedContent
+                      : null;
                 if (!activeCode) return null;
                 return (
                   <ViewportCode
@@ -216,16 +228,16 @@ export function CodeViewer(props: Props) {
                     path={activeCode.path}
                     wrap={wrap && !blameOn}
                     lineHeight={lineHeight}
-                    gutterDiff={loading ? undefined : gutterDiff}
-                    selectedLines={loading ? null : lines}
+                    gutterDiff={activeCode.gutterDiff}
+                    selectedLines={activeCode.selectedLines}
                     onLineSelected={onLineSelected}
                     onLineEnter={onLineEnter}
                     onLineLeave={onLineLeave}
                     onTokenClick={onViewportTokenClick}
                     onCodeClick={source ? undefined : startEditAt}
-                    enableGutterUtility={canComment && !loading}
+                    enableGutterUtility={activeCode.canComment}
                     onGutterUtilityClick={onGutterUtilityClick}
-                    annotatedLines={loading ? undefined : annotatedLines}
+                    annotatedLines={activeCode.annotatedLines}
                     renderAnnotation={
                       canComment
                         ? (lineNumber) => (
@@ -244,7 +256,7 @@ export function CodeViewer(props: Props) {
               })()
             )}
             {overlay && (
-              <div className={cn("flex min-h-0 flex-1 flex-col", loading && "absolute inset-0 bg-island")}>
+              <div className={cn("flex min-h-0 flex-1 flex-col", showLoadingOverlay && "absolute inset-0 bg-island")}>
                 {overlay}
               </div>
             )}

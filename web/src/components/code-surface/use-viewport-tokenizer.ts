@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
 
 import { ViewportTokenizer } from "@/lib/syntax";
 
 /**
- * StrictMode-safe React hook owning one viewport-only `@pierre/highlights` Wasm
- * `ViewportTokenizer`. Accepts either a raw string or an existing line array
- * (avoiding join/re-split copies for diffs).
+ * StrictMode-safe hook owning one synchronous `@pierre/highlights` viewport tokenizer.
+ * Re-attaches transparently after dev-mode double-effect cleanup and releases any
+ * pooled streaming Wasm instance immediately on unmount or file change.
  */
 export function useViewportTokenizer(
   codeOrLines: string | readonly string[],
@@ -16,12 +16,11 @@ export function useViewportTokenizer(
     () => new ViewportTokenizer(codeOrLines, pathOrLang, initialLines),
     [codeOrLines, pathOrLang, initialLines],
   );
-  const [, setTokenVersion] = useState(0);
+
   useEffect(() => {
-    const wasDisposed = !tokenizer.isAttached;
     tokenizer.attach();
-    if (wasDisposed) setTokenVersion((v) => v + 1);
     return () => tokenizer.dispose();
   }, [tokenizer]);
+
   return tokenizer;
 }

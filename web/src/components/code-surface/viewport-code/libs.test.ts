@@ -1,0 +1,28 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import { computeCodeCommentRange, computeCodeMetrics, computeNextCodeSelection } from "./libs";
+
+describe("viewport-code libs", () => {
+  it("computeCodeMetrics enforces min 3 gutter digits and wraps cleanly", () => {
+    assert.deepEqual(computeCodeMetrics(0, 80, false), { digits: 3, contentMinWidth: "max(100%, 93ch)" });
+    assert.deepEqual(computeCodeMetrics(999, 80, false), { digits: 3, contentMinWidth: "max(100%, 93ch)" });
+    assert.deepEqual(computeCodeMetrics(12_345, 100, false), { digits: 5, contentMinWidth: "max(100%, 115ch)" });
+    assert.deepEqual(computeCodeMetrics(12_345, 100, true), { digits: 5, contentMinWidth: "100%" });
+  });
+
+  it("computeNextCodeSelection handles plain click, shift forward, shift backward, and missing anchor", () => {
+    assert.deepEqual(computeNextCodeSelection(10, false, 5), { start: 10, end: 10 });
+    assert.deepEqual(computeNextCodeSelection(15, true, 10), { start: 10, end: 15 });
+    assert.deepEqual(computeNextCodeSelection(4, true, 10), { start: 4, end: 10 });
+    assert.deepEqual(computeNextCodeSelection(10, true, null), { start: 10, end: 10 });
+  });
+
+  it("computeCodeCommentRange reuses active selection only when clicked line falls inside it", () => {
+    assert.deepEqual(computeCodeCommentRange(12, null), { start: 12, end: 12 });
+    assert.deepEqual(computeCodeCommentRange(12, { start: 10, end: 15 }), { start: 10, end: 15 });
+    // Handles inverted selection range safely
+    assert.deepEqual(computeCodeCommentRange(12, { start: 15, end: 10 }), { start: 10, end: 15 });
+    assert.deepEqual(computeCodeCommentRange(20, { start: 10, end: 15 }), { start: 20, end: 20 });
+  });
+});
