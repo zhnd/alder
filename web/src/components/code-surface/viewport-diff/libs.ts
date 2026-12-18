@@ -373,25 +373,40 @@ export function findInDiffRows(
   oldLines: readonly string[],
   newLines: readonly string[],
   options: FindOptions,
+  selection?: { start: number; end: number; side: DiffSide } | null,
 ): {
   matches: DiffFindMatch[];
   byRowSide: Map<string, SpanRange[]>;
   invalidRegex: boolean;
+  regexError: string | null;
   truncated: boolean;
 } {
+  const selLo = selection ? Math.min(selection.start, selection.end) : -1;
+  const selHi = selection ? Math.max(selection.start, selection.end) : -1;
+  const inRange = (lineNum: number | null, side: DiffSide) =>
+    !selection || (lineNum !== null && selection.side === side && lineNum >= selLo && lineNum <= selHi);
+
   const entries: { rowIndex: number; side: DiffSide; text: string }[] = [];
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i];
     if (r.type === "separator") continue;
     if (r.type === "unified") {
       if (r.kind === "deletion" && r.oldIdx !== null) {
-        entries.push({ rowIndex: i, side: "deletions", text: oldLines[r.oldIdx] ?? "" });
+        if (inRange(r.oldLine, "deletions")) {
+          entries.push({ rowIndex: i, side: "deletions", text: oldLines[r.oldIdx] ?? "" });
+        }
       } else if (r.newIdx !== null) {
-        entries.push({ rowIndex: i, side: "additions", text: newLines[r.newIdx] ?? "" });
+        if (inRange(r.newLine, "additions") || (r.kind === "context" && inRange(r.oldLine, "deletions"))) {
+          entries.push({ rowIndex: i, side: "additions", text: newLines[r.newIdx] ?? "" });
+        }
       }
     } else {
-      if (r.left) entries.push({ rowIndex: i, side: "deletions", text: oldLines[r.left.lineIndex] ?? "" });
-      if (r.right) entries.push({ rowIndex: i, side: "additions", text: newLines[r.right.lineIndex] ?? "" });
+      if (r.left && inRange(r.left.lineNumber, "deletions")) {
+        entries.push({ rowIndex: i, side: "deletions", text: oldLines[r.left.lineIndex] ?? "" });
+      }
+      if (r.right && inRange(r.right.lineNumber, "additions")) {
+        entries.push({ rowIndex: i, side: "additions", text: newLines[r.right.lineIndex] ?? "" });
+      }
     }
   }
   const res = findInLines(
@@ -412,7 +427,13 @@ export function findInDiffRows(
     }
     list.push([m.start, m.end]);
   }
-  return { matches, byRowSide, invalidRegex: res.invalidRegex, truncated: res.truncated };
+  return {
+    matches,
+    byRowSide,
+    invalidRegex: res.invalidRegex,
+    regexError: res.regexError,
+    truncated: res.truncated,
+  };
 }
 
 export type DiffAnnotationEntry = { key: string; annotation: DiffLineAnnotation };

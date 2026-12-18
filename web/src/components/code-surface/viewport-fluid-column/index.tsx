@@ -6,7 +6,7 @@ import { memo, type ReactNode } from "react";
 import type { SpanRange } from "@/lib/syntax";
 import { cn } from "@/lib/utils";
 
-import { FindBar } from "../find-bar";
+import { FindBar, FindOverviewRuler } from "../find-bar";
 import { SeparatorBar } from "../separator-bar";
 import { SyntaxLine } from "../syntax-line";
 import type { ViewportFluidColumnProps } from "./types";
@@ -172,12 +172,20 @@ export function ViewportFluidColumn(props: ViewportFluidColumnProps) {
     findOpen,
     findFocusSeq,
     findOptions,
+    findHistory,
+    findHasSelection,
+    findInSelection,
     matchCount,
     activeMatchIdx,
     invalidRegex,
+    regexError,
     truncated,
+    overviewTicks,
     onFindChange,
+    onFindCommitHistory,
+    onFindToggleInSelection,
     onFindStep,
+    onFindJump,
     onFindClose,
   } = useService(props);
 
@@ -191,12 +199,19 @@ export function ViewportFluidColumn(props: ViewportFluidColumnProps) {
         matchCount={matchCount}
         activeIndex={activeMatchIdx}
         invalidRegex={invalidRegex}
+        regexError={regexError}
         truncated={truncated}
+        hasSelection={findHasSelection}
+        inSelection={findInSelection}
+        onToggleInSelection={onFindToggleInSelection}
+        history={findHistory}
+        onCommitHistory={onFindCommitHistory}
         onChange={onFindChange}
         onStep={onFindStep}
         onClose={onFindClose}
         focusSeq={findFocusSeq}
       />
+      <FindOverviewRuler ticks={overviewTicks} onJump={onFindJump} />
       {/* biome-ignore lint/a11y/useKeyWithClickEvents: delegated click handler for comment button, line selection, and Cmd+click navigation */}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: delegated fluid code column container */}
       <div

@@ -7,6 +7,7 @@
 use std::cmp::Ordering;
 use std::collections::HashSet;
 use std::path::Path;
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering as AtomicOrdering};
 
 use ignore::{WalkBuilder, WalkState};
@@ -18,6 +19,20 @@ use crate::{Result, paths, worktree};
 /// Stop collecting beyond this many entries; the client shows a notice.
 pub const MAX_PATHS: usize = 300_000;
 
+/// One directory in a [`PathList`], pointing to the contiguous slice of entries
+/// under it (guaranteed by `PathList`'s DFS tree ordering).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct DirSpan {
+    /// Directory path relative to worktree root, without trailing slash.
+    pub path: String,
+    /// Inclusive start index in `PathList::paths`.
+    pub start: usize,
+    /// Exclusive end index in `PathList::paths`.
+    pub end: usize,
+    /// Total number of non-directory file entries inside this directory subtree.
+    pub file_count: usize,
+}
+
 #[derive(Debug, Serialize, ts_rs::TS)]
 #[ts(export)]
 pub struct PathList {
@@ -27,10 +42,14 @@ pub struct PathList {
     /// Changes when `paths` does (a hash of them, under 2^53 so the page reads
     /// it exactly): the page passes it back to get no list when nothing changed.
     pub version: u64,
+    /// Lazy directory index built once on first Quick Open search.
+    #[serde(skip)]
+    #[ts(skip)]
+    dirs: OnceLock<Vec<DirSpan>>,
 }
 
 impl PathList {
-    fn new(paths: Vec<String>, truncated: bool) -> Self {
+    pub(crate) fn new(paths: Vec<String>, truncated: bool) -> Self {
         use std::hash::{Hash, Hasher};
         let mut h = std::hash::DefaultHasher::new();
         paths.hash(&mut h);
@@ -40,8 +59,185 @@ impl PathList {
             paths,
             truncated,
             version,
+            dirs: OnceLock::new(),
         }
     }
+
+    /// All unique directories implied by `self.paths` (including empty dirs),
+    /// lazily indexed in a single O(N) pass and cached for the lifetime of this `PathList`.
+    pub(crate) fn dirs(&self) -> &[DirSpan] {
+        self.dirs.get_or_init(|| build_dir_spans(&self.paths))
+    }
+
+    /// Direct children (files and immediate subfolders) inside `dir` (pass `""` for root)
+    /// over `self.paths[start..end]`. Returns `(children, total_direct_count)`.
+    ///
+    /// When `files_first` is true (inline folder preview), direct files come first while
+    /// reserving up to 2 slots for subfolders when both exist. When false (explicit folder
+    /// browse `dir/`), subfolders come first in Explorer tree order.
+    pub(crate) fn direct_children(
+        &self,
+        dir: &str,
+        start: usize,
+        end: usize,
+        files_first: bool,
+        limit: usize,
+    ) -> (Vec<(String, bool)>, usize) {
+        direct_children_in_slice(&self.paths[start..end], dir, files_first, limit)
+    }
+}
+
+/// Build contiguous `[start..end)` spans and recursive file counts for every unique directory
+/// in a presorted `PathList::paths` slice in one linear pass.
+pub(crate) fn build_dir_spans(paths: &[String]) -> Vec<DirSpan> {
+    struct Frame {
+        seg: String,
+        path: String,
+        start: usize,
+        file_count: usize,
+    }
+
+    let mut stack: Vec<Frame> = Vec::new();
+    let mut out: Vec<DirSpan> = Vec::new();
+
+    for (idx, raw) in paths.iter().enumerate() {
+        let is_empty_dir = raw.ends_with('/');
+        let dir_slice = if is_empty_dir {
+            &raw[..raw.len() - 1]
+        } else {
+            match raw.rsplit_once('/') {
+                Some((parent, _)) => parent,
+                None => "",
+            }
+        };
+
+        let mut segs: Vec<&str> = Vec::new();
+        if !dir_slice.is_empty() {
+            segs.extend(dir_slice.split('/'));
+        }
+
+        let mut common = 0usize;
+        while common < stack.len() && common < segs.len() && stack[common].seg == segs[common] {
+            common += 1;
+        }
+
+        while stack.len() > common {
+            let popped = stack.pop().unwrap();
+            if let Some(parent) = stack.last_mut() {
+                parent.file_count += popped.file_count;
+            }
+            out.push(DirSpan {
+                path: popped.path,
+                start: popped.start,
+                end: idx,
+                file_count: popped.file_count,
+            });
+        }
+
+        for &seg in &segs[common..] {
+            let full = match stack.last() {
+                Some(parent) => format!("{}/{seg}", parent.path),
+                None => seg.to_owned(),
+            };
+            stack.push(Frame {
+                seg: seg.to_owned(),
+                path: full,
+                start: idx,
+                file_count: 0,
+            });
+        }
+
+        if !is_empty_dir && let Some(leaf) = stack.last_mut() {
+            leaf.file_count += 1;
+        }
+    }
+
+    let end = paths.len();
+    while let Some(popped) = stack.pop() {
+        if let Some(parent) = stack.last_mut() {
+            parent.file_count += popped.file_count;
+        }
+        out.push(DirSpan {
+            path: popped.path,
+            start: popped.start,
+            end,
+            file_count: popped.file_count,
+        });
+    }
+
+    out
+}
+
+pub(crate) fn direct_children_in_slice(
+    slice: &[String],
+    dir: &str,
+    files_first: bool,
+    limit: usize,
+) -> (Vec<(String, bool)>, usize) {
+    let prefix = if dir.is_empty() {
+        String::new()
+    } else {
+        format!("{dir}/")
+    };
+    let mut subfolders: Vec<String> = Vec::new();
+    let mut files: Vec<String> = Vec::new();
+    let mut last_sub: Option<&str> = None;
+
+    for raw in slice {
+        let Some(rest) = raw.strip_prefix(&prefix) else {
+            continue;
+        };
+        if rest.is_empty() {
+            continue;
+        }
+        if let Some(slash) = rest.find('/') {
+            let name = &rest[..slash];
+            if !name.is_empty() && last_sub != Some(name) {
+                last_sub = Some(name);
+                subfolders.push(if prefix.is_empty() {
+                    name.to_owned()
+                } else {
+                    format!("{prefix}{name}")
+                });
+            }
+        } else {
+            files.push(raw.clone());
+        }
+    }
+
+    let total = subfolders.len() + files.len();
+    if limit == 0 {
+        return (Vec::new(), total);
+    }
+
+    let mut out = Vec::with_capacity(total.min(limit));
+    if files_first {
+        // Inline preview: prioritize direct files, but reserve up to 2 slots for subfolders
+        // when both files and subfolders exist so subdirectories remain discoverable.
+        let sub_reserve = if !files.is_empty() && !subfolders.is_empty() && total > limit {
+            subfolders.len().min(2).min(limit)
+        } else {
+            0
+        };
+        let file_cap = limit.saturating_sub(sub_reserve);
+        for f in files.into_iter().take(file_cap) {
+            out.push((f, false));
+        }
+        let rem = limit.saturating_sub(out.len());
+        for d in subfolders.into_iter().take(rem) {
+            out.push((d, true));
+        }
+    } else {
+        // Explicit folder browse (`dir/`): Explorer order (subfolders first, then files).
+        for d in subfolders.into_iter().take(limit) {
+            out.push((d, true));
+        }
+        let rem = limit.saturating_sub(out.len());
+        for f in files.into_iter().take(rem) {
+            out.push((f, false));
+        }
+    }
+    (out, total)
 }
 
 pub fn list_all(root: &Path) -> Result<PathList> {
@@ -658,6 +854,66 @@ mod tests {
                 "src2/c.rs".into(),
             ]),
             vec!["src".to_string(), "src2/c.rs".to_string()]
+        );
+    }
+
+    #[test]
+    fn dir_spans_and_direct_children_cover_nested_and_empty_dirs() {
+        let list = build(
+            [
+                ("src/a/one.rs", false),
+                ("src/a/two.rs", false),
+                ("src/empty", true),
+                ("src/lib.rs", false),
+                ("src/main.rs", false),
+                ("src2/x.rs", false),
+                ("README.md", false),
+            ]
+            .into_iter()
+            .map(|(p, d)| (p.to_string(), d))
+            .collect(),
+            false,
+        );
+        let dirs = list.dirs();
+        let find = |p: &str| dirs.iter().find(|d| d.path == p).cloned().unwrap();
+
+        let src_a = find("src/a");
+        assert_eq!(src_a.file_count, 2);
+        assert_eq!(
+            &list.paths[src_a.start..src_a.end],
+            ["src/a/one.rs", "src/a/two.rs"]
+        );
+
+        let src_empty = find("src/empty");
+        assert_eq!(src_empty.file_count, 0);
+        let (empty_children, empty_total) =
+            list.direct_children("src/empty", src_empty.start, src_empty.end, true, 10);
+        assert!(empty_children.is_empty());
+        assert_eq!(empty_total, 0);
+
+        let src = find("src");
+        assert_eq!(src.file_count, 4);
+        let (preview, total) = list.direct_children("src", src.start, src.end, true, 3);
+        assert_eq!(total, 4);
+        // files_first reserves slots for subfolders when truncated
+        assert_eq!(
+            preview,
+            vec![
+                ("src/lib.rs".into(), false),
+                ("src/a".into(), true),
+                ("src/empty".into(), true),
+            ]
+        );
+        let (browse, browse_total) = list.direct_children("src", src.start, src.end, false, 10);
+        assert_eq!(browse_total, 4);
+        assert_eq!(
+            browse,
+            vec![
+                ("src/a".into(), true),
+                ("src/empty".into(), true),
+                ("src/lib.rs".into(), false),
+                ("src/main.rs".into(), false),
+            ]
         );
     }
 }

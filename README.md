@@ -54,7 +54,7 @@ Coding agents write code fast across multiple branches and worktrees; reviewing 
 - **Syntax-highlighted viewer, editable diffs & in-place editor** — Powered by a virtualized Light-DOM viewport renderer backed by `@pierre/highlights` Wasm (`LiveTokenizer` flat token arrays, tokenizing only visible lines on demand) with switchable built-in light and dark syntax themes (Pierre, VS Code Light/Dark Modern, GitHub, One, Catppuccin, Tokyo Night, Vitesse, Dracula, Nord, Solarized, Gruvbox, Rosé Pine, and Everforest, configurable in **Settings → 外观** or the Command Palette), lazy-loaded `@pierre/diffs/edit` in-place file and diff editing, Git gutter change bars + `F7` hunk navigation in source view, `⌘+click` jump-to-definition / imports, `⌥+click` find all references, `@` in-file symbol outline (`⌘⇧O`), `path:line` & `@path#Lstart-Lend` agent reference copy, and jump history (`⌃-` / `⌃⇧-`).
 - **Conflict-safe saving & Hot Exit** — Edits never silently overwrite an agent's changes on disk; optional auto-save stops if the file changed externally, and unsaved drafts persist across restarts and `⌘Q` quit confirmation.
 - **Rich previews** — Rendered Markdown (GFM tables, task lists, footnotes, GitHub alerts, KaTeX math, Mermaid diagrams, and a collapsible table of contents), SVG/image previews with zoom controls, and PDFs.
-- **File tree ops, tabs & search** — Create, rename (`F2`), trash (`⌘⌫`), locate active file in tree, reopen closed tabs (`⌘⇧T`), quick open (`⌘P` / `⌘⇧O`), and cancellable ripgrep content search (`⌘⇧F`) with Rust-side path filtering (`*.tsx !test`), changed-files-only scope, and `F4`/`⇧F4` match stepping.
+- **File tree ops, tabs & search** — Create, rename (`F2`), trash (`⌘⌫`), locate active file in tree, reopen closed tabs (`⌘⇧T`), quick open (`⌘P` / `⌘⇧O`) with optimal fuzzy file & folder matching (matched folders automatically list their files underneath, trailing `/` or `Tab` browses inside folders, `⌘↵` reveals in Explorer, `@:` groups symbols, `#` searches commits), in-file find (`⌘F`) across code, diffs, and Markdown preview (shared history, selection seeding, Find in Selection `⌥⌘L`, overview ruler ticks, `⌘G`/`F3` stepping), and cancellable ripgrep content search (`⌘⇧F`) with Rust-side path filtering (`*.tsx !test`), changed-files-only scope, and `F4`/`⇧F4` match stepping.
 
 ### Read-Only Git History & Analysis
 - **Commit graph** — Ported VS Code swimlanes with incremental paged layout, passing-lane folding, `first-parent` merge folding, fork-point fading, and graph search (`@author`, `file:`, `branch:`, `#hash`).
@@ -99,11 +99,12 @@ Download `Alder_<version>_x64-setup.exe` (NSIS installer) from the [latest relea
 
 | Shortcut (macOS / Win) | Action |
 |---|---|
-| `⌘P` / `Ctrl+P` | Quick open (`file:42` line jump, `@` symbols, `>` commands, `#sha` commit) |
+| `⌘P` / `Ctrl+P` | Quick open files & folders (`dir/` browse, `Tab` enter folder, `⌘↵` reveal in tree, `file:42`, `@` / `@:` symbols, `>` commands, `#` commits) |
 | `⌘⇧O` / `Ctrl+Shift+O` | Go to symbol in current file |
 | `⌘⇧P` / `Ctrl+Shift+P` | Command palette |
 | `⌘⇧F` / `Ctrl+Shift+F` · `F4` / `⇧F4` | Search across all or changed files · Next / previous search hit |
-| `⌘F` / `Ctrl+F` · `⌃G` | Find in file or diff · Go to line |
+| `⌘F` · `⌘G` / `F3` · `⌘E` · `⌥⌘C/W/R/L` | Find in file / diff / Markdown preview · Next / prev match · Use selection · Toggle case / word / regex / selection |
+| `⌃G` | Go to line |
 | `⌘ + Click` · `⌥ + Click` · `⌃-` / `⌃⇧-` | Go to definition / import · Find all references · Jump back / forward |
 | `⌘⇧T` · `⌃Tab` / `⌘⌥←` `⌘⌥→` | Reopen closed tab · Switch editor tabs |
 | `⌘⇧L` / `Ctrl+Shift+L` | Pause or resume live updates |

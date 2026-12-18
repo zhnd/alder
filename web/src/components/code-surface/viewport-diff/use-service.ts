@@ -12,7 +12,7 @@ import {
 
 import { computeInlineDiff, type SpanRange } from "@/lib/syntax";
 
-import type { FindOptions } from "../find-bar/libs";
+import { useFindNavigation, useFindState } from "../find-bar/use-viewer-find";
 import { CHUNKED_DIRECT_THRESHOLD, remeasureVirtualizer, scrollToDirectRow, useBlockWindow } from "../use-block-window";
 import { useViewportTokenizer } from "../use-viewport-tokenizer";
 import {
@@ -30,7 +30,7 @@ import {
 } from "./libs";
 import type { DiffLineSelection, DiffSide, HunkExpansion, ViewportDiffProps } from "./types";
 
-const DEFAULT_FIND: FindOptions = { query: "", matchCase: false, wholeWord: false, regex: false };
+const EMPTY_NUMS: readonly number[] = Object.freeze([]);
 const SEPARATOR_HEIGHT = 28;
 const EMPTY_ANNOTATIONS: readonly { key: string; annotation: DiffLineAnnotation }[] = Object.freeze([]);
 const EMPTY_RUNS: readonly number[] = Object.freeze([]);
@@ -71,13 +71,11 @@ export function useService({
   // Local per-diff state resets automatically when `diff` identity changes across kept-mounted switches
   const [localExpanded, setLocalExpanded] = useState<Record<number, HunkExpansion>>({});
   const [selectSide, setSelectSide] = useState<DiffSide | null>(null);
-  const [activeMatchIdx, setActiveMatchIdx] = useState(0);
   const [diffFor, setDiffFor] = useState(diff);
   if (diffFor !== diff) {
     setDiffFor(diff);
     setLocalExpanded({});
     setSelectSide(null);
-    setActiveMatchIdx(0);
   }
   const activeExpanded = expandedHunks ?? localExpanded;
 
@@ -135,19 +133,27 @@ export function useService({
     setSelectSide(side);
   }, []);
 
-  // In-diff ⌘F search
-  const [findOpen, setFindOpen] = useState(false);
-  const [findFocusSeq, setFindFocusSeq] = useState(0);
-  const [findOptions, setFindOptions] = useState<FindOptions>(DEFAULT_FIND);
-
+  // In-diff ⌘F search (shared query/flags/history, selection seeding, Find in Selection, overview ruler)
+  const hasSelection = selection !== null;
+  const find = useFindState(diff, scrollEl, hasSelection);
+  const findSel = useMemo(
+    () =>
+      find.inSelection && selection
+        ? { start: selection.start, end: selection.end, side: (selection.side ?? "additions") as DiffSide }
+        : null,
+    [find.inSelection, selection],
+  );
   const findResults = useMemo(
     () =>
-      findOpen && findOptions.query ? findInDiffRows(rows, oldTokenizer.lines, newTokenizer.lines, findOptions) : null,
-    [findOpen, findOptions, rows, oldTokenizer, newTokenizer],
+      find.open && find.options.query
+        ? findInDiffRows(rows, oldTokenizer.lines, newTokenizer.lines, find.options, findSel)
+        : null,
+    [find.open, find.options, rows, oldTokenizer, newTokenizer, findSel],
   );
-  const matchCount = findResults?.matches.length ?? 0;
-  const clampedMatchIdx = matchCount > 0 ? ((activeMatchIdx % matchCount) + matchCount) % matchCount : 0;
-  const activeMatch = findResults && matchCount > 0 ? findResults.matches[clampedMatchIdx] : null;
+  const matchRows = useMemo(
+    () => (findResults ? findResults.matches.map((m) => m.rowIndex) : EMPTY_NUMS),
+    [findResults],
+  );
 
   const fixedRowHeights = useMemo(
     () =>
@@ -179,23 +185,29 @@ export function useService({
     if (virtualDynamic) remeasureVirtualizer(virtualizer, scrollEl);
   }, [virtualDynamic, diff, rows, wrap, lineHeight, diffStyle, hasAnnotations, scrollEl]);
 
+  const blockScrollToIndex = blockWindow?.scrollToIndex;
   const scrollToRowIndex = useCallback(
     (idx: number, align: "start" | "center" | "auto" = "center") => {
       if (directMode) {
         scrollToDirectRow(scrollEl, idx, align);
-      } else if (blockWindow) {
-        blockWindow.scrollToIndex(idx, align);
+      } else if (blockScrollToIndex) {
+        blockScrollToIndex(idx, align);
       } else {
         virtualizer.scrollToIndex(idx, { align });
       }
     },
-    [directMode, scrollEl, blockWindow, virtualizer],
+    [directMode, scrollEl, blockScrollToIndex, virtualizer],
   );
 
-  useEffect(() => {
-    if (!activeMatch) return;
-    scrollToRowIndex(activeMatch.rowIndex, "center");
-  }, [activeMatch, scrollToRowIndex]);
+  const findNav = useFindNavigation({
+    state: find,
+    matchRows,
+    totalRows: rows.length,
+    scrollEl,
+    lineHeight,
+    scrollToRow: scrollToRowIndex,
+  });
+  const activeMatch = findResults && findNav.matchCount > 0 ? findResults.matches[findNav.activeIndex] : null;
 
   // Deferred scroll target when jumping to a line that had to be unfolded first
   const pendingScroll = useRef<{ lineNumber: number; side: DiffSide; align: "start" | "center" | "auto" } | null>(null);
@@ -230,12 +242,11 @@ export function useService({
         setLocalSelection(null);
       },
       openSearch: () => {
-        setFindOpen(true);
-        setFindFocusSeq((n) => n + 1);
+        find.openSearch();
       },
       expandHunk,
     }),
-    [rows, scrollToRowIndex, onLineSelected, expandHunk],
+    [rows, scrollToRowIndex, onLineSelected, expandHunk, find.openSearch],
   );
 
   // React Compiler rule: drain virtualizer outputs inside hook
@@ -476,19 +487,6 @@ export function useService({
     [onCellMouseDown],
   );
 
-  const onFindChange = (next: FindOptions) => {
-    setFindOptions(next);
-    setActiveMatchIdx(0);
-  };
-  const onFindStep = (delta: 1 | -1) => {
-    if (matchCount === 0) return;
-    setActiveMatchIdx((i) => (i + delta + matchCount) % matchCount);
-  };
-  const onFindClose = () => {
-    setFindOpen(false);
-    scrollEl?.focus();
-  };
-
   // Horizontal content width computed once per file so unwrapped lines never jitter width while scrolling
   const stableMaxChars = Math.max(oldTokenizer.maxLineLength, newTokenizer.maxLineLength);
   const contentMinWidth = computeDiffMinWidth(wrap, diffStyle, stableMaxChars, digits);
@@ -513,15 +511,23 @@ export function useService({
     onContainerClick,
     onContainerMouseDown,
     enableGutterUtility: !!enableGutterUtility,
-    findOpen,
-    findFocusSeq,
-    findOptions,
-    matchCount,
-    activeMatchIdx: clampedMatchIdx,
+    findOpen: find.open,
+    findFocusSeq: find.focusSeq,
+    findOptions: find.options,
+    findHistory: find.history,
+    findHasSelection: find.hasSelection,
+    findInSelection: find.inSelection,
+    matchCount: findNav.matchCount,
+    activeMatchIdx: findNav.activeIndex,
     invalidRegex: findResults?.invalidRegex ?? false,
+    regexError: findResults?.regexError ?? null,
     truncated: findResults?.truncated ?? false,
-    onFindChange,
-    onFindStep,
-    onFindClose,
+    overviewTicks: findNav.overviewTicks,
+    onFindChange: find.onChange,
+    onFindCommitHistory: find.onCommitHistory,
+    onFindToggleInSelection: find.onToggleInSelection,
+    onFindStep: findNav.onStep,
+    onFindJump: findNav.onJumpToMatch,
+    onFindClose: find.onClose,
   };
 }

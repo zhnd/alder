@@ -6,7 +6,7 @@ import { memo, type ReactNode } from "react";
 import type { SpanRange } from "@/lib/syntax";
 import { cn } from "@/lib/utils";
 
-import { FindBar } from "../find-bar";
+import { FindBar, FindOverviewRuler } from "../find-bar";
 import { SeparatorBar } from "../separator-bar";
 import { SyntaxLine } from "../syntax-line";
 import { DIRECT_CHUNK_SIZE } from "../use-block-window";
@@ -446,12 +446,20 @@ export function ViewportDiff(props: ViewportDiffProps) {
     findOpen,
     findFocusSeq,
     findOptions,
+    findHistory,
+    findHasSelection,
+    findInSelection,
     matchCount,
     activeMatchIdx,
     invalidRegex,
+    regexError,
     truncated,
+    overviewTicks,
     onFindChange,
+    onFindCommitHistory,
+    onFindToggleInSelection,
     onFindStep,
+    onFindJump,
     onFindClose,
   } = useService(props);
 
@@ -549,12 +557,19 @@ export function ViewportDiff(props: ViewportDiffProps) {
         matchCount={matchCount}
         activeIndex={activeMatchIdx}
         invalidRegex={invalidRegex}
+        regexError={regexError}
         truncated={truncated}
+        hasSelection={findHasSelection}
+        inSelection={findInSelection}
+        onToggleInSelection={onFindToggleInSelection}
+        history={findHistory}
+        onCommitHistory={onFindCommitHistory}
         onChange={onFindChange}
         onStep={onFindStep}
         onClose={onFindClose}
         focusSeq={findFocusSeq}
       />
+      <FindOverviewRuler ticks={overviewTicks} onJump={onFindJump} />
       {/* biome-ignore lint/a11y/useKeyWithClickEvents: delegated clicks handle comment button, line selection, and Cmd+click token jump */}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: delegated diff scroll surface */}
       <div

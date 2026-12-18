@@ -105,6 +105,7 @@ export function findInMultiRows(
   matches: MultiFindMatch[];
   byRowSide: Map<string, SpanRange[]>;
   invalidRegex: boolean;
+  regexError: string | null;
   truncated: boolean;
 } {
   const entries: { rowIndex: number; side: DiffSide; text: string }[] = [];
@@ -154,7 +155,13 @@ export function findInMultiRows(
     }
     list.push([m.start, m.end]);
   }
-  return { matches, byRowSide, invalidRegex: res.invalidRegex, truncated: res.truncated };
+  return {
+    matches,
+    byRowSide,
+    invalidRegex: res.invalidRegex,
+    regexError: res.regexError,
+    truncated: res.truncated,
+  };
 }
 
 /** Identify the sticky file header bar to display when virtualized scrolling sits inside a file's diff rows. */

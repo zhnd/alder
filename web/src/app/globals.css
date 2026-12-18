@@ -660,13 +660,30 @@ html[data-platform="macos"] .title-bar {
   border-radius: 2px;
 }
 .alder-search-hit {
-  background-color: rgb(250 204 21 / 0.32);
+  background-color: rgb(234 179 8 / 0.28);
+  box-shadow: inset 0 0 0 1px rgb(202 138 4 / 0.25);
   border-radius: 2px;
 }
 .alder-search-current {
-  background-color: rgb(249 115 22 / 0.55);
-  outline: 1px solid rgb(249 115 22 / 0.85);
+  background-color: rgb(249 115 22 / 0.42);
+  box-shadow: inset 0 0 0 1px rgb(234 88 12 / 0.85);
   border-radius: 2px;
+}
+.dark .alder-search-hit {
+  background-color: rgb(234 179 8 / 0.22);
+  box-shadow: inset 0 0 0 1px rgb(250 204 21 / 0.28);
+}
+.dark .alder-search-current {
+  background-color: rgb(249 115 22 / 0.45);
+  box-shadow: inset 0 0 0 1px rgb(251 146 60 / 0.9);
+}
+
+/* Markdown preview CSS Custom Highlights (WebKit / Safari 17.2+) */
+::highlight(alder-md-find) {
+  background-color: rgb(234 179 8 / 0.3);
+}
+::highlight(alder-md-find-current) {
+  background-color: rgb(249 115 22 / 0.5);
 }
 
 /* Git gutter change bars in source view (linear-gradient avoids WebKit inset box-shadow hairline bleed) */

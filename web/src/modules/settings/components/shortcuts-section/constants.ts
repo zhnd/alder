@@ -16,12 +16,14 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
   {
     title: "导航与查找",
     items: [
-      { label: "快速打开文件（:行号 / @符号 / >命令 / #提交号）", keys: ["⌘", "P"] },
+      { label: "快速打开文件与文件夹（/ 浏览目录 · Tab 进入目录 · ⌘↵ 定位）", keys: ["⌘", "P"] },
       { label: "打开命令面板", keys: ["⌘", "⇧", "P"] },
-      { label: "转到当前文件中的符号", keys: ["⌘", "⇧", "O"] },
+      { label: "转到当前文件中的符号（@: 按类型分组）", keys: ["⌘", "⇧", "O"] },
       { label: "全局内容搜索", keys: ["⌘", "⇧", "F"] },
       { label: "下一个 / 上一个搜索命中", keys: ["F4"], alt: ["⇧", "F4"] },
-      { label: "在当前文件或 Diff 中查找", keys: ["⌘", "F"] },
+      { label: "在当前文件、Diff 或 Markdown 预览中查找", keys: ["⌘", "F"] },
+      { label: "查找下一个 / 上一个匹配项（支持 ⌘E 填入选中文本）", keys: ["⌘", "G"], alt: ["F3"] },
+      { label: "切换查找选项（大小写 / 全字 / 正则 / 选中行）", keys: ["⌥", "⌘", "C/W/R/L"] },
       { label: "跳到指定行", keys: ["⌃", "G"] },
       { label: "跳到定义 / 查找所有引用", keys: ["⌘", "点击"], alt: ["⌥", "点击"] },
       { label: "跳转历史后退 / 前进", keys: ["⌃", "-"], alt: ["⌃", "⇧", "-"] },

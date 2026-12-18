@@ -4,7 +4,7 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 
-import { FindBar } from "../find-bar";
+import { FindBar, FindOverviewRuler } from "../find-bar";
 import { SeparatorBar } from "../separator-bar";
 import { SyntaxLine } from "../syntax-line";
 import type { ViewportMultiDiffProps } from "./types";
@@ -39,12 +39,17 @@ export function ViewportMultiDiff(props: ViewportMultiDiffProps) {
     findOpen,
     findFocusSeq,
     findOptions,
+    findHistory,
     matchCount,
     activeMatchIdx,
     invalidRegex,
+    regexError,
     truncated,
+    overviewTicks,
     onFindChange,
+    onFindCommitHistory,
     onFindStep,
+    onFindJump,
     onFindClose,
   } = useService(props);
 
@@ -56,12 +61,16 @@ export function ViewportMultiDiff(props: ViewportMultiDiffProps) {
         matchCount={matchCount}
         activeIndex={activeMatchIdx}
         invalidRegex={invalidRegex}
+        regexError={regexError}
         truncated={truncated}
+        history={findHistory}
+        onCommitHistory={onFindCommitHistory}
         onChange={onFindChange}
         onStep={onFindStep}
         onClose={onFindClose}
         focusSeq={findFocusSeq}
       />
+      <FindOverviewRuler ticks={overviewTicks} onJump={onFindJump} />
       {stickyFile && (
         <button
           type="button"

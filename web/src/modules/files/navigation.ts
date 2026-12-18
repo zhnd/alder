@@ -5,6 +5,7 @@ import { useCallback, useMemo } from "react";
 import { create } from "zustand";
 
 import { useLocationParam, useNavigate } from "@/lib/state/location";
+import { useSideBar } from "@/modules/workbench/side-bar-store";
 
 /**
  * The files view's location: `path` (the open file), `line` (`10` or `10-20`),
@@ -75,15 +76,17 @@ export const useRevealStore = create<RevealStore>()((set, get) => ({
   reveal: (dir) => set({ target: { dir, n: (get().target?.n ?? 0) + 1 } }),
 }));
 
-/** Reveal a folder in the explorer, switching to it. */
+/** Reveal a folder (or file) in the explorer, ensuring the sidebar is visible and switching to `/`. */
 export function useRevealInExplorer() {
   const navigate = useNavigate();
   const reveal = useRevealStore((s) => s.reveal);
+  const showSideBar = useSideBar((s) => s.show);
   return useCallback(
     (dir: string) => {
+      showSideBar();
       reveal(dir);
       navigate({}, "/");
     },
-    [navigate, reveal],
+    [navigate, reveal, showSideBar],
   );
 }

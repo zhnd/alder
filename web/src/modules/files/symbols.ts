@@ -192,29 +192,45 @@ export function extractSymbols(content: string, path: string): FileSymbol[] {
 
 const CONTROL_KEYWORDS = new Set(["if", "for", "while", "switch", "catch", "else", "return", "new", "typeof"]);
 
-/** Filter and rank symbols by case-insensitive prefix / substring / subsequence match. */
-export function filterSymbols(symbols: FileSymbol[], rawQuery: string): FileSymbol[] {
+export type SymbolHit = {
+  symbol: FileSymbol;
+  positions: number[];
+};
+
+/** Filter and rank symbols by case-insensitive prefix / substring / subsequence match with highlight positions. */
+export function filterSymbolsWithMatch(symbols: FileSymbol[], rawQuery: string): SymbolHit[] {
   const q = rawQuery.trim().toLowerCase();
-  if (!q) return symbols;
-  const scored: { s: FileSymbol; score: number }[] = [];
-  for (const s of symbols) {
-    const name = s.name.toLowerCase();
+  if (!q) return symbols.map((symbol) => ({ symbol, positions: [] }));
+  const scored: { symbol: FileSymbol; positions: number[]; score: number }[] = [];
+  for (const symbol of symbols) {
+    const name = symbol.name.toLowerCase();
     if (name === q) {
-      scored.push({ s, score: 1000 });
+      scored.push({ symbol, positions: Array.from({ length: q.length }, (_, i) => i), score: 1000 });
     } else if (name.startsWith(q)) {
-      scored.push({ s, score: 500 - name.length });
+      scored.push({ symbol, positions: Array.from({ length: q.length }, (_, i) => i), score: 500 - name.length });
     } else {
       const idx = name.indexOf(q);
       if (idx >= 0) {
-        scored.push({ s, score: 300 - idx });
+        scored.push({ symbol, positions: Array.from({ length: q.length }, (_, i) => idx + i), score: 300 - idx });
       } else {
         // Subsequence match
+        const pos: number[] = [];
         let qi = 0;
-        for (let i = 0; i < name.length && qi < q.length; i++) if (name[i] === q[qi]) qi++;
-        if (qi === q.length) scored.push({ s, score: 100 - name.length });
+        for (let i = 0; i < name.length && qi < q.length; i++) {
+          if (name[i] === q[qi]) {
+            pos.push(i);
+            qi++;
+          }
+        }
+        if (qi === q.length) scored.push({ symbol, positions: pos, score: 100 - name.length });
       }
     }
   }
-  scored.sort((a, b) => b.score - a.score || a.s.line - b.s.line);
-  return scored.map((x) => x.s);
+  scored.sort((a, b) => b.score - a.score || a.symbol.line - b.symbol.line);
+  return scored.map(({ symbol, positions }) => ({ symbol, positions }));
+}
+
+/** Filter and rank symbols by case-insensitive prefix / substring / subsequence match. */
+export function filterSymbols(symbols: FileSymbol[], rawQuery: string): FileSymbol[] {
+  return filterSymbolsWithMatch(symbols, rawQuery).map((h) => h.symbol);
 }

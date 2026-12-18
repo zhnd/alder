@@ -8,6 +8,7 @@ import rehypeSlug from "rehype-slug";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 
+import { FindBar } from "@/components/code-surface/find-bar";
 import { cn } from "@/lib/utils";
 
 import { CodeBlock } from "../code-block";
@@ -30,8 +31,8 @@ const REHYPE = [[rehypeSlug, { prefix: "md-" }], rehypeKatex] as const;
  */
 export function MarkdownPreview(props: Props) {
   const {
-    scrollRef,
-    articleRef,
+    setScrollEl,
+    setArticleEl,
     headings,
     minLevel,
     activeId,
@@ -40,11 +41,44 @@ export function MarkdownPreview(props: Props) {
     linkProps,
     frontMatter,
     body,
+    find,
   } = useService(props);
   return (
-    <div className="@container flex min-h-0 flex-1">
-      <div ref={scrollRef} className="min-h-0 min-w-0 flex-1 overflow-y-auto" data-md-scroll>
-        <article ref={articleRef} className="md-preview mx-auto max-w-[52rem] px-10 py-8">
+    <div className="@container relative flex min-h-0 flex-1">
+      <FindBar
+        open={find.open}
+        options={find.options}
+        matchCount={find.matchCount}
+        activeIndex={find.activeIndex}
+        invalidRegex={find.invalidRegex}
+        regexError={find.regexError}
+        truncated={find.truncated}
+        history={find.history}
+        onCommitHistory={find.onCommitHistory}
+        onChange={find.onChange}
+        onStep={find.onStep}
+        onClose={find.onClose}
+        focusSeq={find.focusSeq}
+      />
+      <div
+        ref={setScrollEl}
+        tabIndex={-1}
+        className="relative min-h-0 min-w-0 flex-1 overflow-y-auto outline-none"
+        data-md-scroll
+      >
+        {find.fallbackRects.length > 0 && (
+          <div className="pointer-events-none absolute inset-0 z-10" aria-hidden>
+            {find.fallbackRects.map((r, idx) => (
+              <span
+                // biome-ignore lint/suspicious/noArrayIndexKey: transient per-match client rects
+                key={idx}
+                className="alder-search-current absolute"
+                style={{ top: r.top, left: r.left, width: r.width, height: r.height }}
+              />
+            ))}
+          </div>
+        )}
+        <article ref={setArticleEl} className="md-preview mx-auto max-w-[52rem] px-10 py-8">
           {frontMatter && <pre className="md-front-matter">{frontMatter}</pre>}
           <ReactMarkdown
             remarkPlugins={REMARK}

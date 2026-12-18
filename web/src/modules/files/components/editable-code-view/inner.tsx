@@ -34,7 +34,7 @@ i18n.set({
     noSearchResults: "无结果",
     searching: "查找中…",
     searchResultCount: "{count} 个结果",
-    searchResultPosition: "第 {index} 项，共 {count} 项",
+    searchResultPosition: "{index} / {count}",
     matchCase: "区分大小写",
     wholeWord: "全字匹配",
     regularExpression: "使用正则表达式",

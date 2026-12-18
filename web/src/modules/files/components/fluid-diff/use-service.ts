@@ -63,10 +63,22 @@ export function useService({ worktree, path, oldName, diff, only, at, target, li
   );
 
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
-  // ⌘F: the new column's search
-  useFindShortcut(only ? handles[only] : handles.new, container);
   const [left, setLeft] = useState<HTMLDivElement | null>(null);
   const [right, setRight] = useState<HTMLDivElement | null>(null);
+  // ⌘F: target whichever column currently holds focus or a text selection, defaulting to the new column
+  const findHandle = useRef<{ openSearch: () => void }>(null);
+  findHandle.current = {
+    openSearch: () => {
+      if (only) {
+        handles[only].current?.openSearch();
+        return;
+      }
+      const selNode = window.getSelection()?.anchorNode ?? null;
+      const inLeft = !!left && ((selNode !== null && left.contains(selNode)) || left.contains(document.activeElement));
+      (inLeft ? handles.old : handles.new).current?.openSearch();
+    },
+  };
+  useFindShortcut(findHandle, container);
 
   // where each column's lines are (direct O(1) virtualizer measurements)
   // biome-ignore lint/correctness/useExhaustiveDependencies: handles are refs; layout props invalidate cached rulers

@@ -4,14 +4,14 @@ import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState 
 
 import { computeInlineDiff, type SpanRange, ViewportTokenizer } from "@/lib/syntax";
 
-import type { FindOptions } from "../find-bar/libs";
+import { useFindNavigation, useFindState } from "../find-bar/use-viewer-find";
 import { remeasureVirtualizer, scrollToDirectRow } from "../use-block-window";
 import { applyHunkExpansion, EXPANSION_STEP } from "../viewport-diff/libs";
 import type { DiffSide, HunkExpansion } from "../viewport-diff/types";
 import { buildMultiRows, collectMaxLineByFile, computeMultiMinWidth, findInMultiRows, findStickyFile } from "./libs";
 import type { ViewportMultiDiffProps } from "./types";
 
-const DEFAULT_FIND: FindOptions = { query: "", matchCase: false, wholeWord: false, regex: false };
+const EMPTY_NUMS: readonly number[] = Object.freeze([]);
 const EMPTY_RUNS: readonly number[] = Object.freeze([]);
 const HEADER_ESTIMATE = 180;
 const FILE_HEADER_HEIGHT = 36;
@@ -176,19 +176,15 @@ export function useService({
   }, []);
 
   // In-commit ⌘F search across currently expanded diff rows
-  const [findOpen, setFindOpen] = useState(false);
-  const [findFocusSeq, setFindFocusSeq] = useState(0);
-  const [findOptions, setFindOptions] = useState<FindOptions>(DEFAULT_FIND);
-  const [activeMatchIdx, setActiveMatchIdx] = useState(0);
-
+  const find = useFindState(files, scrollEl, false);
   const findResults = useMemo(
-    () => (findOpen && findOptions.query ? findInMultiRows(rows, effectiveFiles, findOptions) : null),
-    [findOpen, findOptions, rows, effectiveFiles],
+    () => (find.open && find.options.query ? findInMultiRows(rows, effectiveFiles, find.options) : null),
+    [find.open, find.options, rows, effectiveFiles],
   );
-
-  const matchCount = findResults?.matches.length ?? 0;
-  const clampedMatchIdx = matchCount > 0 ? ((activeMatchIdx % matchCount) + matchCount) % matchCount : 0;
-  const activeMatch = findResults && matchCount > 0 ? findResults.matches[clampedMatchIdx] : null;
+  const matchRows = useMemo(
+    () => (findResults ? findResults.matches.map((m) => m.rowIndex) : EMPTY_NUMS),
+    [findResults],
+  );
 
   const directMode = rows.length <= MULTI_DIRECT_THRESHOLD && effectiveFiles.length <= MAX_TOKENIZER_FILES;
 
@@ -213,11 +209,23 @@ export function useService({
     if (!directMode) remeasureVirtualizer(virtualizer, scrollEl);
   }, [directMode, files, rows, wrap, lineHeight, diffStyle, scrollEl]);
 
-  useEffect(() => {
-    if (!activeMatch) return;
-    if (directMode) scrollToDirectRow(scrollEl, activeMatch.rowIndex, "center");
-    else virtualizer.scrollToIndex(activeMatch.rowIndex, { align: "center" });
-  }, [activeMatch, directMode, scrollEl, virtualizer]);
+  const scrollToRowIndex = useCallback(
+    (idx: number, align: "start" | "center" | "auto" = "center") => {
+      if (directMode) scrollToDirectRow(scrollEl, idx, align);
+      else virtualizer.scrollToIndex(idx, { align });
+    },
+    [directMode, scrollEl, virtualizer],
+  );
+
+  const findNav = useFindNavigation({
+    state: find,
+    matchRows,
+    totalRows: rows.length,
+    scrollEl,
+    lineHeight,
+    scrollToRow: scrollToRowIndex,
+  });
+  const activeMatch = findResults && findNav.matchCount > 0 ? findResults.matches[findNav.activeIndex] : null;
 
   useImperativeHandle(
     handleRef,
@@ -228,17 +236,15 @@ export function useService({
         const idx = fileHeaderRow.get(path);
         if (idx !== undefined) {
           requestAnimationFrame(() => {
-            if (directMode) scrollToDirectRow(scrollEl, idx, "start");
-            else virtualizer.scrollToIndex(idx, { align: "start" });
+            scrollToRowIndex(idx, "start");
           });
         }
       },
       openSearch: () => {
-        setFindOpen(true);
-        setFindFocusSeq((n) => n + 1);
+        find.openSearch();
       },
     }),
-    [defaultCollapsed, fileHeaderRow, directMode, scrollEl, virtualizer],
+    [defaultCollapsed, fileHeaderRow, scrollToRowIndex, find.openSearch],
   );
 
   // React Compiler rule: drain virtualizer outputs inside hook
@@ -403,19 +409,6 @@ export function useService({
     };
   });
 
-  const onFindChange = (next: FindOptions) => {
-    setFindOptions(next);
-    setActiveMatchIdx(0);
-  };
-  const onFindStep = (delta: 1 | -1) => {
-    if (matchCount === 0) return;
-    setActiveMatchIdx((i) => (i + delta + matchCount) % matchCount);
-  };
-  const onFindClose = () => {
-    setFindOpen(false);
-    scrollEl?.focus();
-  };
-
   const stableMaxChars = Math.max(maxCharsHighWater, maxRowChars);
   if (maxRowChars > maxCharsHighWater) {
     setMaxCharsHighWater(maxRowChars);
@@ -437,15 +430,20 @@ export function useService({
     measureRow,
     toggleFile,
     expandHunk,
-    findOpen,
-    findFocusSeq,
-    findOptions,
-    matchCount,
-    activeMatchIdx: clampedMatchIdx,
+    findOpen: find.open,
+    findFocusSeq: find.focusSeq,
+    findOptions: find.options,
+    findHistory: find.history,
+    matchCount: findNav.matchCount,
+    activeMatchIdx: findNav.activeIndex,
     invalidRegex: findResults?.invalidRegex ?? false,
+    regexError: findResults?.regexError ?? null,
     truncated: findResults?.truncated ?? false,
-    onFindChange,
-    onFindStep,
-    onFindClose,
+    overviewTicks: findNav.overviewTicks,
+    onFindChange: find.onChange,
+    onFindCommitHistory: find.onCommitHistory,
+    onFindStep: findNav.onStep,
+    onFindJump: findNav.onJumpToMatch,
+    onFindClose: find.onClose,
   };
 }

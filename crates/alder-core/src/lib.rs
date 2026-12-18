@@ -196,7 +196,7 @@ impl Alder {
         Ok(fresh)
     }
 
-    /// Fuzzy-search non-directory paths in the cached `PathList` without
+    /// Fuzzy-search files and folders in the cached `PathList` without
     /// sending the entire path list to the webview.
     pub fn fuzzy_paths(
         &self,
@@ -205,7 +205,7 @@ impl Alder {
         limit: usize,
     ) -> Result<fuzzy::FuzzyPathResult> {
         let list = self.all_paths(root)?;
-        Ok(fuzzy::filter_paths(&list.paths, query, limit))
+        Ok(fuzzy::filter_path_list(&list, query, limit))
     }
 
     /// Changes against HEAD; none in a plain folder.

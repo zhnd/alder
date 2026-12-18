@@ -19,6 +19,7 @@ import { useIsGit, useOpenWorktree } from "@/modules/workbench/worktree";
 
 import { useEditorStore } from "./editor-store";
 import { useQuickOpenStore } from "./quick-open-store";
+import { openActiveFind } from "./viewer";
 
 /** Commands about git, left out in a plain folder (not a repository). */
 const GIT_COMMANDS = new Set(["view-changes", "view-git", "first-parent", "blame"]);
@@ -104,6 +105,19 @@ export function useCommands(): Command[] {
     { id: "view-changes", label: "转到：改动", keywords: "changes review diff", keys: "⌃⇧G", run: view("/changes") },
     { id: "view-search", label: "转到：搜索内容", keywords: "search grep find", keys: "⌘⇧F", run: view("/search") },
     { id: "view-git", label: "转到：提交图", keywords: "git graph log history", keys: "⌘⇧H", run: view("/git") },
+    {
+      id: "find-in-file",
+      label: "在当前文件中查找",
+      keywords: "find search file ⌘f",
+      keys: "⌘F",
+      run: () => window.setTimeout(openActiveFind, 0),
+    },
+    {
+      id: "browse-root",
+      label: "浏览工作区目录文件",
+      keywords: "browse folder directory root /",
+      run: () => showQuickOpen("/"),
+    },
     {
       id: "goto-symbol",
       label: "转到：文件中的符号",
@@ -214,11 +228,30 @@ export function useCommands(): Command[] {
   return visible.map((c) => (c.keys ? { ...c, keys: platformKeys(c.keys) } : c));
 }
 
+export type CommandHit = { command: Command; positions: number[] };
+
+/** Commands whose label or keywords hold every word of the query (any case), with label match positions. */
+export function filterCommandsWithMatch(commands: Command[], query: string): CommandHit[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return commands.map((command) => ({ command, positions: [] }));
+  const out: CommandHit[] = [];
+  for (const command of commands) {
+    const labelLower = command.label.toLowerCase();
+    const hay = `${labelLower} ${(command.keywords ?? "").toLowerCase()}`;
+    if (!words.every((w) => hay.includes(w))) continue;
+    const pos = new Set<number>();
+    for (const w of words) {
+      const idx = labelLower.indexOf(w);
+      if (idx >= 0) {
+        for (let i = idx; i < idx + w.length; i++) pos.add(i);
+      }
+    }
+    out.push({ command, positions: [...pos].sort((a, b) => a - b) });
+  }
+  return out;
+}
+
 /** Commands whose label or keywords hold every word of the query (any case). */
 export function filterCommands(commands: Command[], query: string) {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  return commands.filter((c) => {
-    const hay = `${c.label} ${c.keywords ?? ""}`.toLowerCase();
-    return words.every((w) => hay.includes(w));
-  });
+  return filterCommandsWithMatch(commands, query).map((h) => h.command);
 }

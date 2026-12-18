@@ -5,7 +5,7 @@ import { memo, type ReactNode } from "react";
 import type { SpanRange } from "@/lib/syntax";
 import { cn } from "@/lib/utils";
 
-import { FindBar } from "../find-bar";
+import { FindBar, FindOverviewRuler } from "../find-bar";
 import { SyntaxLine } from "../syntax-line";
 import { DIRECT_CHUNK_SIZE } from "../use-block-window";
 import { computeGutterWidth } from "./libs";
@@ -157,12 +157,20 @@ export function ViewportCode(props: ViewportCodeProps) {
     findOpen,
     findFocusSeq,
     findOptions,
+    findHistory,
+    findHasSelection,
+    findInSelection,
     matchCount,
     activeMatchIdx,
     invalidRegex,
+    regexError,
     truncated,
+    overviewTicks,
     onFindChange,
+    onFindCommitHistory,
+    onFindToggleInSelection,
     onFindStep,
+    onFindJump,
     onFindClose,
   } = useService(props);
 
@@ -174,12 +182,19 @@ export function ViewportCode(props: ViewportCodeProps) {
         matchCount={matchCount}
         activeIndex={activeMatchIdx}
         invalidRegex={invalidRegex}
+        regexError={regexError}
         truncated={truncated}
+        hasSelection={findHasSelection}
+        inSelection={findInSelection}
+        onToggleInSelection={onFindToggleInSelection}
+        history={findHistory}
+        onCommitHistory={onFindCommitHistory}
         onChange={onFindChange}
         onStep={onFindStep}
         onClose={onFindClose}
         focusSeq={findFocusSeq}
       />
+      <FindOverviewRuler ticks={overviewTicks} onJump={onFindJump} />
       {/* biome-ignore lint/a11y/useKeyWithClickEvents: delegated clicks activate inline edit, comments, line selection, or token navigation */}
       {/* biome-ignore lint/a11y/useKeyWithMouseEvents: pointer-only inline blame hover delegation */}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: delegated code surface click and blame hover container */}

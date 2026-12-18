@@ -9,13 +9,14 @@ import {
   useState,
 } from "react";
 
-import { type FindOptions, findInLines } from "../find-bar/libs";
+import { findInLines } from "../find-bar/libs";
+import { useFindNavigation, useFindState } from "../find-bar/use-viewer-find";
 import { CHUNKED_DIRECT_THRESHOLD, remeasureVirtualizer, scrollToDirectRow, useBlockWindow } from "../use-block-window";
 import { useViewportTokenizer } from "../use-viewport-tokenizer";
 import { computeCodeCommentRange, computeCodeMetrics, computeNextCodeSelection } from "./libs";
 import type { LineSelection, ViewportCodeProps } from "./types";
 
-const DEFAULT_FIND: FindOptions = { query: "", matchCase: false, wholeWord: false, regex: false };
+const EMPTY_NUMS: readonly number[] = Object.freeze([]);
 
 export function useService({
   code,
@@ -51,26 +52,24 @@ export function useService({
   const selection = selectedLines !== undefined ? selectedLines : localSelection;
   const anchorLine = useRef<{ path: string; line: number } | null>(null);
 
-  // In-file ⌘F search
-  const [findOpen, setFindOpen] = useState(false);
-  const [findFocusSeq, setFindFocusSeq] = useState(0);
-  const [findOptions, setFindOptions] = useState<FindOptions>(DEFAULT_FIND);
-  const [activeMatchIdx, setActiveMatchIdx] = useState(0);
-
-  // Reset per-file search cursor when ViewportCode stays mounted across file switches
-  const [pathFor, setPathFor] = useState(path);
-  if (pathFor !== path) {
-    setPathFor(path);
-    setActiveMatchIdx(0);
-  }
-
-  const findResults = useMemo(
-    () => (findOpen && findOptions.query ? findInLines(tokenizer.lines, findOptions) : null),
-    [findOpen, findOptions, tokenizer.lines],
+  // In-file ⌘F search (shared query/flags/history, selection seeding, Find in Selection, overview ruler)
+  const hasSelection = selection !== null;
+  const find = useFindState(path, scrollEl, hasSelection);
+  const findLineRange = useMemo(
+    () =>
+      find.inSelection && selection
+        ? { start: Math.min(selection.start, selection.end) - 1, end: Math.max(selection.start, selection.end) - 1 }
+        : null,
+    [find.inSelection, selection],
   );
-  const matchCount = findResults?.matches.length ?? 0;
-  const clampedMatchIdx = matchCount > 0 ? ((activeMatchIdx % matchCount) + matchCount) % matchCount : 0;
-  const activeMatch = findResults && matchCount > 0 ? findResults.matches[clampedMatchIdx] : null;
+  const findResults = useMemo(
+    () => (find.open && find.options.query ? findInLines(tokenizer.lines, find.options, findLineRange) : null),
+    [find.open, find.options, tokenizer.lines, findLineRange],
+  );
+  const matchRows = useMemo(
+    () => (findResults ? findResults.matches.map((m) => m.lineIndex) : EMPTY_NUMS),
+    [findResults],
+  );
 
   const hasAnnotations = !!annotatedLines && annotatedLines.size > 0;
   const dynamicHeight = wrap || hasAnnotations;
@@ -105,23 +104,29 @@ export function useService({
     if (virtualDynamic) remeasureVirtualizer(virtualizer, scrollEl);
   }, [virtualDynamic, path, code, wrap, lineHeight, hasAnnotations, scrollEl]);
 
+  const blockScrollToIndex = blockWindow?.scrollToIndex;
   const scrollToLineIndex = useCallback(
     (idx: number, align: "start" | "center" | "auto" = "center") => {
       if (directMode) {
         scrollToDirectRow(scrollEl, idx, align);
-      } else if (blockWindow) {
-        blockWindow.scrollToIndex(idx, align);
+      } else if (blockScrollToIndex) {
+        blockScrollToIndex(idx, align);
       } else {
         virtualizer.scrollToIndex(idx, { align });
       }
     },
-    [directMode, scrollEl, blockWindow, virtualizer],
+    [directMode, scrollEl, blockScrollToIndex, virtualizer],
   );
 
-  useEffect(() => {
-    if (!activeMatch) return;
-    scrollToLineIndex(activeMatch.lineIndex, "center");
-  }, [activeMatch, scrollToLineIndex]);
+  const findNav = useFindNavigation({
+    state: find,
+    matchRows,
+    totalRows: tokenizer.lineCount,
+    scrollEl,
+    lineHeight,
+    scrollToRow: scrollToLineIndex,
+  });
+  const activeMatch = findResults && findNav.matchCount > 0 ? findResults.matches[findNav.activeIndex] : null;
 
   useImperativeHandle(
     handleRef,
@@ -139,11 +144,10 @@ export function useService({
         setLocalSelection(null);
       },
       openSearch: () => {
-        setFindOpen(true);
-        setFindFocusSeq((n) => n + 1);
+        find.openSearch();
       },
     }),
-    [tokenizer.lineCount, scrollToLineIndex, onLineSelected],
+    [tokenizer.lineCount, scrollToLineIndex, onLineSelected, find.openSearch],
   );
 
   // React Compiler rule: drain virtualizer outputs inside the hook, never in JSX
@@ -313,19 +317,6 @@ export function useService({
     onLineLeave?.();
   }, [onLineLeave]);
 
-  const onFindChange = (next: FindOptions) => {
-    setFindOptions(next);
-    setActiveMatchIdx(0);
-  };
-  const onFindStep = (delta: 1 | -1) => {
-    if (matchCount === 0) return;
-    setActiveMatchIdx((i) => (i + delta + matchCount) % matchCount);
-  };
-  const onFindClose = () => {
-    setFindOpen(false);
-    scrollEl?.focus();
-  };
-
   return {
     setScroller,
     totalSize,
@@ -343,15 +334,23 @@ export function useService({
     onContainerMouseOver,
     onContainerMouseLeave,
     enableGutterUtility: !!enableGutterUtility,
-    findOpen,
-    findFocusSeq,
-    findOptions,
-    matchCount,
-    activeMatchIdx: clampedMatchIdx,
+    findOpen: find.open,
+    findFocusSeq: find.focusSeq,
+    findOptions: find.options,
+    findHistory: find.history,
+    findHasSelection: find.hasSelection,
+    findInSelection: find.inSelection,
+    matchCount: findNav.matchCount,
+    activeMatchIdx: findNav.activeIndex,
     invalidRegex: findResults?.invalidRegex ?? false,
+    regexError: findResults?.regexError ?? null,
     truncated: findResults?.truncated ?? false,
-    onFindChange,
-    onFindStep,
-    onFindClose,
+    overviewTicks: findNav.overviewTicks,
+    onFindChange: find.onChange,
+    onFindCommitHistory: find.onCommitHistory,
+    onFindToggleInSelection: find.onToggleInSelection,
+    onFindStep: findNav.onStep,
+    onFindJump: findNav.onJumpToMatch,
+    onFindClose: find.onClose,
   };
 }

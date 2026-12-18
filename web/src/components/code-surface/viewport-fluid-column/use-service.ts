@@ -11,14 +11,15 @@ import {
 } from "react";
 
 import { buildPrefixTops } from "../block-window-libs";
-import { type FindOptions, findInLines } from "../find-bar/libs";
+import { findInLines } from "../find-bar/libs";
+import { useFindNavigation, useFindState } from "../find-bar/use-viewer-find";
 import { DIRECT_RENDER_THRESHOLD, remeasureVirtualizer, scrollToDirectRow, useBlockWindow } from "../use-block-window";
 import { useViewportTokenizer } from "../use-viewport-tokenizer";
 import { buildFluidColumnRows } from "../viewport-diff/libs";
 import { buildFluidRuler, collectMaxFluidLineIndex, computeNextFluidSelection, indexFluidAnnotations } from "./libs";
 import type { FluidRuler, ViewportFluidColumnProps } from "./types";
 
-const DEFAULT_FIND: FindOptions = { query: "", matchCase: false, wholeWord: false, regex: false };
+const EMPTY_NUMS: readonly number[] = Object.freeze([]);
 const SEPARATOR_HEIGHT = 28;
 const PAD_TOP = 4;
 
@@ -76,18 +77,29 @@ export function useService({
   const [selection, setSelection] = useState<SelectedLineRange | null>(null);
   const anchorLine = useRef<number | null>(null);
 
-  const [findOpen, setFindOpen] = useState(false);
-  const [findFocusSeq, setFindFocusSeq] = useState(0);
-  const [findOptions, setFindOptions] = useState<FindOptions>(DEFAULT_FIND);
-  const [activeMatchIdx, setActiveMatchIdx] = useState(0);
-
-  const findResults = useMemo(
-    () => (findOpen && findOptions.query ? findInLines(tokenizer.lines, findOptions) : null),
-    [findOpen, findOptions, tokenizer.lines],
+  const hasSelection = selection !== null;
+  const find = useFindState(diff, scrollEl, hasSelection);
+  const findLineRange = useMemo(
+    () =>
+      find.inSelection && selection
+        ? { start: Math.min(selection.start, selection.end) - 1, end: Math.max(selection.start, selection.end) - 1 }
+        : null,
+    [find.inSelection, selection],
   );
-  const matchCount = findResults?.matches.length ?? 0;
-  const clampedMatchIdx = matchCount > 0 ? ((activeMatchIdx % matchCount) + matchCount) % matchCount : 0;
-  const activeMatch = findResults && matchCount > 0 ? findResults.matches[clampedMatchIdx] : null;
+  const findResults = useMemo(
+    () => (find.open && find.options.query ? findInLines(tokenizer.lines, find.options, findLineRange) : null),
+    [find.open, find.options, tokenizer.lines, findLineRange],
+  );
+  // Map every match's 0-based file line to its visible row (or its enclosing collapsed separator row)
+  const matchRows = useMemo(() => {
+    if (!findResults || findResults.matches.length === 0) return EMPTY_NUMS;
+    return findResults.matches.map((m) => {
+      const r = lineToRow[m.lineIndex];
+      if (r >= 0) return r;
+      const sep = separators.find((s) => m.lineIndex >= s.fromIdx && m.lineIndex <= s.toIdx);
+      return sep ? sep.rowIndex : 0;
+    });
+  }, [findResults, lineToRow, separators]);
 
   // Deterministic prefix-sum row tops whenever rows are fixed height (both directMode and blockWindow)
   const fixedRowHeights = useMemo(
@@ -123,24 +135,39 @@ export function useService({
     if (virtualDynamic) remeasureVirtualizer(virtualizer, scrollEl);
   }, [virtualDynamic, diff, rows, wrap, lineHeight, hasAnnotations, scrollEl]);
 
+  const blockScrollToIndex = blockWindow?.scrollToIndex;
   const scrollToRowIndex = useCallback(
     (rowIdx: number, align: "start" | "center" | "auto" = "center") => {
       if (directMode) {
         scrollToDirectRow(scrollEl, rowIdx, align);
-      } else if (blockWindow) {
-        blockWindow.scrollToIndex(rowIdx, align);
+      } else if (blockScrollToIndex) {
+        blockScrollToIndex(rowIdx, align);
       } else {
         virtualizer.scrollToIndex(rowIdx, { align });
       }
     },
-    [directMode, scrollEl, blockWindow, virtualizer],
+    [directMode, scrollEl, blockScrollToIndex, virtualizer],
   );
 
+  const findNav = useFindNavigation({
+    state: find,
+    matchRows,
+    totalRows: rows.length,
+    scrollEl,
+    lineHeight,
+    scrollToRow: scrollToRowIndex,
+  });
+  const activeMatch = findResults && findNav.matchCount > 0 ? findResults.matches[findNav.activeIndex] : null;
+
+  // Auto-expand collapsed separator when active match lands inside a folded unchanged region
   useEffect(() => {
-    if (!activeMatch) return;
-    const rowIdx = lineToRow[activeMatch.lineIndex];
-    if (rowIdx >= 0) scrollToRowIndex(rowIdx, "center");
-  }, [activeMatch, lineToRow, scrollToRowIndex]);
+    if (!find.open || !activeMatch) return;
+    if (lineToRow[activeMatch.lineIndex] >= 0) return;
+    const sep = separators.find((s) => activeMatch.lineIndex >= s.fromIdx && activeMatch.lineIndex <= s.toIdx);
+    if (!sep) return;
+    const sepRow = rows[sep.rowIndex];
+    if (sepRow?.type === "separator") onExpandHunk(sepRow.gapIndex, "all");
+  }, [find.open, activeMatch, lineToRow, separators, rows, onExpandHunk]);
 
   const getRuler = useCallback((): FluidRuler | null => {
     const totalLines = sourceLines.length;
@@ -211,12 +238,11 @@ export function useService({
       },
       setSelectedLines: (range) => setSelection(range),
       openSearch: () => {
-        setFindOpen(true);
-        setFindFocusSeq((n) => n + 1);
+        find.openSearch();
       },
       getRuler,
     }),
-    [sourceLines.length, lineToRow, separators, rows, scrollToRowIndex, onExpandHunk, getRuler],
+    [sourceLines.length, lineToRow, separators, rows, scrollToRowIndex, onExpandHunk, getRuler, find.openSearch],
   );
 
   // React Compiler rule: drain virtualizer inside hook
@@ -345,19 +371,6 @@ export function useService({
     [onCommentClick, selectLine, onCodeClick],
   );
 
-  const onFindChange = (next: FindOptions) => {
-    setFindOptions(next);
-    setActiveMatchIdx(0);
-  };
-  const onFindStep = (delta: 1 | -1) => {
-    if (matchCount === 0) return;
-    setActiveMatchIdx((i) => (i + delta + matchCount) % matchCount);
-  };
-  const onFindClose = () => {
-    setFindOpen(false);
-    scrollEl?.focus();
-  };
-
   return {
     setScroller,
     listRef,
@@ -376,15 +389,23 @@ export function useService({
     onExpandHunk,
     onContainerClick,
     enableGutterUtility: !!enableGutterUtility,
-    findOpen,
-    findFocusSeq,
-    findOptions,
-    matchCount,
-    activeMatchIdx: clampedMatchIdx,
+    findOpen: find.open,
+    findFocusSeq: find.focusSeq,
+    findOptions: find.options,
+    findHistory: find.history,
+    findHasSelection: find.hasSelection,
+    findInSelection: find.inSelection,
+    matchCount: findNav.matchCount,
+    activeMatchIdx: findNav.activeIndex,
     invalidRegex: findResults?.invalidRegex ?? false,
+    regexError: findResults?.regexError ?? null,
     truncated: findResults?.truncated ?? false,
-    onFindChange,
-    onFindStep,
-    onFindClose,
+    overviewTicks: findNav.overviewTicks,
+    onFindChange: find.onChange,
+    onFindCommitHistory: find.onCommitHistory,
+    onFindToggleInSelection: find.onToggleInSelection,
+    onFindStep: findNav.onStep,
+    onFindJump: findNav.onJumpToMatch,
+    onFindClose: find.onClose,
   };
 }
