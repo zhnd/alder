@@ -122,8 +122,20 @@ export async function startApp({ files, open, preferences }: Options): Promise<T
     },
     close: async () => {
       await browser.deleteSession().catch(() => {});
-      // by PID: only the instance this test started
-      child.kill();
+      // by PID: only the instance this test started; wait for exit so port 4546 is free before the next test
+      if (child.exitCode === null && child.signalCode === null) {
+        const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
+        child.kill();
+        await Promise.race([
+          exited,
+          new Promise<void>((resolve) =>
+            setTimeout(() => {
+              if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+              resolve();
+            }, 3_000),
+          ),
+        ]);
+      }
       rmSync(repo, { recursive: true, force: true });
       rmSync(data, { recursive: true, force: true });
     },
