@@ -17,12 +17,17 @@ import type { ComponentType } from "react";
 
 /** The dialog's sections, in navigation order. */
 export const SECTIONS = [
-  { id: "appearance", label: "外观", icon: Palette },
-  { id: "font", label: "字体", icon: Type },
-  { id: "editor", label: "编辑器", icon: Code },
-  { id: "diff", label: "差异", icon: GitCompareArrows },
-  { id: "shortcuts", label: "快捷键", icon: Keyboard },
-] as const satisfies readonly { id: string; label: string; icon: ComponentType<{ className?: string }> }[];
+  { id: "appearance", label: "外观", description: "主题配色、时间格式与语法高亮", icon: Palette },
+  { id: "font", label: "字体", description: "界面、阅读与代码排版", icon: Type },
+  { id: "editor", label: "编辑器", description: "显示方式、保存策略与外部编辑器", icon: Code },
+  { id: "diff", label: "差异", description: "对比布局、高亮样式与审阅导出", icon: GitCompareArrows },
+  { id: "shortcuts", label: "快捷键", description: "常用键盘快捷键参考", icon: Keyboard },
+] as const satisfies readonly {
+  id: string;
+  label: string;
+  description: string;
+  icon: ComponentType<{ className?: string }>;
+}[];
 
 export type SectionId = (typeof SECTIONS)[number]["id"];
 

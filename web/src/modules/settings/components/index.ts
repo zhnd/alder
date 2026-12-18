@@ -13,6 +13,7 @@ export { NumberStepper } from "./number-stepper";
 export { ReadingFontSection } from "./reading-font-section";
 export { ReadingPreview } from "./reading-preview";
 export { ResetButton } from "./reset-button";
+export { SettingField, type SettingFieldGroup, type SettingFieldItem } from "./setting-field";
 export { SettingRow } from "./setting-row";
 export { SettingsSection } from "./settings-section";
 export { ShortcutsSection } from "./shortcuts-section";

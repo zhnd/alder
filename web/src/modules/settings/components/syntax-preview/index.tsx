@@ -15,8 +15,8 @@ const PREVIEW_MODES = [
 export function SyntaxPreview({ mode, onMode }: SyntaxPreviewProps) {
   const { code, themeLabel, bg } = useService({ mode });
   return (
-    <div className="pt-3.5">
-      <div className="mb-2 flex items-center justify-between text-[12px] text-muted-foreground">
+    <div className="bg-muted/20 px-4 py-3.5">
+      <div className="mb-2.5 flex items-center justify-between text-[12px] text-muted-foreground">
         <span>预览 · {themeLabel}</span>
         <Segmented
           size="sm"
@@ -26,7 +26,7 @@ export function SyntaxPreview({ mode, onMode }: SyntaxPreviewProps) {
           onChange={(v) => onMode(v as "light" | "dark")}
         />
       </div>
-      <div className="overflow-hidden rounded-lg border py-1" style={{ backgroundColor: bg }}>
+      <div className="overflow-hidden rounded-md border border-border/70 py-1" style={{ backgroundColor: bg }}>
         <StaticCode code={code} lang="typescript" showLineNumbers mode={mode} />
       </div>
     </div>
