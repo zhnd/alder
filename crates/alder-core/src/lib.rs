@@ -266,6 +266,70 @@ impl Alder {
         read_blob_raw(&repo, id)
     }
 
+    /// List one directory level of the repository tree as it was in revision `rev`.
+    /// Reads only that single Git tree object via `gix` (O(entries in one dir)), so it
+    /// stays instant even on million-file monorepos.
+    pub fn tree_at(&self, root: &Path, rev: &str, dir: Option<&str>) -> Result<Vec<fs::DirEntry>> {
+        check_rev(rev)?;
+        let clean_dir = match dir.map(str::trim).filter(|d| !d.is_empty() && *d != ".") {
+            Some(d) => Some(paths::normalize_rel(root, d)?),
+            None => None,
+        };
+        let repo = self.repo(root)?;
+        let commit = repo
+            .rev_parse_single(rev)
+            .map_err(|_| Error::NotFound(format!("revision {rev}")))?
+            .object()
+            .map_err(Error::git)?
+            .peel_to_commit()
+            .map_err(Error::git)?;
+        let root_tree = commit.tree().map_err(Error::git)?;
+        let tree = match clean_dir.as_deref() {
+            Some(d) => {
+                let entry = root_tree
+                    .lookup_entry_by_path(d)
+                    .map_err(Error::git)?
+                    .ok_or_else(|| Error::NotFound(format!("{d} at {rev}")))?;
+                if !entry.mode().is_tree() {
+                    return Err(Error::BadRequest(format!(
+                        "{d} is not a directory at {rev}"
+                    )));
+                }
+                entry
+                    .object()
+                    .map_err(Error::git)?
+                    .peel_to_tree()
+                    .map_err(Error::git)?
+            }
+            None => root_tree,
+        };
+        let mut entries = Vec::new();
+        for item in tree.iter() {
+            let entry = item.map_err(Error::git)?;
+            let name = String::from_utf8_lossy(entry.filename()).into_owned();
+            let path = match clean_dir.as_deref() {
+                Some(d) => format!("{d}/{name}"),
+                None => name.clone(),
+            };
+            let kind = if entry.mode().is_tree() {
+                fs::EntryKind::Dir
+            } else if entry.mode().is_link() {
+                fs::EntryKind::Symlink
+            } else {
+                fs::EntryKind::File
+            };
+            entries.push(fs::DirEntry { name, path, kind });
+        }
+        entries.sort_by(|a, b| {
+            let da = matches!(a.kind, fs::EntryKind::Dir);
+            let db = matches!(b.kind, fs::EntryKind::Dir);
+            db.cmp(&da)
+                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+                .then_with(|| a.name.cmp(&b.name))
+        });
+        Ok(entries)
+    }
+
     fn object_id_at(
         &self,
         root: &Path,
@@ -273,15 +337,7 @@ impl Alder {
         path: &str,
     ) -> Result<Option<(gix::Repository, gix::ObjectId)>> {
         let clean = paths::normalize_rel(root, path)?;
-        let ok = !rev.is_empty()
-            && !rev.starts_with('-')
-            && rev.len() <= 256
-            && rev
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || "._/-~^@+".contains(c));
-        if !ok {
-            return Err(Error::BadRequest(format!("invalid revision: {rev}")));
-        }
+        check_rev(rev)?;
         let repo = self.repo(root)?;
         let id = {
             let commit = repo
@@ -511,6 +567,20 @@ fn read_blob_raw(repo: &gix::Repository, id: gix::ObjectId) -> Result<Vec<u8>> {
     Ok(obj.detach().data)
 }
 
+fn check_rev(rev: &str) -> Result<()> {
+    let ok = !rev.is_empty()
+        && !rev.starts_with('-')
+        && rev.len() <= 256
+        && rev
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "._/-~^@+".contains(c));
+    if ok {
+        Ok(())
+    } else {
+        Err(Error::BadRequest(format!("invalid revision: {rev}")))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -591,5 +661,50 @@ mod tests {
             "expected linked worktree in bare repo list: {list:?}"
         );
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn tree_at_lists_commit_directory_lazily() {
+        let root = std::env::temp_dir().join(format!("alder-tree-at-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("src/nested")).unwrap();
+        fs::write(root.join("README.md"), "hi\n").unwrap();
+        fs::write(root.join("src/a.rs"), "fn a() {}\n").unwrap();
+        fs::write(root.join("src/nested/b.rs"), "fn b() {}\n").unwrap();
+        let git = |args: &[&str]| {
+            let st = std::process::Command::new("git")
+                .current_dir(&root)
+                .args([
+                    "-c",
+                    "user.name=t",
+                    "-c",
+                    "user.email=t@t",
+                    "-c",
+                    "commit.gpgsign=false",
+                ])
+                .args(args)
+                .status()
+                .unwrap();
+            assert!(st.success(), "git {args:?} failed");
+        };
+        git(&["init", "-q", "-b", "main"]);
+        git(&["add", "."]);
+        git(&["commit", "-qm", "init"]);
+
+        let core = Alder::default();
+        let canon = core.authorize(root.to_str().unwrap()).unwrap();
+        let top = core.tree_at(&canon, "HEAD", None).unwrap();
+        assert_eq!(top.len(), 2);
+        assert_eq!(top[0].name, "src");
+        assert!(matches!(top[0].kind, crate::fs::EntryKind::Dir));
+        assert_eq!(top[1].name, "README.md");
+
+        let sub = core.tree_at(&canon, "HEAD", Some("src")).unwrap();
+        assert_eq!(sub.len(), 2);
+        assert_eq!(sub[0].path, "src/nested");
+        assert_eq!(sub[1].path, "src/a.rs");
+
+        assert!(core.tree_at(&canon, "HEAD", Some("README.md")).is_err());
+        let _ = fs::remove_dir_all(&root);
     }
 }

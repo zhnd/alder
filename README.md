@@ -32,14 +32,15 @@ Coding agents write code fast across multiple branches and worktrees; reviewing 
 ## Features
 
 ### Multi-Project & Multi-Worktree Workspace
-- **Compact project switcher & worktree tabs** — Switch between saved Git repositories (or plain folders) from a compact project menu, leaving the title bar for the active project's worktree tabs.
+- **Compact project switcher & worktree tabs** — Switch between saved Git repositories (or plain folders) from a searchable project menu (`⌃⌘P` / `Ctrl+Alt+P`) and attention-sorted worktree switcher (`⌃⌘W` / `Ctrl+Alt+W`), leaving the title bar for the active project's worktree tabs (with right-click copy branch name, reveal in Finder, open in editor, and open in external terminal).
 - **Zero-cost inactive tabs** — Only the focused worktree is watched; inactive tabs still surface local unsent comment counts and files waiting for re-review with zero Git calls.
 - **On-demand status & missing detection** — Count uncommitted files across every worktree when asked, and gracefully recover if an agent removes a worktree outside Alder.
+- **Command-line launch & single-instance forwarding** — Open Alder straight from a terminal at a repository, working-tree changes (`alder changes [path]`), a file and line (`alder open path:42`), blame (`alder blame path:42`), or commit history (`alder log [sha]`); if Alder is already running, the existing window focuses and jumps straight there.
 - **Plain folder support** — Non-Git directories work with the full file tree, `.gitignore` filtering, previews, search, and live updates.
 
 ### Focused Change Review & Diffs
-- **VS Code-style grouping & sorting** — Organizes working-tree changes into **Conflicts**, **Staged** (`HEAD` vs index), and **Changes** (index vs working tree, including untracked files), viewable as a flat list or compacted tree, sortable by path or most recently modified, with folder/group batch review and a right-click context menu.
-- **Three diff layouts** — **Split** (aligned columns), **Fluid** (Kaleidoscope-style two columns with curved connector lines and synchronized scrolling), and **Unified**, configurable in **Settings → 差异** or the viewer's `…` menu (plus side-by-side / swipe / onion-skin **Image Diffs**).
+- **VS Code-style grouping & sorting** — Organizes working-tree changes into **Conflicts**, **Staged** (`HEAD` vs index), and **Changes** (index vs working tree, including untracked files), viewable as a flat list or compacted tree, sortable by path or most recently modified, with folder/group batch review, a Staged / Unstaged / Combined toggle when a file has both, and a right-click context menu.
+- **Three diff layouts & rich diff tools** — **Split** (aligned columns), **Fluid** (Kaleidoscope-style two columns with curved connector lines and synchronized scrolling), and **Unified**, configurable in **Settings → 差异** or the viewer's `…` menu, alongside inline word/character diff granularity, copy current hunk (patch / old / new), re-collapse expanded context, an interactive scrollbar overview ruler showing change blocks and comment markers, and side-by-side / swipe / onion-skin **Image Diffs**.
 - **Changed since reviewed** — Mark files reviewed (`R`); if an agent edits a reviewed file again, its badge turns amber (**Stale**) and shows only what changed since your review (`V` toggles back to full diff against `HEAD`).
 - **Auto-folded noise** — Lock files and generated files (respecting `.gitattributes` `linguist-generated`) start collapsed, and whitespace-only diffs are flagged cleanly.
 - **Pause live updates (`⌘⇧L` / `Ctrl+Shift+L`)** — Freeze the UI while an agent is mid-edit; the title bar surfaces the pause control automatically during active edits and counts incoming changes until you resume.
@@ -51,15 +52,15 @@ Coding agents write code fast across multiple branches and worktrees; reviewing 
 - **Flexible prompt copy** — Export ticked comments in structured Chinese, structured English, or compact `@path#Lstart-Lend` format (configured in **Settings → 差异**) ready to paste into Claude Code, Codex, Cursor, or any CLI agent.
 
 ### Code Reading, Previews & Safe Quick Edits
-- **Syntax-highlighted viewer, editable diffs & in-place editor** — Powered by a virtualized Light-DOM viewport renderer backed by `@pierre/highlights` Wasm (`LiveTokenizer` flat token arrays, tokenizing only visible lines on demand) with switchable built-in light and dark syntax themes (Pierre, VS Code Light/Dark Modern, GitHub, One, Catppuccin, Tokyo Night, Vitesse, Dracula, Nord, Solarized, Gruvbox, Rosé Pine, and Everforest, configurable in **Settings → 外观** or the Command Palette), lazy-loaded `@pierre/diffs/edit` in-place file and diff editing, Git gutter change bars + `F7` hunk navigation in source view, `⌘+click` jump-to-definition / imports, `⌥+click` find all references, `@` in-file symbol outline (`⌘⇧O`), `path:line` & `@path#Lstart-Lend` agent reference copy, and jump history (`⌃-` / `⌃⇧-`).
+- **Syntax-highlighted viewer, sticky scopes & gutter micro-diff** — Powered by a virtualized Light-DOM viewport renderer backed by `@pierre/highlights` Wasm (`LiveTokenizer` flat token arrays, tokenizing only visible lines on demand) with switchable built-in light and dark syntax themes (Pierre, VS Code Light/Dark Modern, GitHub, One, Catppuccin, Tokyo Night, Vitesse, Dracula, Nord, Solarized, Gruvbox, Rosé Pine, and Everforest, configurable in **Settings → 外观** or the Command Palette), Sticky Lines enclosing function/class headers, lazy-loaded `@pierre/diffs/edit` in-place file and diff editing, clickable Git gutter change bars with an inline micro-diff popup (inspect `HEAD` lines, copy old code, conflict-safe hunk revert with undo, or open full diff) + `F7` hunk navigation, `⌘+click` jump-to-definition / imports, `⌥+click` find all references, `@` in-file symbol outline (`⌘⇧O`), `path:line` & `@path#Lstart-Lend` agent reference copy, remote web links (GitHub, GitLab, CNB with line anchors), and jump history (`⌃-` / `⌃⇧-`).
 - **Conflict-safe saving & Hot Exit** — Edits never silently overwrite an agent's changes on disk; optional auto-save stops if the file changed externally, and unsaved drafts persist across restarts and `⌘Q` quit confirmation.
 - **Rich previews** — Rendered Markdown (GFM tables, task lists, footnotes, GitHub alerts, KaTeX math, Mermaid diagrams, and a collapsible table of contents), SVG/image previews with zoom controls, and PDFs.
-- **File tree ops, tabs & search** — Create, rename (`F2`), trash (`⌘⌫`), locate active file in tree, reopen closed tabs (`⌘⇧T`), quick open (`⌘P` / `⌘⇧O`) with optimal fuzzy file & folder matching (matched folders automatically list their files underneath, trailing `/` or `Tab` browses inside folders, `⌘↵` reveals in Explorer, `@:` groups symbols, `#` searches commits), in-file find (`⌘F`) across code, diffs, and Markdown preview (shared history, selection seeding, Find in Selection `⌥⌘L`, overview ruler ticks, `⌘G`/`F3` stepping), and cancellable ripgrep content search (`⌘⇧F`) with Rust-side path filtering (`*.tsx !test`), changed-files-only scope, and `F4`/`⇧F4` match stepping.
+- **File tree ops, tabs & search** — Create, rename (`F2`), trash (`⌘⌫`), optional auto-reveal active file in tree, file/folder history & external terminal from Explorer menus, reopen closed tabs (`⌘⇧T`), quick open (`⌘P` / `⌘⇧O`) with optimal fuzzy file & folder matching (matched folders automatically list their files underneath, trailing `/` or `Tab` browses inside folders, `⌘↵` reveals in Explorer, `@:` groups symbols, `#` searches commits), in-file find (`⌘F`) across code, diffs, and Markdown preview (shared history, selection seeding, Find in Selection `⌥⌘L`, overview ruler ticks, `⌘G`/`F3` stepping), and cancellable ripgrep content search (`⌘⇧F`) with persistent `↑`/`↓` query history, Rust-side path filtering (`*.tsx !test`), changed-files-only scope, context menu actions, and `F4`/`⇧F4` match stepping.
 
 ### Read-Only Git History & Analysis
-- **Commit graph** — Ported VS Code swimlanes with incremental paged layout, passing-lane folding, `first-parent` merge folding, fork-point fading, and graph search (`@author`, `file:`, `branch:`, `#hash`).
-- **Branch compare** — Compare your branch + working tree against any base branch (searchable across 10k+ refs) from their merge base, with full review checkmarks and inline commenting.
-- **History & blame** — File history (`--follow`), selected-line history (`git log -L`), file-at-revision viewer, and blame gutter with inline commit summaries.
+- **Commit graph** — Ported VS Code swimlanes with incremental paged layout, passing-lane folding, `first-parent` merge folding, fork-point fading, Jump to HEAD, optional stash nodes, `←`/`→` parent-child keyboard stepping, `⌘/Shift+Click` two-commit direct comparison, and rich graph search (`@author`, `file:`, `branch:`, `#hash`, `diff:` / `diff~:` pickaxe content search, `after:` / `before:` date ranges with quick presets).
+- **Branch & commit compare** — Compare your branch + working tree or any two refs/commits (searchable across 10k+ refs) in either **Merge Base** (three-dot PR view) or **Direct** (two-dot tree diff) mode, with direction swapping, full review checkmarks, and inline commenting.
+- **Historical tree, reflog & iterative blame** — Browse the complete repository file tree at any commit lazily on demand (`gix`), inspect read-only `HEAD` reflog history, view file history (`--follow`) and selected-line history (`git log -L`), and step backward through previous revisions directly from the blame gutter or hover card (including revision-view blame and `.git-blame-ignore-revs` support).
 
 ---
 
@@ -110,10 +111,12 @@ Download `Alder_<version>_x64-setup.exe` (NSIS installer) from the [latest relea
 | `⌘⇧L` / `Ctrl+Shift+L` | Pause or resume live updates |
 | `⌘B` / `Ctrl+B` | Toggle sidebar |
 | `⌘1`–`⌘4` | Switch views (Files, Changes, Search, Git) |
+| `⌃⌘P` / `⌃⌘W` (`Ctrl+Alt+P` / `W`) | Open project switcher / worktree switcher |
 | `]` / `[` or `⌥↓` / `⌥↑` | Next / previous changed file in Changes |
 | `R` | Mark file reviewed and advance to next unreviewed file |
 | `N` / `P` or `F7` / `⇧F7` | Next / previous diff hunk |
 | `M` · `V` | Cycle diff layout (`split` / `fluid` / `unified`) · Toggle diff since review |
+| `←` / `→` · `⌘/⇧ + Click` (Git graph) | Step to parent / child commit · Select two commits to compare directly |
 | `⌥Z` · `⌥B` | Toggle word wrap · Toggle blame gutter |
 | `⌘S` · `⌘O` · `⌘N` · `⌘,` | Save · Add project · New window · Settings |
 

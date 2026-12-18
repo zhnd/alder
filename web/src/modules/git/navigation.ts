@@ -26,6 +26,7 @@ export function useDetailParams() {
   const compareMode: CompareMode = modeParam === "direct" ? "direct" : "merge_base";
   return {
     commit: useLocationParam("commit"),
+    commitTree: useLocationParam("commitTree") === "1",
     detailPath: useLocationParam("detailPath"),
     revision: useLocationParam("revision"),
     compare: useLocationParam("compare"),
@@ -79,7 +80,19 @@ export function useOpenCommit() {
       useCommitHistoryContext
         .getState()
         .set(detailPath ? { historyPath: options?.historyPath ?? detailPath, line: options?.line ?? null } : null);
-      navigate({ commit: sha, detailPath, revision: null });
+      navigate({ commit: sha, commitTree: null, detailPath, revision: null });
+    },
+    [navigate],
+  );
+}
+
+/** Open a commit directly with its full historical repository file tree active. */
+export function useOpenCommitTree() {
+  const navigate = useNavigate();
+  return useCallback(
+    (sha: string) => {
+      useCommitHistoryContext.getState().set(null);
+      navigate({ commit: sha, commitTree: "1", detailPath: null, revision: null });
     },
     [navigate],
   );
@@ -89,7 +102,7 @@ export function useOpenCommit() {
 export function useOpenRevision() {
   const navigate = useNavigate();
   return useCallback(
-    (sha: string, path: string) => navigate({ revision: sha, detailPath: path, commit: null }),
+    (sha: string, path: string) => navigate({ revision: sha, detailPath: path, commit: null, commitTree: null }),
     [navigate],
   );
 }
@@ -99,7 +112,7 @@ export function useCloseDetail() {
   const navigate = useNavigate();
   return useCallback(() => {
     useCommitHistoryContext.getState().set(null);
-    navigate({ commit: null, detailPath: null, revision: null });
+    navigate({ commit: null, commitTree: null, detailPath: null, revision: null });
   }, [navigate]);
 }
 
@@ -233,6 +246,7 @@ export function useRemoteFileLink() {
 /** What a commit / file row can do (menus, keyboard). */
 export type RowActions = {
   openCommit: (sha: string) => void;
+  openCommitTree: (sha: string) => void;
   openFile: (sha: string, path: string) => void;
   openWorkingFile: (path: string) => void;
   showFileHistory: (path: string) => void;
@@ -243,12 +257,14 @@ export type RowActions = {
 /** The row actions, for the components that render commit and file rows. */
 export function useGitActions(): RowActions {
   const openCommit = useOpenCommit();
+  const openCommitTree = useOpenCommitTree();
   const openWorkingFile = useOpenFile();
   const showFileHistory = useShowFileHistory();
   const compareWith = useCompareWith();
   const web = useRepoWeb();
   return {
     openCommit: (sha) => openCommit(sha),
+    openCommitTree,
     openFile: (sha, path) => openCommit(sha, path),
     openWorkingFile: (path) => openWorkingFile(path),
     showFileHistory: (path) => showFileHistory(path),

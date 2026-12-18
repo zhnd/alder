@@ -14,8 +14,19 @@ import { useService } from "./use-service";
  * closes the dialog and the list underneath keeps its place.
  */
 export function GitDetailDialog() {
-  const { worktree, commit, detailPath, revision, compare, compareTo, compareMode, committedOnly, open, onOpenChange } =
-    useService();
+  const {
+    worktree,
+    commit,
+    commitTree,
+    detailPath,
+    revision,
+    compare,
+    compareTo,
+    compareMode,
+    committedOnly,
+    open,
+    onOpenChange,
+  } = useService();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -34,7 +45,13 @@ export function GitDetailDialog() {
         {!worktree ? null : commit && detailPath ? (
           <CommitFileDiff key={worktree} worktree={worktree} sha={commit} path={detailPath} />
         ) : commit ? (
-          <CommitView key={`${worktree}:${commit}`} worktree={worktree} sha={commit} focusPath={detailPath} />
+          <CommitView
+            key={`${worktree}:${commit}:${commitTree ? "tree" : "diff"}`}
+            worktree={worktree}
+            sha={commit}
+            focusPath={detailPath}
+            initialTree={commitTree}
+          />
         ) : revision && detailPath ? (
           <RevisionView
             key={`${worktree}:revision:${revision}:${detailPath}`}

@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 
 import { LocalBranches } from "../local-branches";
 import { People } from "../people";
+import { Reflog } from "../reflog";
 import { RemoteBranches } from "../remote-branches";
 import { Stashes } from "../stashes";
 import { Tags } from "../tags";
@@ -30,8 +31,8 @@ export function RepoPane() {
         value={filterText}
         onChange={(e) => setFilterText(e.target.value)}
         onKeyDown={(e) => e.key === "Escape" && setFilterText("")}
-        placeholder={section === "tags" ? "筛选标签" : "筛选分支"}
-        aria-label={section === "tags" ? "筛选标签" : "筛选分支"}
+        placeholder={section === "tags" ? "筛选标签" : section === "reflog" ? "筛选操作日志" : "筛选分支"}
+        aria-label={section === "tags" ? "筛选标签" : section === "reflog" ? "筛选操作日志" : "筛选分支"}
         spellCheck={false}
         className="text-[13px]"
       />
@@ -51,6 +52,7 @@ export function RepoPane() {
       {section === "remote" && <RemoteBranches worktree={worktree} q={q} filter={filter} actions={actions} />}
       {section === "tags" && <Tags worktree={worktree} q={q} filter={filter} actions={actions} />}
       {section === "stashes" && <Stashes worktree={worktree} actions={actions} />}
+      {section === "reflog" && <Reflog worktree={worktree} q={q} filter={filter} actions={actions} />}
       {section === "people" && <People worktree={worktree} actions={actions} />}
     </div>
   );

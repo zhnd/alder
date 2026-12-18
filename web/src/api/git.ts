@@ -8,6 +8,7 @@ import type { CommitSummary } from "@/generated/CommitSummary";
 import type { Compare } from "@/generated/Compare";
 import type { CompareMode } from "@/generated/CompareMode";
 import type { Contributors } from "@/generated/Contributors";
+import type { DirEntry } from "@/generated/DirEntry";
 import type { FileContent } from "@/generated/FileContent";
 import type { FileDiff } from "@/generated/FileDiff";
 import type { FileHistoryPage } from "@/generated/FileHistoryPage";
@@ -17,6 +18,7 @@ import type { LogFilter } from "@/generated/LogFilter";
 import type { LogPage } from "@/generated/LogPage";
 import type { LogScope } from "@/generated/LogScope";
 import type { RefLabel } from "@/generated/RefLabel";
+import type { ReflogEntry } from "@/generated/ReflogEntry";
 import type { RepoInfo } from "@/generated/RepoInfo";
 import type { StashInfo } from "@/generated/StashInfo";
 import type { TagInfo } from "@/generated/TagInfo";
@@ -47,6 +49,9 @@ export const gitApi = {
   remoteBranches: (worktree: string, q: string) => call<Listing<BranchInfo>>("git_remote_branches", { worktree, q }),
   tags: (worktree: string, q: string) => call<Listing<TagInfo>>("git_tags", { worktree, q }),
   stashes: (worktree: string) => call<StashInfo[]>("git_stashes", { worktree }),
+  reflog: (worktree: string, limit = 200) => call<ReflogEntry[]>("git_reflog", { worktree, limit }),
+  treeEntries: (worktree: string, revision: string, dir = "") =>
+    call<DirEntry[]>("git_tree_entries", { worktree, revision, dir: dir || null }),
   contributors: (worktree: string, days: number | null) => call<Contributors>("git_contributors", { worktree, days }),
   lineHistory: (worktree: string, path: string, start: number, end: number) =>
     call<CommitSummary[]>("git_line_history", { worktree, path, start, end }),

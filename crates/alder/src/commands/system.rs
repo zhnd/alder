@@ -35,6 +35,116 @@ pub async fn reveal(
         .map_err(|e| CommandError::from(std::io::Error::other(e)))
 }
 
+/// Open an external terminal application at a folder (or a file's parent folder)
+/// inside an authorized worktree. Only allowlisted terminal identifiers are accepted.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn open_terminal(
+    core: Core<'_>,
+    worktree: String,
+    path: String,
+    terminal: String,
+) -> CommandResult<()> {
+    let c = Arc::clone(&core);
+    let dir = blocking(move || {
+        let root = c.authorize(&worktree)?;
+        let target = if path.is_empty() || path == "." {
+            root
+        } else {
+            alder_core::paths::resolve_existing(&root, &path)?
+        };
+        let dir = if target.is_file() {
+            target.parent().map(Path::to_path_buf).unwrap_or(target)
+        } else {
+            target
+        };
+        Ok(dir)
+    })
+    .await?;
+    blocking(move || launch_terminal(&dir, &terminal)).await
+}
+
+fn launch_terminal(dir: &Path, terminal: &str) -> alder_core::Result<()> {
+    use std::process::Command;
+
+    #[cfg(target_os = "macos")]
+    {
+        let app_name = match terminal {
+            "terminal" | "default" => "Terminal",
+            "iterm" => "iTerm",
+            "ghostty" => "Ghostty",
+            "warp" => "Warp",
+            "kitty" => "kitty",
+            "alacritty" => "Alacritty",
+            other => {
+                return Err(alder_core::Error::BadRequest(format!(
+                    "unsupported terminal: {other}"
+                )));
+            }
+        };
+        let status = Command::new("open")
+            .args(["-a", app_name])
+            .arg(dir)
+            .status()
+            .map_err(|e| alder_core::Error::Git(format!("failed to launch {app_name}: {e}")))?;
+        if !status.success() {
+            return Err(alder_core::Error::NotFound(format!(
+                "未找到终端应用 {app_name}"
+            )));
+        }
+        Ok(())
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        let mut cmd = match terminal {
+            "terminal" | "default" | "wt" => {
+                let mut c = Command::new("wt");
+                c.arg("-d").arg(dir);
+                c
+            }
+            "powershell" => {
+                let mut c = Command::new("cmd");
+                c.args(["/C", "start", "powershell", "-NoExit"])
+                    .current_dir(dir);
+                c
+            }
+            "cmd" => {
+                let mut c = Command::new("cmd");
+                c.args(["/C", "start", "cmd"]).current_dir(dir);
+                c
+            }
+            other => {
+                return Err(alder_core::Error::BadRequest(format!(
+                    "unsupported terminal: {other}"
+                )));
+            }
+        };
+        cmd.spawn()
+            .map_err(|e| alder_core::Error::Git(format!("failed to launch terminal: {e}")))?;
+        Ok(())
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        let bin = match terminal {
+            "terminal" | "default" => "x-terminal-emulator",
+            "ghostty" => "ghostty",
+            "kitty" => "kitty",
+            "alacritty" => "alacritty",
+            other => {
+                return Err(alder_core::Error::BadRequest(format!(
+                    "unsupported terminal: {other}"
+                )));
+            }
+        };
+        Command::new(bin)
+            .current_dir(dir)
+            .spawn()
+            .map_err(|e| alder_core::Error::Git(format!("failed to launch {bin}: {e}")))?;
+        Ok(())
+    }
+}
+
 /// A font family installed on this machine.
 #[derive(Clone, Serialize, ts_rs::TS)]
 #[ts(export)]

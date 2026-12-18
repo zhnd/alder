@@ -17,9 +17,10 @@ import { useCloseDetail, useOpenCommit, useOpenRevision } from "../../navigation
 import { useFileView } from "../../use-file-view";
 import type { Props } from "./types";
 
-export function useService({ worktree, sha, focusPath }: Props) {
+export function useService({ worktree, sha, focusPath, initialTree }: Props) {
   const handle = useRef<ViewportMultiDiffHandle | null>(null);
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
+  const [sidebarTab, setSidebarTab] = useState<"changed" | "tree">(initialTree ? "tree" : "changed");
 
   const openCommit = useOpenCommit();
   const onOpenCommit = (other: string) => openCommit(other);
@@ -202,6 +203,8 @@ export function useService({ worktree, sha, focusPath }: Props) {
     stepFile,
     fileView,
     setFileView,
+    sidebarTab,
+    setSidebarTab,
     layout,
     filesPanel,
     filesCollapsed,

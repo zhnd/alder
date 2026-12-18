@@ -207,6 +207,31 @@ pub async fn git_stashes(
 }
 
 #[tauri::command(rename_all = "snake_case")]
+pub async fn git_reflog(
+    core: Core<'_>,
+    worktree: String,
+    limit: Option<usize>,
+) -> CommandResult<Vec<history::ReflogEntry>> {
+    with_root(core, worktree, move |_, root| {
+        history::reflog(root, limit.unwrap_or(200))
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn git_tree_entries(
+    core: Core<'_>,
+    worktree: String,
+    revision: String,
+    dir: Option<String>,
+) -> CommandResult<Vec<fs::DirEntry>> {
+    with_root(core, worktree, move |c, root| {
+        c.tree_at(root, &revision, dir.as_deref())
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "snake_case")]
 pub async fn git_contributors(
     core: Core<'_>,
     worktree: String,

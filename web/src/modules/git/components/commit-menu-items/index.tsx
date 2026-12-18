@@ -12,6 +12,7 @@ export function CommitMenuItems({ commit, actions }: { commit: CommitSummary; ac
   return (
     <>
       <ContextMenuItem onSelect={() => actions.openCommit(commit.sha)}>查看整个提交</ContextMenuItem>
+      <ContextMenuItem onSelect={() => actions.openCommitTree(commit.sha)}>浏览此时文件树</ContextMenuItem>
       <ContextMenuItem onSelect={() => actions.compareWith(commit.sha)}>与工作区对比</ContextMenuItem>
       <ContextMenuSeparator />
       <ContextMenuItem onSelect={() => copy(commit.sha, "已复制提交号")}>复制提交号</ContextMenuItem>

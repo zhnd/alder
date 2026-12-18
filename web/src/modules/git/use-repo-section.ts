@@ -6,6 +6,7 @@ export const REPO_SECTIONS = [
   { value: "remote", label: "远程分支", filter: true },
   { value: "tags", label: "标签", filter: true },
   { value: "stashes", label: "Stash", filter: false },
+  { value: "reflog", label: "操作日志", filter: true },
   { value: "people", label: "贡献者", filter: false },
 ] as const;
 

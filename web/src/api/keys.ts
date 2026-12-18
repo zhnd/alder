@@ -35,6 +35,8 @@ export const keys = {
   remoteBranches: (worktree: string, q: string) => ["remoteBranches", worktree, q] as const,
   tags: (worktree: string, q: string) => ["tags", worktree, q] as const,
   stashes: (worktree: string) => ["stashes", worktree] as const,
+  reflog: (worktree: string) => ["reflog", worktree] as const,
+  treeEntries: (worktree: string, revision: string, dir = "") => ["treeEntries", worktree, revision, dir] as const,
   contributors: (worktree: string, days: number | null) => ["contributors", worktree, days] as const,
   show: (worktree: string, revision: string, path: string) => ["show", worktree, revision, path] as const,
   commit: (worktree: string, sha: string) => ["commit", worktree, sha] as const,

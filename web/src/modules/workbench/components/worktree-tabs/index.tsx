@@ -31,6 +31,7 @@ export function WorktreeTabs(props: WorktreeTabsProps) {
     strip,
     select,
     editor,
+    terminal,
     copyPath,
     copyBranch,
     revealFinder,
@@ -158,6 +159,9 @@ export function WorktreeTabs(props: WorktreeTabsProps) {
               {!w.gone && <ContextMenuItem onSelect={() => revealFinder(w.path)}>在 Finder 中显示</ContextMenuItem>}
               {!w.gone && editor && (
                 <ContextMenuItem onSelect={() => editor.open(w.path)}>{editor.label}</ContextMenuItem>
+              )}
+              {!w.gone && terminal && (
+                <ContextMenuItem onSelect={() => terminal.open(w.path, ".")}>{terminal.label}</ContextMenuItem>
               )}
               <ContextMenuSeparator />
               <ContextMenuItem disabled={!closable} onSelect={() => closeTab(w.path)}>

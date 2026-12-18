@@ -8,6 +8,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod cli;
 mod commands;
 mod error;
 mod raw;
@@ -57,8 +58,8 @@ fn main() {
     // Installed builds only: a development build keeps its state apart
     // (`dev/`) and runs beside the installed app. First, as the plugin asks.
     #[cfg(not(debug_assertions))]
-    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
-        windows::focus(app)
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+        cli::handle_instance(app, &args, &cwd);
     }));
     let app = builder
         .plugin(tauri_plugin_dialog::init())
@@ -68,9 +69,16 @@ fn main() {
         .manage(Watches::default())
         .manage(Searches::default())
         .manage(Updates::default())
+        .manage(cli::PendingCli::default())
         .register_asynchronous_uri_scheme_protocol(raw::SCHEME, raw::handle)
         .setup(|app| {
             init_logging(app);
+            if !cfg!(feature = "e2e")
+                && let Ok(cwd) = std::env::current_dir()
+                && let Some(intent) = cli::parse_args(&std::env::args().collect::<Vec<_>>(), &cwd)
+            {
+                app.state::<cli::PendingCli>().store(intent);
+            }
             // Keep E2E test runs completely out of the user's Dock and foreground focus on macOS
             // unless `E2E_SHOW_WINDOW=1` is set for visual debugging.
             #[cfg(all(feature = "e2e", target_os = "macos"))]
@@ -167,6 +175,8 @@ fn main() {
             commands::git::git_remote_branches,
             commands::git::git_tags,
             commands::git::git_stashes,
+            commands::git::git_reflog,
+            commands::git::git_tree_entries,
             commands::git::git_contributors,
             commands::git::git_line_history,
             commands::git::git_show,
@@ -174,10 +184,12 @@ fn main() {
             commands::git::git_blob_diff,
             commands::git::git_blame,
             commands::system::reveal,
+            commands::system::open_terminal,
             commands::system::fonts,
             commands::system::font_faces,
             commands::system::quit_app,
             commands::system::set_app_icon,
+            cli::take_cli_intent,
             state::state_load,
             state::state_get,
             state::state_set,

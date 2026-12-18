@@ -4,6 +4,7 @@ import { toast } from "sonner";
 
 import { api, queries } from "@/api";
 import { useEditor } from "@/lib/editor-links";
+import { useTerminal } from "@/lib/terminal-links";
 import { useTabStrip } from "@/lib/use-tab-strip";
 import { isActiveComment, useCommentsStore } from "@/modules/changes/comments-store";
 import { useReviewedStore } from "@/modules/changes/reviewed-store";
@@ -86,6 +87,7 @@ export function useService({ project }: WorktreeTabsProps) {
 
   const strip = useTabStrip(worktree);
   const editor = useEditor();
+  const terminal = useTerminal();
 
   const copyPath = (path: string) => {
     void navigator.clipboard
@@ -112,6 +114,7 @@ export function useService({ project }: WorktreeTabsProps) {
     strip,
     select,
     editor,
+    terminal,
     copyPath,
     copyBranch,
     revealFinder,

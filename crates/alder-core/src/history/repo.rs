@@ -64,6 +64,42 @@ pub fn stashes(root: &Path) -> Result<Vec<StashInfo>> {
 
 #[derive(Debug, Serialize, ts_rs::TS)]
 #[ts(export)]
+pub struct ReflogEntry {
+    /// e.g. `HEAD@{0}`
+    pub selector: String,
+    pub sha: String,
+    /// e.g. `commit: ...`, `checkout: moving from ...`, `rebase (finish): ...`
+    pub action: String,
+    pub time: i64,
+}
+
+/// Recent HEAD reflog entries, read-only (capped for safety).
+pub fn reflog(root: &Path, limit: usize) -> Result<Vec<ReflogEntry>> {
+    let n = limit.clamp(1, 500).to_string();
+    let out = match gitcli::run_string(
+        root,
+        &["reflog", "--format=%gd%x1f%H%x1f%gs%x1f%ct", "-n", &n],
+    ) {
+        Ok(s) => s,
+        // Empty repo / unborn HEAD / reflog disabled: return empty cleanly
+        Err(_) => return Ok(Vec::new()),
+    };
+    Ok(out
+        .lines()
+        .filter_map(|l| {
+            let f: Vec<&str> = l.split('\x1f').collect();
+            (f.len() >= 4).then(|| ReflogEntry {
+                selector: f[0].to_string(),
+                sha: f[1].to_string(),
+                action: f[2].to_string(),
+                time: f[3].parse().unwrap_or(0),
+            })
+        })
+        .collect())
+}
+
+#[derive(Debug, Serialize, ts_rs::TS)]
+#[ts(export)]
 pub struct Contributor {
     pub name: String,
     pub email: String,
@@ -214,6 +250,11 @@ mod tests {
         assert!(!full.truncated);
         assert_eq!(full.limit, 5);
         assert_eq!(full.items[0].commits, 3);
+
+        let entries = reflog(&root, 20).unwrap();
+        assert!(entries.len() >= 3);
+        assert_eq!(entries[0].selector, "HEAD@{0}");
+        assert!(entries[0].action.contains("c3"));
 
         let _ = fs::remove_dir_all(&root);
     }

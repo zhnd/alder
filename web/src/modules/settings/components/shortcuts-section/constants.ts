@@ -53,6 +53,15 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       { label: "保存文件 / 打开项目 / 设置", keys: ["⌘", "S"], alt: ["⌘", ","] },
     ],
   },
+  {
+    title: "提交历史（Git 视图）",
+    items: [
+      { label: "选择上一条 / 下一条提交", keys: ["↑"], alt: ["↓"] },
+      { label: "跳到父提交 / 子提交", keys: ["←"], alt: ["→"] },
+      { label: "选中两个提交直接对比", keys: ["⌘", "点击"], alt: ["⇧", "点击"] },
+      { label: "打开选中提交的完整 diff", keys: ["↵"] },
+    ],
+  },
 ];
 
 const WIN_KEY: Record<string, string> = {

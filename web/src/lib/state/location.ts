@@ -81,6 +81,7 @@ function historyKey(route: string, params: Record<string, string>): string {
   for (const [k, v] of Object.entries(params)) {
     if (
       k === "commit" ||
+      k === "commitTree" ||
       k === "detailPath" ||
       k === "revision" ||
       k === "compare" ||

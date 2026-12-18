@@ -13,6 +13,7 @@ import {
   type FontSettings,
   fontsDiffer,
 } from "../fonts";
+import type { TerminalId } from "../terminal-links";
 import type { TimeFormat } from "../time";
 import { sharedStorage } from "./storage";
 
@@ -54,6 +55,8 @@ export type Preferences = {
   tabSize: number;
   /** Where "open in editor" opens a file; "none" hides the action. */
   editor: EditorId;
+  /** External terminal launched from worktree tabs and explorer context menus; "none" hides the action. */
+  terminal: TerminalId;
   /** How commit and change times show: "3 天前", 2026-03-04, or 2026-03-04 15:20. */
   timeFormat: TimeFormat;
   /** Auto-save of edited files (VS Code's files.autoSave); never over a file changed on disk meanwhile. */
@@ -94,6 +97,7 @@ export const usePreferences = create<PreferencesStore>()(
       layouts: {},
       tabSize: 2,
       editor: "vscode",
+      terminal: "terminal",
       timeFormat: "relative",
       autoSave: "off",
       promptFormat: "zh",

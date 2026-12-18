@@ -10,7 +10,7 @@ import { useService } from "./use-service";
 
 /** Right-click menu, mirroring VS Code's explorer context menu. */
 export function ExplorerMenu({ item, ctx, worktree, changed, actions, edits }: Props) {
-  const { editor, git, remote } = useService();
+  const { editor, terminal, git, remote } = useService();
   const path = clean(item.path);
   const isDir = item.kind === "directory";
   const abs = `${worktree}/${path}`;
@@ -60,6 +60,7 @@ export function ExplorerMenu({ item, ctx, worktree, changed, actions, edits }: P
         在 Finder 中显示
       </MenuItem>
       {editor && <MenuItem onSelect={run(() => editor.open(abs))}>{editor.label}</MenuItem>}
+      {terminal && <MenuItem onSelect={run(() => terminal.open(worktree, dir || "."))}>{terminal.label}</MenuItem>}
       <MenuSep />
       <MenuItem onSelect={run(() => edits.rename(path))}>
         重命名…<span className="ml-auto pl-4 text-[11px] text-muted-foreground">F2</span>

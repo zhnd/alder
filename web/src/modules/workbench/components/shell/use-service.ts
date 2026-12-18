@@ -17,6 +17,7 @@ import { useProjectList } from "../../projects-store";
 import { savedPage, useSession } from "../../session-store";
 import { useGlobalShortcuts } from "../../shortcuts";
 import { useFollowUpdates } from "../../update-store";
+import { useCliIntent } from "../../use-cli";
 import { useMenu } from "../../use-menu";
 import { useWindowTheme } from "../../use-window-theme";
 import { useIsGit, useWorktree } from "../../worktree";
@@ -29,6 +30,7 @@ export function useService() {
   useWorktreeEvents(worktreeGone ? null : worktree);
   useGlobalShortcuts();
   useMenu();
+  useCliIntent();
   useGuardWindowClose();
   useWindowTheme();
   useFollowUpdates();

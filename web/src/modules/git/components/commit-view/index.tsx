@@ -23,6 +23,7 @@ import { DiffViewer } from "@/modules/files/components/diff-viewer";
 
 import { ChangedFiles } from "../changed-files";
 import { CommitHeader } from "../commit-header";
+import { CommitTree } from "../commit-tree";
 import { FileViewToggle } from "../file-view-toggle";
 import { StripButton } from "../strip-button";
 import type { Props } from "./types";
@@ -64,6 +65,8 @@ export function CommitView(props: Props) {
     stepFile,
     fileView,
     setFileView,
+    sidebarTab,
+    setSidebarTab,
     layout,
     filesPanel,
     filesCollapsed,
@@ -171,23 +174,63 @@ export function CommitView(props: Props) {
             groupResizeBehavior="preserve-pixel-size"
             onResize={(size) => setFilesCollapsed(size.inPixels === 0)}
           >
-            <aside className="flex h-full flex-col bg-chrome" aria-label="改动的文件">
-              <div className="flex h-9 shrink-0 items-center gap-2 border-b border-border/70 px-3 text-[12.5px] font-semibold text-muted-foreground">
-                <span>{detail.data.files.length} 个文件</span>
-                <span className="font-mono text-[11.5px] font-normal tabular-nums">
-                  <span className="text-git-add">+{add}</span> <span className="text-git-del">−{del}</span>
-                </span>
-                <span className="ml-auto">
-                  <FileViewToggle view={fileView} onChange={setFileView} />
-                </span>
+            <aside className="flex h-full flex-col bg-chrome" aria-label="提交文件">
+              <div className="flex h-9 shrink-0 items-center gap-2 border-b border-border/70 px-2.5 text-[12px]">
+                <div className="flex items-center rounded-md bg-chrome-hover/70 p-0.5">
+                  <button
+                    type="button"
+                    aria-pressed={sidebarTab === "changed"}
+                    onClick={() => setSidebarTab("changed")}
+                    className={cn(
+                      "rounded px-2 py-0.5 transition-colors",
+                      sidebarTab === "changed"
+                        ? "bg-background font-medium text-foreground shadow-xs"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    改动 ({detail.data.files.length})
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={sidebarTab === "tree"}
+                    onClick={() => setSidebarTab("tree")}
+                    className={cn(
+                      "rounded px-2 py-0.5 transition-colors",
+                      sidebarTab === "tree"
+                        ? "bg-background font-medium text-foreground shadow-xs"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    全部文件
+                  </button>
+                </div>
+                {sidebarTab === "changed" && (
+                  <>
+                    <span className="font-mono text-[11.5px] font-normal text-muted-foreground tabular-nums">
+                      <span className="text-git-add">+{add}</span> <span className="text-git-del">−{del}</span>
+                    </span>
+                    <span className="ml-auto">
+                      <FileViewToggle view={fileView} onChange={setFileView} />
+                    </span>
+                  </>
+                )}
               </div>
-              <ChangedFiles
-                className="px-1.5 py-1.5"
-                files={detail.data.files}
-                view={fileView}
-                selectedPath={activeFile}
-                onOpen={(f) => scrollToFile(f.path)}
-              />
+              {sidebarTab === "changed" ? (
+                <ChangedFiles
+                  className="px-1.5 py-1.5"
+                  files={detail.data.files}
+                  view={fileView}
+                  selectedPath={activeFile}
+                  onOpen={(f) => scrollToFile(f.path)}
+                />
+              ) : (
+                <CommitTree
+                  worktree={worktree}
+                  sha={sha}
+                  changedFiles={detail.data.files}
+                  onOpenFile={(path) => onOpenRevision(sha, path)}
+                />
+              )}
             </aside>
           </ResizablePanel>
           <ResizableHandle className="bg-border" />
