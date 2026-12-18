@@ -6,6 +6,15 @@ export type BlameCommit = { author: string, time: number, summary: string,
  */
 filename: string, 
 /**
+ * Parent commit SHA reported by `git blame --porcelain`'s `previous` header
+ * (for "Annotate Previous Revision"), `None` when the file was created here.
+ */
+prev_sha: string | null, 
+/**
+ * File path in `prev_sha` (follows renames backwards).
+ */
+prev_filename: string | null, 
+/**
  * All zeros: not committed yet.
  */
 uncommitted: boolean, };

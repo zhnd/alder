@@ -278,6 +278,18 @@ pub async fn git_blame(
     core: Core<'_>,
     worktree: String,
     path: String,
+    revision: Option<String>,
+    ignore_whitespace: Option<bool>,
+    ignore_revs: Option<bool>,
 ) -> CommandResult<history::Blame> {
-    with_root(core, worktree, move |_, root| history::blame(root, &path)).await
+    with_root(core, worktree, move |_, root| {
+        history::blame(
+            root,
+            &path,
+            revision.as_deref(),
+            ignore_whitespace.unwrap_or(true),
+            ignore_revs.unwrap_or(true),
+        )
+    })
+    .await
 }

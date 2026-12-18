@@ -7,6 +7,8 @@ import type { LineRange } from "../../viewer";
 export type Props = {
   worktree: string;
   path: string;
+  /** Optional commit SHA when viewing a historical revision (enables revision blame and stepping). */
+  revision?: string | null;
   /** Lines to reveal + highlight (from the URL). */
   lines?: LineRange | null;
   /** The user selected lines by clicking line numbers (shift extends). */

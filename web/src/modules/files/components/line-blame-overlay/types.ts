@@ -14,10 +14,14 @@ export type Props = {
   handleRef: RefObject<LineBlameHandle | null>;
   worktree: string;
   path: string;
+  /** Optional commit SHA when viewing a historical revision or stepping back through blame. */
+  revision?: string | null;
   scroller: HTMLElement | null;
   host: HTMLElement | null;
   wrap: boolean;
   editActive: boolean;
+  onBlamePrevious?: (sha: string, path: string, summary: string) => void;
+  onHasIgnoreRevs?: (has: boolean) => void;
 };
 
 export type BlameCharRect = {
@@ -52,6 +56,10 @@ export type BlameTooltipCommit = {
   absTime: string;
   /** File path at this commit (handles renames when opening the commit file diff). */
   targetPath: string;
+  /** Parent commit SHA for "Annotate Previous Revision", or null when created in this commit. */
+  prevSha: string | null;
+  /** File path at `prevSha`. */
+  prevFilename: string | null;
 };
 
 export type BlameLineInfo = {

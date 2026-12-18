@@ -65,7 +65,18 @@ function measureLastVisibleChar(lineElement: HTMLElement): BlameCharRect | null 
   return null;
 }
 
-export function useService({ handleRef, worktree, path, scroller, host, wrap, editActive }: Props) {
+export function useService({
+  handleRef,
+  worktree,
+  path,
+  revision = null,
+  scroller,
+  host,
+  wrap,
+  editActive,
+  onBlamePrevious,
+  onHasIgnoreRevs,
+}: Props) {
   const openCommit = useOpenCommit();
   const labelRef = useRef<HTMLSpanElement | null>(null);
   const pointerXRef = useRef<number | null>(null);
@@ -73,16 +84,22 @@ export function useService({ handleRef, worktree, path, scroller, host, wrap, ed
   const [active, setActive] = useState<ActiveBlameOverlay | null>(null);
   const [alignOffset, setAlignOffset] = useState(0);
   const timeFormat = usePreferences((s) => s.timeFormat);
+  const blameIgnoreRevs = usePreferences((s) => s.blameIgnoreRevs);
   const codeFontSize = usePreferences((s) => s.codeFontSize);
   const lineHeight = useCodeLineHeight();
+  const blameKey = `${path}\n${revision ?? ""}`;
 
   const q = useQuery({
-    queryKey: keys.blame(worktree, path),
-    queryFn: () => api.blame(worktree, path),
+    queryKey: keys.blame(worktree, path, revision, blameIgnoreRevs),
+    queryFn: () => api.blame(worktree, path, { revision, ignoreRevs: blameIgnoreRevs }),
     retry: false,
     staleTime: 60_000,
-    enabled: wanted === path,
+    enabled: wanted === blameKey,
   });
+
+  useEffect(() => {
+    if (q.data) onHasIgnoreRevs?.(q.data.has_ignore_revs);
+  }, [q.data, onHasIgnoreRevs]);
 
   /** Line currently promoted to the visible blame overlay. */
   const activeLineRef = useRef<LineBlameTarget | null>(null);
@@ -215,10 +232,10 @@ export function useService({ handleRef, worktree, path, scroller, host, wrap, ed
     };
   }, [scroller, hideAll]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reset hover state when file or surface layout changes
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset hover state when file, revision, or surface layout changes
   useEffect(() => {
     hideAll();
-  }, [worktree, path, wrap, editActive, hideAll]);
+  }, [worktree, path, revision, wrap, editActive, hideAll]);
 
   useEffect(() => hideAll, [hideAll]);
 
@@ -251,7 +268,7 @@ export function useService({ handleRef, worktree, path, scroller, host, wrap, ed
           if (pendingLineRef.current !== target) return;
           activeLineRef.current = target;
           cardOpenRef.current = false;
-          setWanted((prev) => (prev === path ? prev : path));
+          setWanted((prev) => (prev === blameKey ? prev : blameKey));
           paintRef.current();
         }, delay);
       },
@@ -261,7 +278,7 @@ export function useService({ handleRef, worktree, path, scroller, host, wrap, ed
         scheduleOverlayDismiss();
       },
     }),
-    [path, cancelEnterTimer, cancelLeaveTimer, clearOverlay, scheduleOverlayDismiss],
+    [blameKey, cancelEnterTimer, cancelLeaveTimer, clearOverlay, scheduleOverlayDismiss],
   );
 
   const syncCardOffset = useCallback((clientX: number | null) => {
@@ -333,6 +350,14 @@ export function useService({ handleRef, worktree, path, scroller, host, wrap, ed
     openCommit(commit.sha);
   }, [active, hideAll, openCommit]);
 
+  const onStepPrevious = useCallback(() => {
+    const commit = active?.commit;
+    if (!commit?.prevSha || !onBlamePrevious) return;
+    const target = commit.prevFilename || commit.targetPath;
+    hideAll();
+    onBlamePrevious(commit.prevSha, target, commit.summary);
+  }, [active, hideAll, onBlamePrevious]);
+
   // Forward the first wheel tick to the code scroller and dismiss the overlay so scrolling never stalls
   const onOverlayWheel = useCallback(
     (e: ReactWheelEvent<HTMLElement>) => {
@@ -360,6 +385,7 @@ export function useService({ handleRef, worktree, path, scroller, host, wrap, ed
     onLabelClick,
     onOpenFileHistory,
     onOpenFullCommit,
+    onStepPrevious: active?.commit?.prevSha && onBlamePrevious ? onStepPrevious : null,
     onOverlayWheel,
   };
 }

@@ -1,9 +1,10 @@
 "use client";
 
 import type { CodeViewAnnotationArgs, CodeViewFileItem } from "@pierre/diffs/react";
-import { MessageSquarePlus, MessageSquareWarning } from "lucide-react";
+import { ArrowLeft, ChevronRight, History, MessageSquarePlus, MessageSquareWarning, RotateCcw } from "lucide-react";
 
 import { ViewportCode } from "@/components/code-surface/viewport-code";
+import { DropdownMenuCheckboxItem } from "@/components/ui/dropdown-menu";
 import { codeOptions } from "@/lib/highlight";
 import { cn } from "@/lib/utils";
 import { CommentCard } from "@/modules/changes/components/comment-card";
@@ -27,7 +28,7 @@ const EMPTY_ITEMS: CodeViewFileItem[] = [];
 const EDIT_VIEW_LAYOUT = { paddingTop: 0, paddingBottom: 0, gap: 0 } as const;
 
 export function CodeViewer(props: Props) {
-  const { worktree, path, source, banner, modeSwitch } = props;
+  const { worktree, path, banner, modeSwitch } = props;
   const {
     handle,
     viewportHandle,
@@ -44,8 +45,20 @@ export function CodeViewer(props: Props) {
     onLineEnter,
     onLineLeave,
     wrap,
+    canBlame,
     blameOn,
     lineBlameOn,
+    effectivePath,
+    effectiveRevision,
+    isReadOnly,
+    blameStack,
+    pushBlamePrevious,
+    popBlameStep,
+    jumpBlameStack,
+    hasIgnoreRevs,
+    setHasIgnoreRevs,
+    blameIgnoreRevs,
+    toggleBlameIgnoreRevs,
     scroller,
     setViewportScroller,
     setEditScroller,
@@ -80,10 +93,17 @@ export function CodeViewer(props: Props) {
       {banner}
       <ViewerHeader
         worktree={worktree}
-        path={path}
+        path={effectivePath}
         line={lines?.start}
-        lines={source ? null : lines}
-        hideBlame={!!source}
+        lines={isReadOnly ? null : lines}
+        hideBlame={!canBlame}
+        moreMenu={
+          hasIgnoreRevs && canBlame ? (
+            <DropdownMenuCheckboxItem checked={blameIgnoreRevs} onCheckedChange={toggleBlameIgnoreRevs}>
+              忽略 .git-blame-ignore-revs
+            </DropdownMenuCheckboxItem>
+          ) : undefined
+        }
         wrapDisabledReason={blameOn ? "开启逐行追溯时暂不支持自动换行" : undefined}
         modeSwitch={modeSwitch}
       >
@@ -138,6 +158,53 @@ export function CodeViewer(props: Props) {
           </span>
         )}
       </ViewerHeader>
+      {blameStack.length > 0 && (
+        <div className="flex h-8 shrink-0 items-center gap-1.5 border-b border-border/70 bg-signal-soft/45 px-3 text-[12px] text-muted-foreground">
+          <History className="size-3.5 shrink-0 text-signal" />
+          <span className="shrink-0">追溯历史：</span>
+          <button
+            type="button"
+            onClick={() => jumpBlameStack(-1)}
+            className="shrink-0 rounded px-1 py-0.5 hover:bg-chrome-hover hover:text-foreground"
+          >
+            {props.revision ? props.revision.slice(0, 7) : "当前文件"}
+          </button>
+          {blameStack.map((step, i) => (
+            <span key={step.sha} className="flex shrink-0 items-center gap-1">
+              <ChevronRight className="size-3 opacity-60" />
+              <button
+                type="button"
+                onClick={() => jumpBlameStack(i)}
+                title={`跳到 ${step.sha}（跳过：${step.summary}）`}
+                className={cn(
+                  "rounded px-1 py-0.5 font-mono hover:bg-chrome-hover",
+                  i === blameStack.length - 1 ? "font-medium text-foreground" : "text-muted-foreground",
+                )}
+              >
+                {step.sha.slice(0, 7)}
+              </button>
+            </span>
+          ))}
+          <div className="ml-auto flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={popBlameStep}
+              className="flex h-6 items-center gap-1 rounded px-1.5 hover:bg-chrome-hover hover:text-foreground"
+            >
+              <ArrowLeft className="size-3" />
+              上一层
+            </button>
+            <button
+              type="button"
+              onClick={() => jumpBlameStack(-1)}
+              className="flex h-6 items-center gap-1 rounded px-1.5 text-signal hover:bg-chrome-hover"
+            >
+              <RotateCcw className="size-3" />
+              回到起点
+            </button>
+          </div>
+        </div>
+      )}
       {canComment && <FileCommentsBanner worktree={worktree} path={path} />}
       {canComment && outdatedComments.length > 0 && (
         <details
@@ -181,7 +248,16 @@ export function CodeViewer(props: Props) {
               : null;
         return (
           <div ref={setOverlayHost} className="relative flex min-h-0 flex-1 overflow-hidden">
-            {showCodeView && blameOn && <BlameGutter worktree={worktree} path={path} scroller={scroller} />}
+            {showCodeView && blameOn && (
+              <BlameGutter
+                worktree={worktree}
+                path={effectivePath}
+                revision={effectiveRevision}
+                scroller={scroller}
+                onBlamePrevious={pushBlamePrevious}
+                onHasIgnoreRevs={setHasIgnoreRevs}
+              />
+            )}
             {(showCodeView || (loading && !!activeCode)) && (
               <div className="relative flex min-h-0 min-w-0 flex-1">
                 {(!editActive || !editorReady) && activeCode && (
@@ -198,7 +274,7 @@ export function CodeViewer(props: Props) {
                     onLineEnter={onLineEnter}
                     onLineLeave={onLineLeave}
                     onTokenClick={onViewportTokenClick}
-                    onCodeClick={source ? undefined : startEditAt}
+                    onCodeClick={isReadOnly ? undefined : startEditAt}
                     enableGutterUtility={activeCode.canComment}
                     onGutterUtilityClick={onGutterUtilityClick}
                     annotatedLines={activeCode.annotatedLines}
@@ -269,11 +345,14 @@ export function CodeViewer(props: Props) {
               <LineBlameOverlay
                 handleRef={blameRef}
                 worktree={worktree}
-                path={path}
+                path={effectivePath}
+                revision={effectiveRevision}
                 scroller={scroller}
                 host={overlayHost}
                 wrap={wrap}
                 editActive={editActive && editorReady}
+                onBlamePrevious={pushBlamePrevious}
+                onHasIgnoreRevs={setHasIgnoreRevs}
               />
             )}
             {overlay && (

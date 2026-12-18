@@ -36,6 +36,8 @@ export type Preferences = {
   wrap: boolean;
   /** File blame gutter (⌥B). */
   blame: boolean;
+  /** Respect repository `.git-blame-ignore-revs` when blaming lines. */
+  blameIgnoreRevs: boolean;
   /** Automatically expand and scroll the Explorer file tree to the active open file. */
   autoRevealTree: boolean;
   /** Two aligned columns, two free columns joined by lines in the middle (Kaleidoscope's Fluid), or one column. */
@@ -64,6 +66,7 @@ type PreferencesStore = Preferences & {
   set: <K extends keyof Preferences>(key: K, value: Preferences[K]) => void;
   toggleWrap: () => void;
   toggleBlame: () => void;
+  toggleBlameIgnoreRevs: () => void;
   toggleAutoRevealTree: () => void;
   /** One group of font settings (UI, reading, code) back to its defaults, in one write. */
   resetFonts: (group: FontGroup) => void;
@@ -79,6 +82,7 @@ export const usePreferences = create<PreferencesStore>()(
     (set, get) => ({
       wrap: true,
       blame: false,
+      blameIgnoreRevs: true,
       autoRevealTree: true,
       diffStyle: "split",
       fileView: "list",
@@ -98,6 +102,7 @@ export const usePreferences = create<PreferencesStore>()(
       },
       toggleWrap: () => set((s) => ({ wrap: !s.wrap })),
       toggleBlame: () => set((s) => ({ blame: !s.blame })),
+      toggleBlameIgnoreRevs: () => set((s) => ({ blameIgnoreRevs: !s.blameIgnoreRevs })),
       toggleAutoRevealTree: () => set((s) => ({ autoRevealTree: !s.autoRevealTree })),
       resetFonts: (group) => {
         const keys = FONT_GROUPS[group];

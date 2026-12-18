@@ -43,6 +43,8 @@ export function resolveBlameLine(blame: Blame, line: number, path: string, forma
       summary: info.summary,
       absTime: absTime(info.time),
       targetPath: info.filename || path,
+      prevSha: info.prev_sha ?? null,
+      prevFilename: info.prev_filename ?? null,
     },
   };
 }

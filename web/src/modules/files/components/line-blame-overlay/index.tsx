@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronRight, FileStack, GitCommitHorizontal } from "lucide-react";
+import { ChevronRight, FileStack, GitCommitHorizontal, History } from "lucide-react";
 
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 
@@ -32,6 +32,7 @@ export function LineBlameOverlay(props: Props) {
     onLabelClick,
     onOpenFileHistory,
     onOpenFullCommit,
+    onStepPrevious,
     onOverlayWheel,
   } = useService(props);
 
@@ -97,15 +98,26 @@ export function LineBlameOverlay(props: Props) {
               <span className="font-mono text-foreground/80">{commit.shortSha}</span>
             </span>
           </button>
-          <div className="mt-1 flex items-center gap-1 border-t border-border/60 pt-1">
+          <div className="mt-1 flex flex-wrap items-center gap-1 border-t border-border/60 pt-1">
             <button
               type="button"
               onClick={onOpenFileHistory}
               className="flex h-6 cursor-pointer items-center gap-1 rounded px-2 text-[11.5px] text-muted-foreground hover:bg-chrome-hover hover:text-foreground"
             >
               <GitCommitHorizontal className="size-3.5" />
-              查看改动与历史
+              改动与历史
             </button>
+            {onStepPrevious && (
+              <button
+                type="button"
+                onClick={onStepPrevious}
+                title="跳过本次提交，继续追溯上一版本的修改者"
+                className="flex h-6 cursor-pointer items-center gap-1 rounded px-2 text-[11.5px] text-muted-foreground hover:bg-chrome-hover hover:text-foreground"
+              >
+                <History className="size-3.5" />
+                追溯上一版
+              </button>
+            )}
             <button
               type="button"
               onClick={onOpenFullCommit}

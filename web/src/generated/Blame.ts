@@ -5,4 +5,8 @@ export type Blame = { commits: { [key in string]: BlameCommit },
 /**
  * `[start_line (1-based), line_count, sha]`, covering the file in order.
  */
-ranges: Array<[number, number, string]>, };
+ranges: Array<[number, number, string]>, 
+/**
+ * Whether the repository has a `.git-blame-ignore-revs` file at its root.
+ */
+has_ignore_revs: boolean, };

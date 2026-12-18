@@ -18,18 +18,54 @@ import { buildEditSurfaceCss, gutterDiffCss, gutterDiffMap, gutterDiffStops } fr
 import type { Props } from "./types";
 import { useEditing } from "./use-editing";
 
-export function useService({ worktree, path, lines = null, onSelectLines, source }: Props) {
+export type BlameStep = { sha: string; path: string; summary: string };
+
+export function useService({ worktree, path, revision = null, lines = null, onSelectLines, source }: Props) {
   const handle = useRef<ViewerHandle | null>(null);
   const viewportHandle = useRef<ViewportCodeHandle | null>(null);
   const blameRef = useRef<LineBlameHandle | null>(null);
   const goToDefinition = useGoToDefinition(worktree);
   const findReferences = useFindReferences(worktree);
-  // blame and "source / changes" only make sense for the working copy of a repository
   const git = useIsGit();
   const blame = usePreferences((s) => s.blame);
+  const blameIgnoreRevs = usePreferences((s) => s.blameIgnoreRevs);
+  const toggleBlameIgnoreRevs = usePreferences((s) => s.toggleBlameIgnoreRevs);
   const wrap = usePreferences((s) => s.wrap);
-  const blameOn = blame && !source && git;
-  const lineBlameOn = !source && !blameOn && git;
+
+  // Iterative "Annotate Previous Revision" stack; resets whenever the base file/revision changes.
+  const baseKey = `${worktree}\0${path}\0${revision ?? ""}`;
+  const [blameStack, setBlameStack] = useState<BlameStep[]>([]);
+  const [stackFor, setStackFor] = useState(baseKey);
+  if (stackFor !== baseKey) {
+    setStackFor(baseKey);
+    if (blameStack.length > 0) setBlameStack([]);
+  }
+  const [hasIgnoreRevs, setHasIgnoreRevs] = useState(false);
+
+  const activeStep = blameStack.at(-1) ?? null;
+  const effectivePath = activeStep ? activeStep.path : path;
+  const effectiveRevision = activeStep ? activeStep.sha : revision;
+  const effectiveSource = activeStep
+    ? {
+        queryKey: keys.show(worktree, activeStep.sha, activeStep.path),
+        load: () => api.show(worktree, activeStep.sha, activeStep.path),
+      }
+    : source;
+
+  const canBlame = git && (!source || !!revision || blameStack.length > 0);
+  const blameOn = (blame || blameStack.length > 0) && canBlame;
+  const lineBlameOn = canBlame && !blameOn;
+
+  const pushBlamePrevious = useCallback((sha: string, prevPath: string, summary: string) => {
+    setBlameStack((prev) => [...prev, { sha, path: prevPath, summary }]);
+  }, []);
+  const popBlameStep = useCallback(() => {
+    setBlameStack((prev) => prev.slice(0, -1));
+  }, []);
+  const jumpBlameStack = useCallback((index: number) => {
+    setBlameStack((prev) => (index < 0 ? [] : prev.slice(0, index + 1)));
+  }, []);
+
   const [viewportScroller, setViewportScroller] = useState<HTMLDivElement | null>(null);
   const [editScroller, setEditScroller] = useState<HTMLDivElement | null>(null);
   const [overlayHost, setOverlayHost] = useState<HTMLDivElement | null>(null);
@@ -40,15 +76,17 @@ export function useService({ worktree, path, lines = null, onSelectLines, source
     blameRef.current?.leave();
   }, []);
   const q = useQuery({
-    queryKey: source?.queryKey ?? keys.file(worktree, path),
-    queryFn: (): Promise<FileContent | null> => (source ? source.load() : api.file(worktree, path)),
+    queryKey: effectiveSource?.queryKey ?? keys.file(worktree, effectivePath),
+    queryFn: (): Promise<FileContent | null> =>
+      effectiveSource ? effectiveSource.load() : api.file(worktree, effectivePath),
     gcTime: 60_000,
   });
 
   // Git gutter diff indicators for working-tree files that have changes against HEAD;
   // fetch only the changed line ranges (not both full file texts) to avoid duplicating megabytes in memory.
-  const changesQ = useQuery({ ...queries.changes(worktree), enabled: !source && git });
-  const fileChange = !source && git ? changesQ.data?.find((c) => c.path === path && c.kind !== "deleted") : undefined;
+  const changesQ = useQuery({ ...queries.changes(worktree), enabled: !effectiveSource && git });
+  const fileChange =
+    !effectiveSource && git ? changesQ.data?.find((c) => c.path === path && c.kind !== "deleted") : undefined;
   const lineChangesQ = useQuery({
     queryKey: keys.lineChanges(worktree, path),
     queryFn: () => api.lineChanges(worktree, path, fileChange?.old_path ?? null),
@@ -60,7 +98,7 @@ export function useService({ worktree, path, lines = null, onSelectLines, source
   const stopIdx = useRef(-1);
 
   const fileContent = q.data?.kind === "text" ? q.data.content : null;
-  const canComment = !source && fileContent !== null;
+  const canComment = !effectiveSource && fileContent !== null;
   const sourceComments = useSourceComments(worktree, path, canComment ? fileContent : null);
   const openFileComment = useOpenFileComment(worktree);
   const annotatedLines = useMemo(
@@ -81,7 +119,7 @@ export function useService({ worktree, path, lines = null, onSelectLines, source
   if (
     fileContent !== null &&
     (renderedContent?.code !== fileContent ||
-      renderedContent?.path !== path ||
+      renderedContent?.path !== effectivePath ||
       renderedContent?.gutterDiff !== gutterDiff ||
       renderedContent?.annotatedLines !== annotatedLines ||
       renderedContent?.selectedLines?.start !== lines?.start ||
@@ -89,7 +127,7 @@ export function useService({ worktree, path, lines = null, onSelectLines, source
   ) {
     setRenderedContent({
       code: fileContent,
-      path,
+      path: effectivePath,
       canComment,
       gutterDiff,
       annotatedLines,
@@ -119,7 +157,7 @@ export function useService({ worktree, path, lines = null, onSelectLines, source
       path,
       q.data,
       q.dataUpdatedAt,
-      !source,
+      !effectiveSource,
       handle,
       viewportScroller,
       editScroller,
@@ -279,8 +317,20 @@ export function useService({ worktree, path, lines = null, onSelectLines, source
     onLineEnter,
     onLineLeave,
     wrap,
+    canBlame,
     blameOn,
     lineBlameOn,
+    effectivePath,
+    effectiveRevision,
+    isReadOnly: !!effectiveSource,
+    blameStack,
+    pushBlamePrevious,
+    popBlameStep,
+    jumpBlameStack,
+    hasIgnoreRevs,
+    setHasIgnoreRevs,
+    blameIgnoreRevs,
+    toggleBlameIgnoreRevs,
     scroller,
     setViewportScroller,
     setEditScroller,

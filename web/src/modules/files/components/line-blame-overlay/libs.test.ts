@@ -22,6 +22,8 @@ const SAMPLE_BLAME: Blame = {
       time: 1_700_000_000,
       summary: "Initial commit",
       filename: "src/old-name.ts",
+      prev_sha: null,
+      prev_filename: null,
       uncommitted: false,
     },
     [SHA_B]: {
@@ -29,6 +31,8 @@ const SAMPLE_BLAME: Blame = {
       time: 1_700_086_400,
       summary: "Refactor viewer",
       filename: "",
+      prev_sha: SHA_A,
+      prev_filename: "src/old-name.ts",
       uncommitted: false,
     },
     [SHA_ZERO]: {
@@ -36,6 +40,8 @@ const SAMPLE_BLAME: Blame = {
       time: 0,
       summary: "",
       filename: "",
+      prev_sha: null,
+      prev_filename: null,
       uncommitted: true,
     },
   },
@@ -45,6 +51,7 @@ const SAMPLE_BLAME: Blame = {
     [7, 10, SHA_ZERO],
     [17, 3, SHA_A],
   ],
+  has_ignore_revs: false,
 };
 
 describe("line-blame-overlay libs", () => {
@@ -76,6 +83,8 @@ describe("line-blame-overlay libs", () => {
     const fallbackPath = resolveBlameLine(SAMPLE_BLAME, 6, "src/new-name.ts", "date");
     assert.equal(fallbackPath?.commit?.targetPath, "src/new-name.ts");
     assert.equal(fallbackPath?.commit?.shortSha, "bbbbbbb");
+    assert.equal(fallbackPath?.commit?.prevSha, SHA_A);
+    assert.equal(fallbackPath?.commit?.prevFilename, "src/old-name.ts");
 
     assert.equal(resolveBlameLine(SAMPLE_BLAME, 99, "src/new-name.ts", "date"), null);
   });

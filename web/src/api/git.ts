@@ -61,5 +61,16 @@ export const gitApi = {
     old_path: string | null,
     sides: { old: string | null; new: string | null },
   ) => call<FileDiff>("git_blob_diff", { worktree, path, old_path, ...sides }),
-  blame: (worktree: string, path: string) => call<Blame>("git_blame", { worktree, path }),
+  blame: (
+    worktree: string,
+    path: string,
+    opts?: { revision?: string | null; ignoreWhitespace?: boolean; ignoreRevs?: boolean },
+  ) =>
+    call<Blame>("git_blame", {
+      worktree,
+      path,
+      revision: opts?.revision ?? null,
+      ignore_whitespace: opts?.ignoreWhitespace ?? true,
+      ignore_revs: opts?.ignoreRevs ?? true,
+    }),
 };

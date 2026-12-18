@@ -66,5 +66,7 @@ export function RevisionView(props: Props) {
     </div>
   );
 
-  return <CodeViewer worktree={worktree} path={path} lines={null} source={source} banner={banner} />;
+  return (
+    <CodeViewer worktree={worktree} path={path} revision={revision} lines={null} source={source} banner={banner} />
+  );
 }
