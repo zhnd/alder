@@ -7,7 +7,19 @@ import {
   computeCodeMetrics,
   computeGutterWidth,
   computeNextCodeSelection,
+  type DomNodeLike,
+  domBoundaryToCharOffset,
+  isPointPastLineTextEnd,
 } from "./libs";
+
+function textNode(data: string): DomNodeLike {
+  return { nodeType: 3, data, textContent: data, childNodes: [] };
+}
+
+function elemNode(children: DomNodeLike[]): DomNodeLike {
+  const textContent = children.map((c) => c.textContent ?? c.data ?? "").join("");
+  return { nodeType: 1, textContent, childNodes: children };
+}
 
 describe("viewport-code libs", () => {
   it("computeGutterWidth returns exact pixel-aligned gutter width with and without utility button", () => {
@@ -56,5 +68,67 @@ describe("viewport-code libs", () => {
         ["comment", 11],
       ],
     );
+  });
+
+  it("domBoundaryToCharOffset maps text, span, element, empty, CJK, tab, and emoji boundaries to UTF-16 offsets", () => {
+    const indent = textNode("  ");
+    const kwText = textNode("const");
+    const kwSpan = elemNode([kwText]);
+    const gap = textNode(" ");
+    const idText = textNode("名称😀");
+    const idSpan = elemNode([idText]);
+    const tail = textNode("\t= 1;");
+    const lineEl = elemNode([indent, kwSpan, gap, idSpan, tail]);
+
+    // Full line: "  const 名称😀\t= 1;" -> lengths: 2 + 5 + 1 + 4 + 5 = 17
+    assert.equal(domBoundaryToCharOffset(lineEl, indent, 0), 0);
+    assert.equal(domBoundaryToCharOffset(lineEl, indent, 2), 2);
+    assert.equal(domBoundaryToCharOffset(lineEl, kwText, 3), 5);
+    assert.equal(domBoundaryToCharOffset(lineEl, gap, 1), 8);
+    // "名称" is 2 UTF-16 code units, "😀" is 2 UTF-16 code units
+    assert.equal(domBoundaryToCharOffset(lineEl, idText, 2), 10);
+    assert.equal(domBoundaryToCharOffset(lineEl, idText, 4), 12);
+    assert.equal(domBoundaryToCharOffset(lineEl, tail, 1), 13);
+    assert.equal(domBoundaryToCharOffset(lineEl, tail, 5), 17);
+    // Clamps out-of-range text offsets
+    assert.equal(domBoundaryToCharOffset(lineEl, tail, 99), 17);
+    // Element boundaries
+    assert.equal(domBoundaryToCharOffset(lineEl, lineEl, 0), 0);
+    assert.equal(domBoundaryToCharOffset(lineEl, lineEl, 3), 8);
+    assert.equal(domBoundaryToCharOffset(lineEl, lineEl, 5), 17);
+    assert.equal(domBoundaryToCharOffset(lineEl, idSpan, 0), 8);
+    assert.equal(domBoundaryToCharOffset(lineEl, idSpan, 1), 12);
+    // Empty line with <br>
+    const br = elemNode([]);
+    const emptyLine = elemNode([br]);
+    assert.equal(domBoundaryToCharOffset(emptyLine, br, 0), 0);
+    assert.equal(domBoundaryToCharOffset(emptyLine, emptyLine, 1), 0);
+    // Unrelated node outside root
+    assert.equal(domBoundaryToCharOffset(lineEl, textNode("outside"), 0), null);
+  });
+
+  it("isPointPastLineTextEnd detects clicks in trailing empty space on unwrapped and wrapped lines", () => {
+    const unwrapped = [
+      { top: 10, bottom: 30, left: 60, right: 100, width: 40, height: 20 },
+      { top: 10, bottom: 30, left: 100, right: 160, width: 60, height: 20 },
+    ];
+    // Left padding / inside text -> false
+    assert.equal(isPointPastLineTextEnd(unwrapped, 55, 20), false);
+    assert.equal(isPointPastLineTextEnd(unwrapped, 120, 20), false);
+    // Past rightmost fragment -> true
+    assert.equal(isPointPastLineTextEnd(unwrapped, 200, 20), true);
+
+    const wrapped = [
+      { top: 10, bottom: 30, left: 60, right: 300, width: 240, height: 20 },
+      { top: 30, bottom: 50, left: 60, right: 140, width: 80, height: 20 },
+    ];
+    // Click past row 1 (above last visual row) does not jump to logical end
+    assert.equal(isPointPastLineTextEnd(wrapped, 350, 20), false);
+    // Click inside last visual row -> false
+    assert.equal(isPointPastLineTextEnd(wrapped, 100, 40), false);
+    // Click past last visual row -> true
+    assert.equal(isPointPastLineTextEnd(wrapped, 200, 40), true);
+
+    assert.equal(isPointPastLineTextEnd([], 200, 20), false);
   });
 });

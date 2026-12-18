@@ -29,8 +29,8 @@ export type ViewportCodeProps = {
   onLineEnter?: (info: { lineNumber: number; lineElement: HTMLElement }) => void;
   onLineLeave?: () => void;
   onTokenClick?: (info: { tokenText: string; lineNumber: number }, event: MouseEvent) => void;
-  /** Called on a plain click inside code content (no modifiers, collapsed selection) to activate lazy editing. */
-  onCodeClick?: (lineNumber: number) => void;
+  /** Called on a plain click inside code content (no modifiers, collapsed selection) to activate lazy editing at the clicked line and UTF-16 column. */
+  onCodeClick?: (lineNumber: number, character: number) => void;
   enableGutterUtility?: boolean;
   onGutterUtilityClick?: (range: LineSelection) => void;
   /** 1-based line numbers that have inline annotations (comment threads). */

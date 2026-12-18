@@ -21,6 +21,7 @@ import {
   computeCodeCommentRange,
   computeCodeMetrics,
   computeNextCodeSelection,
+  resolveClickedCharacterOffset,
 } from "./libs";
 import type { LineSelection, ViewportCodeProps } from "./types";
 
@@ -247,7 +248,7 @@ export function useService({
   );
 
   const onCodeAreaClick = useCallback(
-    (lineNumber: number, e: ReactMouseEvent<HTMLElement>) => {
+    (lineNumber: number, lineEl: HTMLElement, e: ReactMouseEvent<HTMLElement>) => {
       const target = e.target as Element | null;
       const tokenEl = target?.closest<HTMLElement>("[data-char]");
       if (tokenEl && (e.metaKey || e.ctrlKey || e.altKey) && onTokenClick) {
@@ -259,10 +260,14 @@ export function useService({
       }
       if (e.button === 0 && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && onCodeClick) {
         const sel = window.getSelection();
-        if (!sel || sel.isCollapsed) onCodeClick(lineNumber);
+        if (!sel || sel.isCollapsed) {
+          const lineLen = tokenizer.getLine(lineNumber - 1).length;
+          const character = resolveClickedCharacterOffset(lineEl, lineLen, e.clientX, e.clientY, sel);
+          onCodeClick(lineNumber, character);
+        }
       }
     },
-    [onTokenClick, onCodeClick],
+    [onTokenClick, onCodeClick, tokenizer],
   );
 
   // Delegated click / hover handlers on the container so `memo(CodeRow)` gets zero per-row closures
@@ -296,7 +301,7 @@ export function useService({
       const lineEl = target.closest<HTMLElement>("[data-line]");
       if (lineEl) {
         const n = Number(lineEl.dataset.line);
-        if (n > 0) onCodeAreaClick(n, e);
+        if (n > 0) onCodeAreaClick(n, lineEl, e);
       }
     },
     [onGutterDiffClick, onCommentClick, selectLine, onCodeAreaClick],

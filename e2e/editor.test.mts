@@ -130,3 +130,190 @@ test("unmodified file in Files view supports file-level comments without losing 
   // Global TitleBar surfaces the pending comment pill
   await browser.$('button[aria-label="1 条评论"]').waitForDisplayed();
 });
+
+test("clicking mid-line or past line end enters edit mode with caret at the clicked column", async () => {
+  const line = "const greeting = 'hello world';";
+  app = await startApp({ files: { "click.ts": `${line}\n` }, open: "click.ts" });
+  const { browser } = app;
+
+  await browser.waitUntil(
+    () =>
+      browser.execute(
+        () => document.querySelector(".alder-code-surface [data-line='1']")?.textContent?.includes("greeting") ?? false,
+      ),
+    {
+      timeout: 30_000,
+      timeoutMsg: "ViewportCode line 1 did not render",
+    },
+  );
+
+  // Click at character offset 10 (inside `greeting`) on the read-only ViewportCode line
+  const clickTarget = await browser.execute(() => {
+    const lineEl = document.querySelector<HTMLElement>(".alder-code-surface [data-line='1']");
+    if (!lineEl) return null;
+    const walker = document.createTreeWalker(lineEl, NodeFilter.SHOW_TEXT);
+    let seen = 0;
+    let node = walker.nextNode() as Text | null;
+    while (node) {
+      const len = node.data.length;
+      if (seen + len >= 10) {
+        const range = document.createRange();
+        range.setStart(node, Math.max(0, 10 - seen));
+        range.setEnd(node, Math.min(len, 10 - seen + 1));
+        const r = range.getBoundingClientRect();
+        const x = r.left + 1;
+        const y = r.top + r.height / 2;
+        const target = node.parentElement ?? lineEl;
+        target.dispatchEvent(
+          new MouseEvent("click", {
+            bubbles: true,
+            cancelable: true,
+            view: window,
+            button: 0,
+            clientX: x,
+            clientY: y,
+          }),
+        );
+        return { x, y };
+      }
+      seen += len;
+      node = walker.nextNode() as Text | null;
+    }
+    return null;
+  });
+  assert.ok(clickTarget, "could not locate character 10 inside line 1");
+
+  // Wait until EditableCodeView mounts and reveals itself (ViewportCode unmounts)
+  await browser.waitUntil(
+    () =>
+      browser.execute(() => {
+        const host = document.querySelector("diffs-container");
+        const editable = host?.shadowRoot?.querySelector('[contenteditable="true"]');
+        return !!editable && !document.querySelector(".alder-code-surface");
+      }),
+    { timeout: 10_000, timeoutMsg: "EditableCodeView did not activate after click" },
+  );
+
+  // Verify the editor's native caret is inside `greeting` (columns 9..11), NOT at column 0
+  const midCaretOffset = await browser.execute(() => {
+    const host = document.querySelector("diffs-container");
+    const shadow = host?.shadowRoot;
+    const lineEl = shadow?.querySelector<HTMLElement>('[data-line="1"]');
+    if (!shadow || !lineEl) return -1;
+    const sel = window.getSelection();
+    if (!sel) return -2;
+    const getComposed = (
+      sel as Selection & { getComposedRanges?: (opts: { shadowRoots: ShadowRoot[] }) => StaticRange[] }
+    ).getComposedRanges;
+    const range =
+      typeof getComposed === "function"
+        ? getComposed.call(sel, { shadowRoots: [shadow] })[0]
+        : sel.rangeCount > 0
+          ? sel.getRangeAt(0)
+          : null;
+    if (!range || !lineEl.contains(range.startContainer)) return -3;
+    let chars = 0;
+    const walk = (node: Node): number | null => {
+      if (node === range.startContainer) {
+        if (node.nodeType === Node.TEXT_NODE) return chars + range.startOffset;
+        for (let i = 0; i < Math.min(range.startOffset, node.childNodes.length); i++) {
+          chars += node.childNodes[i].textContent?.length ?? 0;
+        }
+        return chars;
+      }
+      if (node.nodeType === Node.TEXT_NODE) {
+        chars += node.textContent?.length ?? 0;
+        return null;
+      }
+      for (const child of node.childNodes) {
+        const hit = walk(child);
+        if (hit !== null) return hit;
+      }
+      return null;
+    };
+    return walk(lineEl) ?? -4;
+  });
+  assert.ok(
+    midCaretOffset >= 9 && midCaretOffset <= 11,
+    `expected caret near clicked column 10 (9..11), got ${midCaretOffset}`,
+  );
+
+  // Now open a fresh file and click in empty trailing space past the end of line 1
+  await app.close();
+  app = await startApp({ files: { "end.ts": `${line}\n` }, open: "end.ts" });
+  const browser2 = app.browser;
+
+  await browser2.waitUntil(
+    () =>
+      browser2.execute(
+        () => document.querySelector(".alder-code-surface [data-line='1']")?.textContent?.includes("greeting") ?? false,
+      ),
+    { timeout: 30_000, timeoutMsg: "ViewportCode line 1 did not render for end-of-line test" },
+  );
+
+  await browser2.execute(() => {
+    const lineEl = document.querySelector<HTMLElement>(".alder-code-surface [data-line='1']");
+    if (!lineEl) throw new Error("missing line 1");
+    const r = lineEl.getBoundingClientRect();
+    lineEl.dispatchEvent(
+      new MouseEvent("click", {
+        bubbles: true,
+        cancelable: true,
+        view: window,
+        button: 0,
+        clientX: r.right - 24,
+        clientY: r.top + r.height / 2,
+      }),
+    );
+  });
+
+  await browser2.waitUntil(
+    () =>
+      browser2.execute(() => {
+        const host = document.querySelector("diffs-container");
+        const editable = host?.shadowRoot?.querySelector('[contenteditable="true"]');
+        return !!editable && !document.querySelector(".alder-code-surface");
+      }),
+    { timeout: 10_000, timeoutMsg: "EditableCodeView did not activate after trailing click" },
+  );
+
+  const endCaretOffset = await browser2.execute(() => {
+    const host = document.querySelector("diffs-container");
+    const shadow = host?.shadowRoot;
+    const lineEl = shadow?.querySelector<HTMLElement>('[data-line="1"]');
+    if (!shadow || !lineEl) return -1;
+    const sel = window.getSelection();
+    if (!sel) return -2;
+    const getComposed = (
+      sel as Selection & { getComposedRanges?: (opts: { shadowRoots: ShadowRoot[] }) => StaticRange[] }
+    ).getComposedRanges;
+    const range =
+      typeof getComposed === "function"
+        ? getComposed.call(sel, { shadowRoots: [shadow] })[0]
+        : sel.rangeCount > 0
+          ? sel.getRangeAt(0)
+          : null;
+    if (!range || !lineEl.contains(range.startContainer)) return -3;
+    let chars = 0;
+    const walk = (node: Node): number | null => {
+      if (node === range.startContainer) {
+        if (node.nodeType === Node.TEXT_NODE) return chars + range.startOffset;
+        for (let i = 0; i < Math.min(range.startOffset, node.childNodes.length); i++) {
+          chars += node.childNodes[i].textContent?.length ?? 0;
+        }
+        return chars;
+      }
+      if (node.nodeType === Node.TEXT_NODE) {
+        chars += node.textContent?.length ?? 0;
+        return null;
+      }
+      for (const child of node.childNodes) {
+        const hit = walk(child);
+        if (hit !== null) return hit;
+      }
+      return null;
+    };
+    return walk(lineEl) ?? -4;
+  });
+  assert.equal(endCaretOffset, line.length, `expected caret at line end (${line.length}), got ${endCaretOffset}`);
+});
