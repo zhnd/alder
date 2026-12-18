@@ -20,12 +20,16 @@ import {
 export type { BackgroundActivity, BackgroundActivityState } from "./background-activity-state";
 export { clearBackgroundActivity } from "./background-activity-state";
 
-/** Read the current map of inactive worktree activity states. */
-export function useBackgroundActivities(): Readonly<Record<string, BackgroundActivity>> {
+const EMPTY_ACTIVITIES: Readonly<Record<string, BackgroundActivity>> = Object.freeze({});
+const NOOP_SUBSCRIBE = () => () => {};
+const GET_EMPTY_ACTIVITIES = () => EMPTY_ACTIVITIES;
+
+/** Read the current map of inactive worktree activity states; pass `enabled = false` when closed to avoid re-renders. */
+export function useBackgroundActivities(enabled = true): Readonly<Record<string, BackgroundActivity>> {
   return useSyncExternalStore(
-    subscribeBackgroundActivity,
-    getBackgroundActivitySnapshot,
-    getBackgroundActivitySnapshot,
+    enabled ? subscribeBackgroundActivity : NOOP_SUBSCRIBE,
+    enabled ? getBackgroundActivitySnapshot : GET_EMPTY_ACTIVITIES,
+    GET_EMPTY_ACTIVITIES,
   );
 }
 

@@ -31,8 +31,10 @@ export function useService({ worktree, base, target, mode, committedOnly, path }
   const index = files.findIndex((f) => f.path === path);
   const file = index >= 0 ? files[index] : undefined;
 
+  // Working-tree review marks and agent comments only apply when comparing against the current worktree/HEAD
+  const canReview = !target;
   const reviewedList = useReviewedPaths(worktree);
-  const isReviewed = reviewedList.includes(path);
+  const isReviewed = canReview && reviewedList.includes(path);
   const markReviewed = useMarkReviewed(worktree);
 
   const source = useMemo(
@@ -62,7 +64,7 @@ export function useService({ worktree, base, target, mode, committedOnly, path }
   };
 
   const toggleReviewed = () => {
-    if (!file) return;
+    if (!canReview || !file) return;
     if (isReviewed) {
       markReviewed(path, file.old_path, false);
       return;
@@ -83,7 +85,7 @@ export function useService({ worktree, base, target, mode, committedOnly, path }
   const review = useReviewComments(worktree, path, NO_OUTDATED);
   const comments = useMemo(
     (): Omit<DiffComments, "render"> | undefined =>
-      file && file.status !== "D"
+      canReview && file && file.status !== "D"
         ? {
             annotations: review.annotations.filter((a) => a.side === "additions"),
             signature: `compare:${review.signature}`,
@@ -92,7 +94,7 @@ export function useService({ worktree, base, target, mode, committedOnly, path }
             },
           }
         : undefined,
-    [file, review],
+    [canReview, file, review],
   );
 
   const onKey = useEffectEvent((e: KeyboardEvent) => {
@@ -113,7 +115,7 @@ export function useService({ worktree, base, target, mode, committedOnly, path }
     } else if (e.key === "[") {
       e.preventDefault();
       step(-1);
-    } else if (e.key.toLowerCase() === "r") {
+    } else if (e.key.toLowerCase() === "r" && canReview) {
       e.preventDefault();
       toggleReviewed();
     }
@@ -127,6 +129,7 @@ export function useService({ worktree, base, target, mode, committedOnly, path }
   return {
     onOpenCommit,
     onClose,
+    canReview,
     withUncommitted,
     comparison,
     files,

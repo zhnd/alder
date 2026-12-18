@@ -258,10 +258,10 @@ export function CompareView() {
                   selectedPath={selectedPath}
                   onOpen={(f) => onOpenFile(d.base, f.path)}
                   mark={(f) => {
-                    const uncommitted = /^0+$/.test(f.new_oid) && f.status !== "D";
-                    const commentCount = commentCounts.get(f.path) ?? 0;
-                    const isStale = stale.has(f.path);
-                    const isReviewed = reviewed.has(f.path);
+                    const uncommitted = !target && /^0+$/.test(f.new_oid) && f.status !== "D";
+                    const commentCount = !target ? (commentCounts.get(f.path) ?? 0) : 0;
+                    const isStale = !target && stale.has(f.path);
+                    const isReviewed = !target && reviewed.has(f.path);
                     if (!uncommitted && commentCount === 0 && !isStale && !isReviewed) return null;
                     return (
                       <span className="flex shrink-0 items-center gap-1.5">

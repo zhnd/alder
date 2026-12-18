@@ -140,14 +140,14 @@ export function useCommands(): Command[] {
       label: "切换项目",
       keywords: "project switch repository repo picker",
       keys: "⌃⌘P",
-      run: openProjectPicker,
+      run: () => window.setTimeout(openProjectPicker, 0),
     },
     {
       id: "switch-worktree",
       label: "切换工作区",
       keywords: "worktree branch switch tab picker",
       keys: "⌃⌘W",
-      run: openWorktreeSwitcher,
+      run: () => window.setTimeout(openWorktreeSwitcher, 0),
     },
     ...(currentPath
       ? [
@@ -158,7 +158,8 @@ export function useCommands(): Command[] {
             run: () => {
               void navigator.clipboard
                 .writeText(currentPath)
-                .then(() => toast.success("已复制相对路径", { description: currentPath }));
+                .then(() => toast.success("已复制相对路径", { description: currentPath }))
+                .catch((e) => toast.error("复制失败", { description: e instanceof Error ? e.message : String(e) }));
             },
           },
           {

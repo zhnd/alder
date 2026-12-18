@@ -92,6 +92,26 @@ describe("sticky-lines libs", () => {
     );
   });
 
+  it("handles Rust lifetimes without confusing single quotes for strings", () => {
+    const code = [
+      "impl<'a> Parser<'a> {", // 1
+      "    pub fn parse(input: &'a str) -> &'a str {", // 2
+      "        let ch = '{';", // 3
+      "        let _ = ch;", // 4
+      "        input", // 5
+      "    }", // 6
+      "}", // 7
+    ];
+    const scopes = extractScopes(code, "parser.rs");
+    assert.deepEqual(
+      scopes.map((s) => [s.startLine, s.endLine]),
+      [
+        [1, 7],
+        [2, 6],
+      ],
+    );
+  });
+
   it("caps activeScopesAtLine to maxLines and compares cleanly via sameActiveScopes", () => {
     const scopes = [
       { startLine: 1, endLine: 100, text: "a", depth: 0 },
@@ -106,5 +126,6 @@ describe("sticky-lines libs", () => {
     );
     assert.equal(sameActiveScopes(active, [...active]), true);
     assert.equal(sameActiveScopes(active, active.slice(0, 2)), false);
+    assert.equal(sameActiveScopes(active, [{ ...active[0], text: "changed" }, active[1], active[2]]), false);
   });
 });

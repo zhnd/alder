@@ -17,6 +17,6 @@ export const usePickerStore = create<PickerStore>()((set) => ({
     set((s) => (s.projectOpen === projectOpen ? s : { projectOpen, worktreeOpen: false })),
   setWorktreeOpen: (worktreeOpen) =>
     set((s) => (s.worktreeOpen === worktreeOpen ? s : { worktreeOpen, projectOpen: false })),
-  openProject: () => set({ projectOpen: true, worktreeOpen: false }),
-  openWorktree: () => set({ worktreeOpen: true, projectOpen: false }),
+  openProject: () => set((s) => (s.projectOpen && !s.worktreeOpen ? s : { projectOpen: true, worktreeOpen: false })),
+  openWorktree: () => set((s) => (s.worktreeOpen && !s.projectOpen ? s : { worktreeOpen: true, projectOpen: false })),
 }));

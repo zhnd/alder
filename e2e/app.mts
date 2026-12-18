@@ -126,15 +126,21 @@ export async function startApp({ files, open, preferences }: Options): Promise<T
       if (child.exitCode === null && child.signalCode === null) {
         const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
         child.kill();
-        await Promise.race([
-          exited,
-          new Promise<void>((resolve) =>
-            setTimeout(() => {
-              if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
-              resolve();
-            }, 3_000),
-          ),
-        ]);
+        let killTimer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          await Promise.race([
+            exited,
+            new Promise<void>((resolve) => {
+              killTimer = setTimeout(() => {
+                if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+                resolve();
+              }, 3_000);
+            }),
+          ]);
+          if (child.exitCode === null && child.signalCode === null) await exited;
+        } finally {
+          clearTimeout(killTimer);
+        }
       }
       rmSync(repo, { recursive: true, force: true });
       rmSync(data, { recursive: true, force: true });
@@ -222,6 +228,11 @@ export async function typeInInput(browser: WebdriverIO.Browser, selector: string
 }
 
 /** Wait until a condition holds (the app writes and refreshes asynchronously). */
-export async function eventually(browser: WebdriverIO.Browser, check: () => boolean, what: string, timeout = 5_000) {
+export async function eventually(
+  browser: WebdriverIO.Browser,
+  check: () => boolean | Promise<boolean>,
+  what: string,
+  timeout = 5_000,
+) {
   await browser.waitUntil(check, { timeout, interval: 100, timeoutMsg: what });
 }

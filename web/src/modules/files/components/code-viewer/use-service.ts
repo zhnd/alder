@@ -17,10 +17,8 @@ import { useFindShortcut, type ViewerHandle } from "../../viewer";
 import type { GutterDiffPopupState } from "../gutter-diff-popover/types";
 import type { LineBlameHandle, LineBlameTarget } from "../line-blame-overlay";
 import { buildEditSurfaceCss, findBlockAtLine, gutterDiffCss, gutterDiffMap, gutterDiffStops } from "./libs";
-import type { Props } from "./types";
+import type { BlameStep, Props } from "./types";
 import { useEditing } from "./use-editing";
-
-export type BlameStep = { sha: string; path: string; summary: string };
 
 export function useService({ worktree, path, revision = null, lines = null, onSelectLines, source }: Props) {
   const handle = useRef<ViewerHandle | null>(null);
@@ -37,12 +35,13 @@ export function useService({ worktree, path, revision = null, lines = null, onSe
   // Iterative "Annotate Previous Revision" stack; resets whenever the base file/revision changes.
   const baseKey = `${worktree}\0${path}\0${revision ?? ""}`;
   const [blameStack, setBlameStack] = useState<BlameStep[]>([]);
+  const [hasIgnoreRevs, setHasIgnoreRevs] = useState(false);
   const [stackFor, setStackFor] = useState(baseKey);
   if (stackFor !== baseKey) {
     setStackFor(baseKey);
     if (blameStack.length > 0) setBlameStack([]);
+    if (hasIgnoreRevs) setHasIgnoreRevs(false);
   }
-  const [hasIgnoreRevs, setHasIgnoreRevs] = useState(false);
 
   const activeStep = blameStack.at(-1) ?? null;
   const effectivePath = activeStep ? activeStep.path : path;
@@ -94,16 +93,17 @@ export function useService({ worktree, path, revision = null, lines = null, onSe
     queryFn: () => api.lineChanges(worktree, path, fileChange?.old_path ?? null),
     enabled: !!fileChange,
   });
-  const gutterBlocks = lineChangesQ.data?.exact;
+  const gutterBlocks = !effectiveSource ? lineChangesQ.data?.exact : undefined;
   const gutterCss = useMemo(() => gutterDiffCss(gutterBlocks), [gutterBlocks]);
   const gutterDiff = useMemo(() => gutterDiffMap(gutterBlocks), [gutterBlocks]);
   const diffStops = useMemo(() => gutterDiffStops(gutterBlocks), [gutterBlocks]);
   const stopIdx = useRef(-1);
   const openDiff = useOpenDiff();
   const [gutterPopup, setGutterPopup] = useState<GutterDiffPopupState | null>(null);
-  const [popupFor, setPopupFor] = useState(baseKey);
-  if (popupFor !== baseKey) {
-    setPopupFor(baseKey);
+  const popupKey = `${baseKey}\0${effectiveRevision ?? ""}`;
+  const [popupFor, setPopupFor] = useState(popupKey);
+  if (popupFor !== popupKey) {
+    setPopupFor(popupKey);
     if (gutterPopup !== null) setGutterPopup(null);
   }
   const onGutterDiffClick = useCallback(
@@ -186,8 +186,8 @@ export function useService({ worktree, path, revision = null, lines = null, onSe
     useEditing(
       worktree,
       path,
-      q.data,
-      q.dataUpdatedAt,
+      effectiveSource ? undefined : q.data,
+      effectiveSource ? 0 : q.dataUpdatedAt,
       !effectiveSource,
       handle,
       viewportScroller,

@@ -148,6 +148,7 @@ export function useService() {
 
   /** Review another entry, opening its group and the folders that hold it so its row shows. */
   const onSelect = (next: ChangeEntry) => {
+    setCombinedPartAction(worktree, false);
     reveal(worktree, next.change.path, next.group);
     select(next.change.path, next.group);
   };

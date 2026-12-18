@@ -56,8 +56,12 @@ export function useService({ path, lines }: Props) {
   };
   const copyRemote = async () => {
     if (!remote || !remoteUrl) return;
-    await navigator.clipboard.writeText(remoteUrl);
-    toast.success(`已复制 ${remote.host} 链接`);
+    try {
+      await navigator.clipboard.writeText(remoteUrl);
+      toast.success(`已复制 ${remote.host} 链接`);
+    } catch (e) {
+      toast.error("复制失败", { description: e instanceof Error ? e.message : String(e) });
+    }
   };
   return {
     editor,

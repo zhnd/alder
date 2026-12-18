@@ -1,96 +1,103 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, FileText, Folder, FolderOpen, Link2 } from "lucide-react";
+import { memo } from "react";
 
-import { api, type DirEntry, keys } from "@/api";
 import { PaneMessage, PaneSkeleton } from "@/components/pane";
 import { cn } from "@/lib/utils";
 
 import { FILE_STATUS } from "../../constants";
+import type { FlatTreeRow } from "./libs";
 import type { Props } from "./types";
 import { useService } from "./use-service";
 
 /**
- * Lazy historical repository tree at a commit (`git_tree_entries` via gix):
- * loads one directory level at a time so even million-file monorepos open
- * instantly. Clicking a file opens it read-only at that revision.
+ * Virtualized lazy historical repository tree at a commit (`git_tree_entries`
+ * via gix): loads one directory level on expand so even million-file monorepos
+ * stay fast. Clicking a file opens it read-only at that revision.
  */
 export function CommitTree(props: Props) {
-  const { worktree, sha, onOpenFile } = props;
-  const { root, expanded, toggleDir, changedStatus } = useService(props);
+  const { sha, onOpenFile } = props;
+  const { root, rows, toggleDir, scroller, totalSize, visible } = useService(props);
 
   if (root.error) return <PaneMessage tone="error">{root.error.message}</PaneMessage>;
   if (!root.data) return <PaneSkeleton rows={8} className="px-3 py-2" />;
   if (root.data.length === 0) return <PaneMessage>该提交的目录树为空</PaneMessage>;
 
   return (
-    <ul className="min-h-0 flex-1 overflow-y-auto px-1.5 py-1.5" aria-label="该提交的完整文件树">
-      {root.data.map((entry) => (
-        <TreeNode
-          key={entry.path}
-          worktree={worktree}
-          sha={sha}
-          entry={entry}
-          depth={0}
-          expanded={expanded}
-          toggleDir={toggleDir}
-          changedStatus={changedStatus}
-          onOpenFile={onOpenFile}
-        />
-      ))}
-    </ul>
+    <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto px-1.5 py-1.5">
+      <ul className="relative" style={{ height: totalSize }} aria-label="该提交的完整文件树">
+        {visible.map((v) => {
+          const row = rows[v.index];
+          return (
+            <CommitTreeRow
+              key={row.key}
+              row={row}
+              top={v.start}
+              sha={sha}
+              onToggleDir={toggleDir}
+              onOpenFile={onOpenFile}
+            />
+          );
+        })}
+      </ul>
+    </div>
   );
 }
 
-function TreeNode({
-  worktree,
+const CommitTreeRow = memo(function CommitTreeRow({
+  row,
+  top,
   sha,
-  entry,
-  depth,
-  expanded,
-  toggleDir,
-  changedStatus,
+  onToggleDir,
   onOpenFile,
 }: {
-  worktree: string;
+  row: FlatTreeRow;
+  top: number;
   sha: string;
-  entry: DirEntry;
-  depth: number;
-  expanded: Set<string>;
-  toggleDir: (dir: string) => void;
-  changedStatus: Map<string, string>;
+  onToggleDir: (dir: string) => void;
   onOpenFile: (path: string) => void;
 }) {
+  if (row.kind === "loading") {
+    return (
+      <li
+        style={{ top, paddingLeft: `${26 + row.depth * 14}px` }}
+        className="absolute inset-x-0 flex h-7 items-center text-[11.5px] text-muted-foreground"
+      >
+        加载中…
+      </li>
+    );
+  }
+  if (row.kind === "error") {
+    return (
+      <li
+        style={{ top, paddingLeft: `${26 + row.depth * 14}px` }}
+        className="absolute inset-x-0 flex h-7 items-center truncate text-[11.5px] text-destructive"
+      >
+        {row.message}
+      </li>
+    );
+  }
+  const { entry, depth, open, status } = row;
   const isDir = entry.kind === "dir";
-  const isOpen = isDir && expanded.has(entry.path);
-  const status = changedStatus.get(entry.path);
-
-  const children = useQuery({
-    queryKey: keys.treeEntries(worktree, sha, entry.path),
-    queryFn: () => api.treeEntries(worktree, sha, entry.path),
-    enabled: isOpen,
-    staleTime: Infinity,
-  });
-
   return (
-    <li>
+    <li style={{ top }} className="absolute inset-x-0 h-7">
       <button
         type="button"
-        aria-expanded={isDir ? isOpen : undefined}
-        onClick={() => (isDir ? toggleDir(entry.path) : onOpenFile(entry.path))}
+        aria-expanded={isDir ? open : undefined}
+        onClick={() => (isDir ? onToggleDir(entry.path) : onOpenFile(entry.path))}
         style={{ paddingLeft: `${8 + depth * 14}px` }}
         title={isDir ? entry.path : `查看 ${entry.path} 在 ${sha.slice(0, 7)} 时的内容`}
         className="flex h-7 w-full items-center gap-1.5 rounded-md pr-2 text-left text-[12.5px] text-foreground/90 hover:bg-chrome-hover"
       >
         {isDir ? (
           <>
-            {isOpen ? (
+            {open ? (
               <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
             ) : (
               <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
             )}
-            {isOpen ? (
+            {open ? (
               <FolderOpen className="size-3.5 shrink-0 text-muted-foreground" />
             ) : (
               <Folder className="size-3.5 shrink-0 text-muted-foreground" />
@@ -111,33 +118,6 @@ function TreeNode({
           <span className={cn("shrink-0 font-mono text-[11px] font-semibold", FILE_STATUS[status]?.[1])}>{status}</span>
         )}
       </button>
-      {isOpen && (
-        <ul>
-          {children.error ? (
-            <li style={{ paddingLeft: `${26 + depth * 14}px` }} className="py-1 text-[11.5px] text-destructive">
-              {children.error.message}
-            </li>
-          ) : !children.data ? (
-            <li style={{ paddingLeft: `${26 + depth * 14}px` }} className="py-1 text-[11.5px] text-muted-foreground">
-              加载中…
-            </li>
-          ) : (
-            children.data.map((child) => (
-              <TreeNode
-                key={child.path}
-                worktree={worktree}
-                sha={sha}
-                entry={child}
-                depth={depth + 1}
-                expanded={expanded}
-                toggleDir={toggleDir}
-                changedStatus={changedStatus}
-                onOpenFile={onOpenFile}
-              />
-            ))
-          )}
-        </ul>
-      )}
     </li>
   );
-}
+});

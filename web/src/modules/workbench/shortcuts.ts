@@ -94,7 +94,7 @@ export function useGlobalShortcuts() {
         return;
       }
       // ⌥B: toggle file blame (GitLens)
-      if (!inFormField && e.altKey && !mod && e.code === "KeyB") {
+      if (!inFormField && e.altKey && !mod && e.code === "KeyB" && git) {
         e.preventDefault();
         toggleBlame();
         return;

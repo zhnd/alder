@@ -40,6 +40,8 @@ export function useService() {
       compareMode: compare.mode === "direct" ? "direct" : null,
       detailPath: path,
       commit: null,
+      commitTree: null,
+      revision: null,
     });
   const repo = useQuery(queries.repo(worktree));
   const base = compare.base ?? repo.data?.default_base ?? null;

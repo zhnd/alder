@@ -38,7 +38,14 @@ export function useService() {
   const editor = useEditor();
 
   const qc = useQueryClient();
-  const onOpen = useCallback((change: Change, group: ChangeGroup) => review(change.path, group), [review]);
+  const setCombinedPart = useChangesView((s) => s.setCombinedPart);
+  const onOpen = useCallback(
+    (change: Change, group: ChangeGroup) => {
+      setCombinedPart(worktree, false);
+      review(change.path, group);
+    },
+    [review, setCombinedPart, worktree],
+  );
   const {
     changes,
     checkpointId,

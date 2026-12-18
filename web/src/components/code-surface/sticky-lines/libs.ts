@@ -57,7 +57,11 @@ function countIndent(line: string): number {
 }
 
 /** Count net `{` / `}` delta on a line while skipping single/double/backtick strings and `//` line comments. */
-function scanBraces(line: string, inBlockComment: boolean): { opens: number; closes: number; inBlockComment: boolean } {
+function scanBraces(
+  line: string,
+  inBlockComment: boolean,
+  isRust: boolean,
+): { opens: number; closes: number; inBlockComment: boolean } {
   let opens = 0;
   let closes = 0;
   let block = inBlockComment;
@@ -86,7 +90,20 @@ function scanBraces(line: string, inBlockComment: boolean): { opens: number; clo
       i++;
       continue;
     }
-    if (c === 34 || c === 39 || c === 96) {
+    if (c === 34 || c === 96) {
+      quote = c;
+      continue;
+    }
+    if (c === 39) {
+      if (isRust) {
+        // Rust lifetimes (`'a`, `'static`) are not strings; only skip char literals like `'x'` or `'\n'`
+        if (next === 92 && i + 3 < line.length && line.charCodeAt(i + 3) === 39) {
+          i += 3;
+        } else if (i + 2 < line.length && line.charCodeAt(i + 2) === 39) {
+          i += 2;
+        }
+        continue;
+      }
       quote = c;
       continue;
     }
@@ -203,6 +220,7 @@ export function extractScopes(lines: readonly string[], path: string): CodeScope
   }
 
   // Brace-delimited languages
+  const isRust = RUST_EXT.test(path);
   const out: CodeScope[] = [];
   const stack: { scope: CodeScope; bodyDepth: number }[] = [];
   let braceDepth = 0;
@@ -214,7 +232,7 @@ export function extractScopes(lines: readonly string[], path: string): CodeScope
     if (raw.length > MAX_LINE_LEN) continue;
     const trimmed = raw.trim();
     const depthBefore = braceDepth;
-    const scan = scanBraces(raw, inBlockComment);
+    const scan = scanBraces(raw, inBlockComment, isRust);
     inBlockComment = scan.inBlockComment;
     braceDepth = Math.max(0, braceDepth + scan.opens - scan.closes);
 
@@ -273,11 +291,11 @@ export function activeScopesAtLine(scopes: readonly CodeScope[], topLine: number
   return active.slice(active.length - maxLines);
 }
 
-/** Compare two active scope arrays by startLine to skip redundant React state updates on scroll. */
+/** Compare two active scope arrays by startLine, text, and depth to skip redundant React state updates on scroll. */
 export function sameActiveScopes(a: readonly CodeScope[], b: readonly CodeScope[]): boolean {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) {
-    if (a[i].startLine !== b[i].startLine) return false;
+    if (a[i].startLine !== b[i].startLine || a[i].text !== b[i].text || a[i].depth !== b[i].depth) return false;
   }
   return true;
 }

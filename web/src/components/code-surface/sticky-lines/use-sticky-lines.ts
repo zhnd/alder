@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 
 import { activeScopesAtLine, type CodeScope, extractScopes, sameActiveScopes } from "./libs";
 
@@ -26,8 +26,7 @@ export function useStickyLines({
   const scopes = useMemo(() => (enabled ? extractScopes(lines, path) : EMPTY_SCOPES), [enabled, lines, path]);
   const [active, setActive] = useState<readonly CodeScope[]>(EMPTY_SCOPES);
   const activeRef = useRef<readonly CodeScope[]>(EMPTY_SCOPES);
-  const resolveRef = useRef(resolveTopLine);
-  resolveRef.current = resolveTopLine;
+  const resolveTop = useEffectEvent(resolveTopLine);
 
   useEffect(() => {
     if (!enabled || scopes.length === 0 || !scrollEl) {
@@ -38,24 +37,18 @@ export function useStickyLines({
       return;
     }
 
-    let raf = 0;
     const update = () => {
-      raf = 0;
-      const topLine = resolveRef.current(scrollEl.scrollTop);
+      const topLine = resolveTop(scrollEl.scrollTop);
       const next = activeScopesAtLine(scopes, topLine, 3);
       if (!sameActiveScopes(activeRef.current, next)) {
         activeRef.current = next;
         setActive(next);
       }
     };
-    const schedule = () => {
-      if (!raf) raf = requestAnimationFrame(update);
-    };
     update();
-    scrollEl.addEventListener("scroll", schedule, { passive: true });
+    scrollEl.addEventListener("scroll", update, { passive: true });
     return () => {
-      if (raf) cancelAnimationFrame(raf);
-      scrollEl.removeEventListener("scroll", schedule);
+      scrollEl.removeEventListener("scroll", update);
     };
   }, [enabled, scopes, scrollEl]);
 

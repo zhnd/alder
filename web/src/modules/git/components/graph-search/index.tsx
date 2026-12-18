@@ -7,7 +7,8 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { SEARCH_FIELD } from "@/lib/styles";
 import { cn } from "@/lib/utils";
 
-import { DATE_PRESETS, QUERY_TOKENS, useService } from "./use-service";
+import { DATE_PRESETS, QUERY_TOKENS } from "./constants";
+import { useService } from "./use-service";
 
 /** The search box: typing re-renders only this; the graph follows once typing pauses. */
 export function GraphSearch({ worktree }: { worktree: string }) {

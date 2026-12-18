@@ -19,9 +19,14 @@ type Editable = ChangeEvent["editor"];
 type SaveMode = "manual" | "auto" | "force";
 type ClickScrollAnchor = {
   line: number;
+  character: number;
   scrollTop: number;
   scrollLeft: number;
   lineOffsetY: number | null;
+};
+type FocusTarget = {
+  line: number;
+  character: number;
 };
 
 /**
@@ -84,7 +89,7 @@ export function useEditing(
   const annotationsRef = useRef(annotations);
   annotationsRef.current = annotations;
   const lastSig = useRef(`${path}:${annotationSig}`);
-  const pendingFocusLine = useRef<number | null>(null);
+  const pendingFocusTarget = useRef<FocusTarget | null>(null);
   const pendingAnchor = useRef<ClickScrollAnchor | null>(null);
   /** The disk text the shown item was read from: where the next edits start. */
   const loaded = useRef("");
@@ -178,7 +183,7 @@ export function useEditing(
       const shadowRoot = editScroller.querySelector("diffs-container")?.shadowRoot;
       const editableRoot = shadowRoot?.querySelector('[contenteditable="true"]');
       const anchor = pendingAnchor.current;
-      const focusLine = pendingFocusLine.current;
+      const focusTarget = pendingFocusTarget.current;
 
       if (ed && editableRoot && shadowRoot) {
         if (anchor) {
@@ -200,22 +205,26 @@ export function useEditing(
             );
             editScroller.scrollTop = targetTop;
             editScroller.scrollLeft = anchor.scrollLeft;
-            ed.focus({ lineNumber: anchor.line });
+            ed.focus({
+              lineNumber: anchor.line,
+              character: anchor.character,
+              preventScroll: editLineEl !== null,
+            });
             // Re-assert exact scroll position in case focusing contenteditable nudged scroll
             editScroller.scrollTop = targetTop;
             editScroller.scrollLeft = anchor.scrollLeft;
             pendingAnchor.current = null;
-            pendingFocusLine.current = null;
+            pendingFocusTarget.current = null;
             markReady();
             return;
           }
-        } else if (focusLine !== null) {
-          if (focusLine > 1) {
-            handle.current?.scrollTo({ type: "line", id: path, lineNumber: focusLine, align: "center" });
+        } else if (focusTarget !== null) {
+          if (focusTarget.line > 1) {
+            handle.current?.scrollTo({ type: "line", id: path, lineNumber: focusTarget.line, align: "center" });
           }
-          ed.focus({ lineNumber: focusLine });
+          ed.focus({ lineNumber: focusTarget.line, character: focusTarget.character });
           if (editScroller.contains(document.activeElement) || tries >= 40) {
-            pendingFocusLine.current = null;
+            pendingFocusTarget.current = null;
             markReady();
             return;
           }
@@ -227,7 +236,7 @@ export function useEditing(
 
       if (++tries >= 60) {
         pendingAnchor.current = null;
-        pendingFocusLine.current = null;
+        pendingFocusTarget.current = null;
         markReady();
         return;
       }
@@ -284,19 +293,19 @@ export function useEditing(
       getText: () => handle.current?.getEditor(path)?.getText() ?? "",
     };
     useDraftStore.getState().setActive(active);
-    const focusLine = (lineNumber: number) => {
+    const focusLine = (lineNumber: number, character = 0) => {
       const ed = handle.current?.getEditor(path);
       const editableRoot = editScroller
         ?.querySelector("diffs-container")
         ?.shadowRoot?.querySelector('[contenteditable="true"]');
       if (!ed || !editableRoot) {
         pendingAnchor.current = null;
-        pendingFocusLine.current = lineNumber;
+        pendingFocusTarget.current = { line: lineNumber, character };
         activateEdit();
         return false;
       }
-      pendingFocusLine.current = null;
-      ed.focus({ lineNumber });
+      pendingFocusTarget.current = null;
+      ed.focus({ lineNumber, character });
       return editScroller ? editScroller.contains(document.activeElement) : true;
     };
     if (window.__alderE2EHeadless) window.__alderFocusEditor = focusLine;
@@ -336,12 +345,13 @@ export function useEditing(
     return () => window.clearTimeout(focusTimer);
   }, [item, key, path, handle, editScroller]);
 
-  // leaving with unsaved edits: flush latest text into the persisted draft, and auto-save if enabled
-  useEffect(
-    () => () => {
+  // leaving with unsaved edits (or stepping into read-only blame history): flush latest text into the persisted draft, and auto-save if enabled
+  useEffect(() => {
+    if (!editable) return;
+    return () => {
       window.clearTimeout(timer.current);
       window.clearTimeout(draftSyncTimer.current);
-      pendingFocusLine.current = null;
+      pendingFocusTarget.current = null;
       pendingAnchor.current = null;
       const store = useDraftStore.getState();
       const ed = editor.current ?? handle.current?.getEditor(path);
@@ -358,9 +368,8 @@ export function useEditing(
         // opened again and edited meanwhile: those edits stay
         typedSince: () => useDraftStore.getState().drafts[key]?.text !== text,
       });
-    },
-    [qc, worktree, path, key, handle],
-  );
+    };
+  }, [qc, worktree, path, key, handle, editable]);
 
   const onItemEditChange = (event: ChangeEvent) => {
     editor.current = event.editor;
@@ -394,9 +403,9 @@ export function useEditing(
   const changedOnDisk = base !== undefined && data?.kind === "text" && data.content !== base;
 
   const startEditAt = useCallback(
-    (lineNumber: number) => {
+    (lineNumber: number, character = 0) => {
       if (!editable) return;
-      pendingFocusLine.current = lineNumber;
+      pendingFocusTarget.current = { line: lineNumber, character };
       if (viewportScroller) {
         const lineEl = viewportScroller.querySelector<HTMLElement>(`[data-line="${lineNumber}"]`);
         const lineOffsetY = lineEl
@@ -404,6 +413,7 @@ export function useEditing(
           : null;
         pendingAnchor.current = {
           line: lineNumber,
+          character,
           scrollTop: viewportScroller.scrollTop,
           scrollLeft: viewportScroller.scrollLeft,
           lineOffsetY,

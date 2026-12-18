@@ -14,6 +14,7 @@ import { updateGitView, useGitView } from "../../git-view-store";
 import { lanePositions } from "../../graph";
 import { useComparePair, useDetailParams, useGitActions } from "../../navigation";
 import { useGraphRows } from "../../use-graph-rows";
+import { findChildCommitIndex, findParentCommitIndex, resolveComparePair } from "./libs";
 
 export function useService() {
   const worktree = useOpenWorktree();
@@ -64,9 +65,11 @@ export function useService() {
     picked && (pickedIndex >= 0 || (picked === openCommit && q.hasNextPage)) ? picked : (rows[0]?.commit.sha ?? null);
   const selectedIndex = selected ? rows.findIndex((r) => r.commit.sha === selected) : -1;
 
-  // Keep a ref to selected so onSelectRow has a stable identity and memoized CommitRows don't all re-render
+  // Keep a ref to selected synced via effect so onSelectRow has a stable identity and memoized CommitRows don't all re-render
   const selectedRef = useRef<string | null>(selected);
-  selectedRef.current = selected;
+  useEffect(() => {
+    selectedRef.current = selected;
+  }, [selected]);
   const onSelectRow = useCallback((sha: string, multi: boolean) => {
     const current = selectedRef.current;
     if (multi && current && sha !== current) {
@@ -77,14 +80,7 @@ export function useService() {
     }
   }, []);
 
-  const comparePair = useMemo(() => {
-    if (!selected || !compareSecond || selected === compareSecond) return null;
-    const aIdx = rows.findIndex((r) => r.commit.sha === selected);
-    const bIdx = rows.findIndex((r) => r.commit.sha === compareSecond);
-    if (aIdx < 0 || bIdx < 0) return null;
-    // rows are newest-first, so larger index = older commit (base)
-    return aIdx > bIdx ? { base: selected, target: compareSecond } : { base: compareSecond, target: selected };
-  }, [rows, selected, compareSecond]);
+  const comparePair = useMemo(() => resolveComparePair(rows, selected, compareSecond), [rows, selected, compareSecond]);
 
   const compareOpenPath =
     comparePair && openCompare === comparePair.base && openCompareTo === comparePair.target ? openPath : null;
@@ -99,6 +95,8 @@ export function useService() {
         committedOnly: "1",
         detailPath: path,
         commit: null,
+        commitTree: null,
+        revision: null,
       });
     },
     [comparePair, navigate],
@@ -157,22 +155,13 @@ export function useService() {
       setCompareSecond(null);
       select(selectedIndex - 1);
     } else if (e.key === "ArrowLeft" && selectedIndex >= 0) {
-      // step to the first parent commit in the loaded rows
-      const parentSha = rows[selectedIndex]?.commit.parents[0];
-      const idx = parentSha ? rows.findIndex((r) => r.commit.sha === parentSha) : -1;
+      const idx = findParentCommitIndex(rows, selectedIndex);
       if (idx >= 0) {
         setCompareSecond(null);
         select(idx);
       } else return;
     } else if (e.key === "ArrowRight" && selected && selectedIndex > 0) {
-      // step to the nearest child commit in the loaded rows
-      let childIdx = -1;
-      for (let i = selectedIndex - 1; i >= 0; i--) {
-        if (rows[i].commit.parents.includes(selected)) {
-          childIdx = i;
-          break;
-        }
-      }
+      const childIdx = findChildCommitIndex(rows, selected, selectedIndex);
       if (childIdx >= 0) {
         setCompareSecond(null);
         select(childIdx);

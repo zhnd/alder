@@ -25,6 +25,7 @@ export function CompareFileDiff(props: Props) {
   const {
     onOpenCommit,
     onClose,
+    canReview,
     withUncommitted,
     comparison,
     files,
@@ -90,7 +91,7 @@ export function CompareFileDiff(props: Props) {
     </div>
   );
 
-  const actions = (
+  const actions = canReview ? (
     <>
       <Tooltip>
         <TooltipTrigger asChild>
@@ -126,7 +127,7 @@ export function CompareFileDiff(props: Props) {
       </Tooltip>
       <CommentsPanel variant="header" />
     </>
-  );
+  ) : undefined;
 
   return (
     <DiffViewer
@@ -137,7 +138,7 @@ export function CompareFileDiff(props: Props) {
       banner={
         <>
           {banner}
-          <FileCommentsBanner worktree={worktree} path={path} />
+          {canReview && <FileCommentsBanner worktree={worktree} path={path} />}
         </>
       }
       leading={leading || undefined}

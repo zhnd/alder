@@ -1,8 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { ApiError, api, keys } from "@/api";
+import { hasModalDialog } from "@/lib/dialog";
 
 import { extractBlockSide, revertBlock } from "../diff-viewer/libs";
 import type { Props } from "./types";
@@ -19,7 +20,7 @@ export function useService({ worktree, path, oldPath, blocks, state, host, onSte
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      if (e.key === "Escape" && !hasModalDialog()) {
         e.preventDefault();
         onClose();
       }
@@ -53,7 +54,6 @@ export function useService({ worktree, path, oldPath, blocks, state, host, onSte
   }, [oldSnippet]);
 
   const canRevert =
-    !reverting &&
     block !== null &&
     oldText !== null &&
     newText !== null &&
@@ -62,7 +62,7 @@ export function useService({ worktree, path, oldPath, blocks, state, host, onSte
     !q.data.new.symlink;
 
   const revert = useCallback(async () => {
-    if (!canRevert || !block || oldText === null || newText === null) return;
+    if (reverting || !canRevert || !block || oldText === null || newText === null) return;
     const after = revertBlock(oldText, newText, block);
     if (after === newText) return;
     setReverting(true);
@@ -71,6 +71,7 @@ export function useService({ worktree, path, oldPath, blocks, state, host, onSte
       qc.invalidateQueries({ queryKey: keys.diff(worktree, path) });
       qc.invalidateQueries({ queryKey: keys.lineChanges(worktree, path) });
       qc.invalidateQueries({ queryKey: keys.changes(worktree) });
+      qc.invalidateQueries({ queryKey: ["blame", worktree, path] });
     };
     try {
       await api.writeFile(worktree, path, after, newText);
@@ -103,18 +104,21 @@ export function useService({ worktree, path, oldPath, blocks, state, host, onSte
     } finally {
       setReverting(false);
     }
-  }, [canRevert, block, oldText, newText, qc, worktree, path, idx, onClose]);
+  }, [reverting, canRevert, block, oldText, newText, qc, worktree, path, idx, onClose]);
 
   const step = (dir: 1 | -1) => {
     if (blocks.length < 2) return;
     onStep((idx + dir + blocks.length) % blocks.length);
   };
 
-  // Clamp floating card cleanly within the code host viewport
-  const hostRect = host?.getBoundingClientRect();
-  const relTop = hostRect ? state.anchorTop - hostRect.top + 24 : 24;
-  const maxTop = hostRect ? Math.max(12, hostRect.height - 240) : relTop;
-  const top = Math.max(8, Math.min(maxTop, Math.round(relTop)));
+  // Measure host height in layout effect (never trigger synchronous reflow during render)
+  const [top, setTop] = useState(24);
+  useLayoutEffect(() => {
+    const hostRect = host?.getBoundingClientRect();
+    const relTop = hostRect ? state.anchorTop - hostRect.top + 24 : 24;
+    const maxTop = hostRect ? Math.max(12, hostRect.height - 240) : relTop;
+    setTop(Math.max(8, Math.min(maxTop, Math.round(relTop))));
+  }, [host, state.anchorTop]);
 
   return {
     loading: !q.data && !q.error,

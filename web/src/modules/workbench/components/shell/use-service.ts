@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { queries } from "@/api";
 import { locationString, useLocationStore, useOpenLocation } from "@/lib/state/location";
@@ -13,7 +13,7 @@ import { useWorktreeEvents } from "../../events";
 import { useMissing } from "../../missing-store";
 import { useGoTo } from "../../navigation";
 import { useProjectTabs } from "../../project-tabs-store";
-import { useProjectList } from "../../projects-store";
+import { projectId, useProjectList, useProjects } from "../../projects-store";
 import { savedPage, useSession } from "../../session-store";
 import { useGlobalShortcuts } from "../../shortcuts";
 import { useFollowUpdates } from "../../update-store";
@@ -27,19 +27,22 @@ export function useService() {
   const projects = useProjectList();
   const worktreeGone = useMissing((s) => !!worktree && s.worktrees.includes(worktree));
 
+  const [restoringTo, setRestoringTo] = useState<string | null>(null);
+  const clearRestoring = useCallback(() => setRestoringTo(null), []);
+
   useWorktreeEvents(worktreeGone ? null : worktree);
   useGlobalShortcuts();
   useMenu();
-  useCliIntent();
+  const { checking: cliChecking } = useCliIntent(clearRestoring);
   useGuardWindowClose();
   useWindowTheme();
   useFollowUpdates();
   const pathname = usePathname();
-  const restoringTo = useDefaultWorktree();
+  useDefaultWorktree(cliChecking, restoringTo, setRestoringTo);
   // On the way to the saved page: until its view is in place, the view at
   // hand (the Files view, the page the window loads) would get the saved
   // worktree and load its data for nothing, the whole path list included.
-  const restoring = restoringTo !== null && restoringTo !== pathname;
+  const restoring = cliChecking || (restoringTo !== null && restoringTo !== pathname);
   useRememberPage(restoring);
   const goTo = useGoTo();
   const onProject = (id: string) => goTo({ project: id });
@@ -105,10 +108,13 @@ function useRememberPage(restoring: boolean) {
  * gone stays: the view says so. Returns the route of the last page while
  * the window is on its way there.
  */
-function useDefaultWorktree(): string | null {
+function useDefaultWorktree(
+  cliChecking: boolean,
+  restoringTo: string | null,
+  setRestoringTo: (route: string | null) => void,
+) {
   const open = useOpenLocation();
   const pathname = usePathname();
-  const [restoringTo, setRestoringTo] = useState<string | null>(null);
   const replaceAll = useLocationStore((s) => s.replaceAll);
   const { project, worktree } = useWorktree();
   const projects = useProjectList();
@@ -117,8 +123,14 @@ function useDefaultWorktree(): string | null {
   const worktrees = useQuery({ ...queries.worktrees(entry?.path ?? ""), enabled: !!entry && !entry.error });
 
   useEffect(() => {
+    if (cliChecking) return;
     const list = projects.data;
-    if (!list || (project && list.some((p) => p.id === project))) return;
+    if (!list) return;
+    // Also recognize newly added project paths (e.g. from CLI launch) while `useProjectList` is still refetching
+    const projectKnown =
+      !!project &&
+      (list.some((p) => p.id === project) || useProjects.getState().paths.some((p) => projectId(p) === project));
+    if (projectKnown) return;
     const last = project ? null : savedPage("last");
     const lastProject = last && new URLSearchParams(last.split("?")[1] ?? "").get("project");
     if (last && list.some((p) => p.id === lastProject)) {
@@ -127,14 +139,15 @@ function useDefaultWorktree(): string | null {
     }
     const first = tabs.find((id) => list.some((p) => p.id === id));
     replaceAll(first ? { project: first } : {});
-  }, [projects.data, tabs, project, open, replaceAll]);
+  }, [cliChecking, projects.data, tabs, project, open, replaceAll, setRestoringTo]);
 
   useEffect(() => {
+    if (cliChecking) return;
     const list = worktrees.data;
     if (!project || !list || worktree) return;
     const main = list.find((w) => w.is_main && !w.bare) ?? list.find((w) => !w.bare);
     if (main) replaceAll({ project, worktree: main.path });
-  }, [worktrees.data, project, worktree, replaceAll]);
+  }, [cliChecking, worktrees.data, project, worktree, replaceAll]);
 
   // arrived: nothing to wait for any more; and never hold the window for long
   // should the route not come (the window then shows what it has)
@@ -143,6 +156,5 @@ function useDefaultWorktree(): string | null {
     if (pathname === restoringTo) return setRestoringTo(null);
     const t = setTimeout(() => setRestoringTo(null), 3_000);
     return () => clearTimeout(t);
-  }, [pathname, restoringTo]);
-  return restoringTo;
+  }, [pathname, restoringTo, setRestoringTo]);
 }

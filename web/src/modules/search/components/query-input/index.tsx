@@ -7,7 +7,7 @@ import { useService } from "./use-service";
 
 /** The query box: keystrokes stay here; the search runs once typing pauses (or on Enter). */
 export function QueryInput({ worktree }: QueryInputProps) {
-  const { ref, text, setText, onKeyDown, onFocus } = useService(worktree);
+  const { ref, text, setText, onKeyDown, onFocus, onBlur } = useService(worktree);
   return (
     <InputGroupInput
       ref={ref}
@@ -20,6 +20,7 @@ export function QueryInput({ worktree }: QueryInputProps) {
       // opening the search view means typing a query (VS Code)
       autoFocus
       onFocus={onFocus}
+      onBlur={onBlur}
       className="font-mono text-[13px]"
     />
   );

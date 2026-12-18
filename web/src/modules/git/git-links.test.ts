@@ -22,7 +22,8 @@ test("webFileUrl and webDirUrl build GitHub, GitLab, and CNB links with line anc
     webFileUrl(gh, "main", "src/a.ts", { start: 20, end: 10 }),
     "https://github.com/org/repo/blob/main/src/a.ts#L10-L20",
   );
-  assert.equal(webDirUrl(gh, "feat/x", "src/ui"), "https://github.com/org/repo/tree/feat%2Fx/src/ui");
+  assert.equal(webDirUrl(gh, "feat/x", "src/ui"), "https://github.com/org/repo/tree/feat/x/src/ui");
+  assert.equal(webFileUrl(gh, "feat/x", "src/a.ts"), "https://github.com/org/repo/blob/feat/x/src/a.ts");
 
   const gl = "https://gitlab.com/org/repo";
   assert.equal(

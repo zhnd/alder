@@ -419,7 +419,7 @@ test("Phase 3A & 3B: graph pickaxe/date search, two-commit compare, direct compa
   await browser.$("span=HEAD@{0}").waitForDisplayed({ timeoutMsg: "Reflog did not load HEAD@{0}" });
   await browser.$("span=HEAD@{0}").click();
 
-  // 3B-2: Inside CommitView, switch sidebar to "全部文件" (lazy historical tree) and open README.md at that revision
+  // 3B-2: Inside CommitView, switch sidebar to "全部文件" (lazy historical tree) and open src/core.ts at that revision
   const allFilesTab = browser.$("button=全部文件");
   await allFilesTab.waitForDisplayed({ timeoutMsg: "CommitView All Files tab missing" });
   await allFilesTab.click();

@@ -25,6 +25,7 @@ const HEAVY_QUERY_ROOTS = new Set([
   "log",
   "blob",
   "fileAt",
+  "treeEntries",
   "blobDiff",
   "checkpointDiff",
 ]);
@@ -88,7 +89,7 @@ export function useWorktreeEvents(worktree: string | null) {
         qc.invalidateQueries({ queryKey: ["compare", worktree] });
         qc.invalidateQueries({ queryKey: ["forkPoint", worktree] });
         qc.invalidateQueries({ queryKey: ["repo", worktree] }); // ahead / behind upstream
-        for (const k of ["branches", "remoteBranches", "tags", "stashes", "contributors"]) {
+        for (const k of ["branches", "remoteBranches", "tags", "stashes", "reflog", "contributors"]) {
           qc.invalidateQueries({ queryKey: [k, worktree] });
         }
         qc.invalidateQueries({ queryKey: ["lineHistory", worktree] });
@@ -111,7 +112,8 @@ export function useWorktreeEvents(worktree: string | null) {
         qc.invalidateQueries({ queryKey: keys.file(worktree, p) });
         qc.invalidateQueries({ queryKey: keys.diff(worktree, p) });
         qc.invalidateQueries({ queryKey: keys.lineChanges(worktree, p) });
-        qc.invalidateQueries({ queryKey: keys.blame(worktree, p) });
+        // Prefix-match all blame variants for this file (ignoreRevs true/false, revisions)
+        qc.invalidateQueries({ queryKey: ["blame", worktree, p] });
       }
     };
 

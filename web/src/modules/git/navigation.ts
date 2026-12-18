@@ -134,7 +134,16 @@ export function useShowFileHistory() {
       updateGitView(worktree, { sideTab: "file" });
       showSideBar();
       const opening = path
-        ? { path, line: null, oldPath: null, diff: null, commit: null, detailPath: null, revision: null }
+        ? {
+            path,
+            line: null,
+            oldPath: null,
+            diff: null,
+            commit: null,
+            commitTree: null,
+            detailPath: null,
+            revision: null,
+          }
         : {};
       navigate(opening, "/git");
     },
@@ -163,7 +172,16 @@ export function useCompareWith() {
     (ref: string) => {
       updateGitView(worktree, { main: "compare", sideTab: "repo" });
       navigate(
-        { compare: ref, compareTo: null, compareMode: null, committedOnly: null, detailPath: null, commit: null },
+        {
+          compare: ref,
+          compareTo: null,
+          compareMode: null,
+          committedOnly: null,
+          detailPath: null,
+          commit: null,
+          commitTree: null,
+          revision: null,
+        },
         "/git",
       );
     },
@@ -186,6 +204,8 @@ export function useComparePair() {
           committedOnly: "1",
           detailPath: null,
           commit: null,
+          commitTree: null,
+          revision: null,
         },
         "/git",
       );
@@ -210,9 +230,10 @@ export function useShowFolderHistory() {
   const showSideBar = useSideBar((s) => s.show);
   return useCallback(
     (dir: string) => {
-      updateGitView(worktree, { graphQuery: dir ? `file:${dir}` : "", main: "graph", sideTab: "repo" });
+      const graphQuery = dir ? (/\s/.test(dir) ? `file:"${dir}"` : `file:${dir}`) : "";
+      updateGitView(worktree, { graphQuery, main: "graph", sideTab: "repo" });
       showSideBar();
-      navigate({ commit: null, detailPath: null, revision: null }, "/git");
+      navigate({ commit: null, commitTree: null, detailPath: null, revision: null }, "/git");
     },
     [navigate, worktree, showSideBar],
   );

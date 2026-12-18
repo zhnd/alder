@@ -130,7 +130,7 @@ export function DiffViewer(props: Props) {
       <DropdownMenuCheckboxItem checked={ignoreWhitespace} onCheckedChange={toggleIgnoreWhitespace}>
         忽略空白（git diff -w）
       </DropdownMenuCheckboxItem>
-      {!image && (
+      {!image && !fluid && (
         <>
           <DropdownMenuSeparator />
           <DropdownMenuLabel>行内差异</DropdownMenuLabel>

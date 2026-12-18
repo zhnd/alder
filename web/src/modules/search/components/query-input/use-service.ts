@@ -16,11 +16,17 @@ export function useService(worktree: string) {
   const historyIdx = useRef(-1);
   const draft = useRef("");
 
+  // Reset history browsing cursor when switching worktrees
+  // biome-ignore lint/correctness/useExhaustiveDependencies: worktree triggers reset intentionally
+  useEffect(() => {
+    historyIdx.current = -1;
+    draft.current = "";
+  }, [worktree]);
+
   const [text, setRawText, flush] = useDebouncedInput(
     q,
     (next) => {
       updateSearch(worktree, { q: next });
-      if (next.trim().length >= 2) pushHistory(next);
     },
     200,
   );
@@ -34,9 +40,16 @@ export function useService(worktree: string) {
       if (text.trim()) pushHistory(text);
       return;
     }
-    if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !e.altKey && !e.metaKey && !e.ctrlKey && history.length > 0) {
-      e.preventDefault();
+    if (
+      (e.key === "ArrowUp" || e.key === "ArrowDown") &&
+      !e.shiftKey &&
+      !e.altKey &&
+      !e.metaKey &&
+      !e.ctrlKey &&
+      history.length > 0
+    ) {
       if (e.key === "ArrowUp") {
+        e.preventDefault();
         if (historyIdx.current === -1) draft.current = text;
         const nextIdx = Math.min(history.length - 1, historyIdx.current + 1);
         historyIdx.current = nextIdx;
@@ -44,6 +57,7 @@ export function useService(worktree: string) {
         setRawText(val);
         updateSearch(worktree, { q: val });
       } else if (historyIdx.current >= 0) {
+        e.preventDefault();
         const nextIdx = historyIdx.current - 1;
         historyIdx.current = nextIdx;
         const val = nextIdx < 0 ? draft.current : history[nextIdx];
@@ -53,5 +67,8 @@ export function useService(worktree: string) {
     }
   };
   const onFocus = (e: FocusEvent<HTMLInputElement>) => e.currentTarget.select();
-  return { ref, text, setText, onKeyDown, onFocus };
+  const onBlur = () => {
+    if (text.trim().length >= 2) pushHistory(text);
+  };
+  return { ref, text, setText, onKeyDown, onFocus, onBlur };
 }

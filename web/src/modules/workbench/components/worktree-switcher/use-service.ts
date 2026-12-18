@@ -37,7 +37,7 @@ export function useService({ project, worktree, onWorktree }: WorktreeSwitcherPr
   // only subscribe while the popover is open so comments/reviews do not re-render a closed switcher
   const comments = useCommentsStore((s) => (open ? s.byWorktree : EMPTY_MAP));
   const reviewed = useReviewedStore((s) => (open ? s.byWorktree : EMPTY_MAP));
-  const bgActivities = useBackgroundActivities();
+  const bgActivities = useBackgroundActivities(open);
   const pending = (path: string) => ({
     comments: comments[path]?.comments.filter(isActiveComment).length ?? 0,
     stale: reviewed[path]?.stale?.length ?? 0,

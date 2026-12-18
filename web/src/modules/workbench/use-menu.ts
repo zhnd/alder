@@ -12,6 +12,7 @@ import { useDefinitionStore } from "@/modules/files/definition";
 import { confirmDiscard, useDraftStore } from "@/modules/files/draft-store";
 import { useEditorStore } from "@/modules/files/editor-store";
 import { useQuickOpenStore } from "@/modules/files/quick-open-store";
+import { useCommitHistoryContext } from "@/modules/git/navigation";
 import { useSettingsStore } from "@/modules/settings/settings-store";
 
 import { useAddProject } from "./hooks/use-add-project";
@@ -50,8 +51,13 @@ export function useMenu() {
       return;
     }
     const params = useLocationStore.getState().params;
-    if (params.commit || params.revision || params.compare || params.detailPath) {
-      navigate({ commit: null, detailPath: null, revision: null, compare: null, committedOnly: null });
+    const dialogOpen =
+      Boolean(params.commit) ||
+      (Boolean(params.revision) && Boolean(params.detailPath)) ||
+      (Boolean(params.compare) && Boolean(params.detailPath));
+    if (dialogOpen) {
+      useCommitHistoryContext.getState().set(null);
+      navigate({ commit: null, commitTree: null, detailPath: null, revision: null });
       return;
     }
     if (worktree && (pathname === "/" || pathname === "/search") && params.path) {

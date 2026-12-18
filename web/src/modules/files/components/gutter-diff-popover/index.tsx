@@ -24,7 +24,8 @@ const BTN =
  */
 export function GutterDiffPopover(props: Props) {
   const { onOpenFullDiff, onClose } = props;
-  const { loading, error, idx, total, kind, oldSnippet, canRevert, copyOld, revert, step, top } = useService(props);
+  const { loading, error, idx, total, kind, oldSnippet, canRevert, reverting, copyOld, revert, step, top } =
+    useService(props);
   const badge = KIND_META[kind];
 
   return (
@@ -73,7 +74,13 @@ export function GutterDiffPopover(props: Props) {
           {canRevert && (
             <Tooltip>
               <TooltipTrigger asChild>
-                <button type="button" aria-label="还原此处改动" onClick={() => void revert()} className={BTN}>
+                <button
+                  type="button"
+                  aria-label="还原此处改动"
+                  disabled={reverting}
+                  onClick={() => void revert()}
+                  className={BTN}
+                >
                   <Undo2 className="size-3.5" />
                 </button>
               </TooltipTrigger>

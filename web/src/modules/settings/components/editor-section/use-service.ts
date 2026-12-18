@@ -1,6 +1,6 @@
 import { EDITORS, type EditorId } from "@/lib/editor-links";
 import { type AutoSave, usePreferences } from "@/lib/state/preferences";
-import { TERMINALS, type TerminalId } from "@/lib/terminal-links";
+import { type TerminalId, terminalOptionsForPlatform } from "@/lib/terminal-links";
 
 import { AUTO_SAVE, TAB_SIZES } from "../../constants";
 import type { SettingFieldGroup } from "../setting-field";
@@ -10,12 +10,8 @@ const EDITOR_OPTIONS = [
   { value: "none", label: "不显示" },
 ];
 
-const TERMINAL_OPTIONS = [
-  ...Object.entries(TERMINALS).map(([value, t]) => ({ value, label: t.label })),
-  { value: "none", label: "不显示" },
-];
-
 export function useService() {
+  const terminalOptions = terminalOptionsForPlatform();
   const wrap = usePreferences((s) => s.wrap);
   const blame = usePreferences((s) => s.blame);
   const stickyLines = usePreferences((s) => s.stickyLines);
@@ -93,7 +89,7 @@ export function useService() {
           label: "外部终端",
           description: "工作区标签页与文件树右键菜单里「在终端中打开」使用的终端应用",
           value: terminal,
-          options: TERMINAL_OPTIONS,
+          options: terminalOptions,
           triggerClassName: "w-44",
           onChange: (v) => set("terminal", v as TerminalId),
         },

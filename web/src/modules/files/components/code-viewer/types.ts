@@ -25,3 +25,5 @@ export type FileSource = {
   queryKey: readonly unknown[];
   load: () => Promise<FileContent | null>;
 };
+
+export type BlameStep = { sha: string; path: string; summary: string };

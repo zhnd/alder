@@ -115,7 +115,7 @@ export function CodeViewer(props: Props) {
         wrapDisabledReason={blameOn ? "开启逐行追溯时暂不支持自动换行" : undefined}
         modeSwitch={modeSwitch}
       >
-        {changedOnDisk ? (
+        {!isReadOnly && changedOnDisk ? (
           <span className="flex items-center gap-0.5 text-[12.5px]">
             <span className="px-1 text-caution" title="你编辑期间，文件在磁盘上被改过（可能是 agent）">
               磁盘上已变更
@@ -138,6 +138,7 @@ export function CodeViewer(props: Props) {
             </button>
           </span>
         ) : (
+          !isReadOnly &&
           dirty && (
             <button
               type="button"
@@ -245,7 +246,7 @@ export function CodeViewer(props: Props) {
           showCodeView && fileContent !== null
             ? {
                 code: fileContent,
-                path,
+                path: effectivePath,
                 canComment,
                 gutterDiff,
                 annotatedLines,

@@ -78,7 +78,10 @@ export function useService({ worktree, path, revision = null, scroller, onBlameP
 
   const blockByKey = useMemo(() => new Map(blocks.map((b) => [`${b.start}:${b.sha}`, b])), [blocks]);
   const copySha = (sha: string) => {
-    void navigator.clipboard.writeText(sha).then(() => toast.success("已复制提交号", { description: sha.slice(0, 7) }));
+    void navigator.clipboard
+      .writeText(sha)
+      .then(() => toast.success("已复制提交号", { description: sha.slice(0, 7) }))
+      .catch((e) => toast.error("复制失败", { description: e instanceof Error ? e.message : String(e) }));
   };
 
   return { onOpen, onBlamePrevious, copySha, q, geo, blocks, blockByKey, lineHeight };
