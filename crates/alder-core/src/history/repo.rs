@@ -76,9 +76,17 @@ pub struct ReflogEntry {
 /// Recent HEAD reflog entries, read-only (capped for safety).
 pub fn reflog(root: &Path, limit: usize) -> Result<Vec<ReflogEntry>> {
     let n = limit.clamp(1, 500).to_string();
+    // `--date=unix` emits `HEAD@{<unix_ts>}` in `%gd`, giving the real reflog action timestamp
+    // rather than the target commit's committer date. Free-text `%gs` goes last with `splitn(4)`.
     let out = match gitcli::run_string(
         root,
-        &["reflog", "--format=%gd%x1f%H%x1f%gs%x1f%ct", "-n", &n],
+        &[
+            "reflog",
+            "--date=unix",
+            "--format=%gd%x1f%H%x1f%ct%x1f%gs",
+            "-n",
+            &n,
+        ],
     ) {
         Ok(s) => s,
         // Empty repo / unborn HEAD / reflog disabled: return empty cleanly
@@ -86,13 +94,22 @@ pub fn reflog(root: &Path, limit: usize) -> Result<Vec<ReflogEntry>> {
     };
     Ok(out
         .lines()
-        .filter_map(|l| {
-            let f: Vec<&str> = l.split('\x1f').collect();
-            (f.len() >= 4).then(|| ReflogEntry {
-                selector: f[0].to_string(),
+        .enumerate()
+        .filter_map(|(idx, l)| {
+            let f: Vec<&str> = l.splitn(4, '\x1f').collect();
+            if f.len() < 4 {
+                return None;
+            }
+            let reflog_ts = f[0]
+                .strip_prefix("HEAD@{")
+                .and_then(|s| s.strip_suffix('}'))
+                .and_then(|s| s.parse::<i64>().ok());
+            let time = reflog_ts.unwrap_or_else(|| f[2].parse().unwrap_or(0));
+            Some(ReflogEntry {
+                selector: format!("HEAD@{{{idx}}}"),
                 sha: f[1].to_string(),
-                action: f[2].to_string(),
-                time: f[3].parse().unwrap_or(0),
+                action: f[3].to_string(),
+                time,
             })
         })
         .collect())

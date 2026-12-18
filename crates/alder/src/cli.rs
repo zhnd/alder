@@ -60,7 +60,7 @@ impl PendingCli {
 
 /// Read and clear any pending launch intent captured at startup or before the
 /// webview finished mounting.
-#[tauri::command]
+#[tauri::command(rename_all = "snake_case")]
 pub fn take_cli_intent(pending: State<'_, PendingCli>) -> Option<CliIntent> {
     pending.take()
 }
@@ -69,34 +69,47 @@ pub fn take_cli_intent(pending: State<'_, PendingCli>) -> Option<CliIntent> {
 /// focus an existing window and deliver any CLI intent to it.
 #[cfg_attr(debug_assertions, allow(dead_code))]
 pub fn handle_instance<R: Runtime>(app: &AppHandle<R>, args: &[String], cwd: &str) {
-    crate::windows::focus(app);
-    let Some(intent) = parse_args(args, Path::new(cwd)) else {
-        return;
-    };
-    let target_win = app
+    let intent = parse_args(args, Path::new(cwd));
+    // Check whether a mounted window already exists BEFORE `windows::focus` opens a brand-new one.
+    // A freshly opened window has not mounted its JS event listener yet, so it must consume the
+    // intent via `take_cli_intent` instead of missing an early `emit_to`.
+    let existing = app
         .webview_windows()
         .into_values()
         .find(|w| w.is_focused().unwrap_or(false))
         .or_else(|| app.webview_windows().into_values().next());
-    if let Some(w) = target_win {
+    if let (None, Some(intent)) = (&existing, &intent) {
+        app.state::<PendingCli>().store(intent.clone());
+    }
+    crate::windows::focus(app);
+    if let (Some(w), Some(intent)) = (existing, intent) {
         let target = EventTarget::webview_window(w.label());
         if let Err(e) = app.emit_to(target, CLI_EVENT, &intent) {
             tracing::error!("sending cli-open event: {e}");
             app.state::<PendingCli>().store(intent);
         }
-    } else {
-        app.state::<PendingCli>().store(intent);
     }
 }
 
 /// Parse `argv` (with `args[0]` being the executable) relative to `cwd`.
 pub fn parse_args(args: &[String], cwd: &Path) -> Option<CliIntent> {
-    let raw: Vec<&str> = args
-        .iter()
-        .skip(1)
-        .map(String::as_str)
-        .filter(|a| !a.is_empty() && !a.starts_with('-'))
-        .collect();
+    let mut raw: Vec<&str> = Vec::new();
+    let mut after_sep = false;
+    for arg in args.iter().skip(1).map(String::as_str) {
+        if arg.is_empty() {
+            continue;
+        }
+        if !after_sep {
+            if arg == "--" {
+                after_sep = true;
+                continue;
+            }
+            if arg.starts_with('-') {
+                continue;
+            }
+        }
+        raw.push(arg);
+    }
     if raw.is_empty() {
         return None;
     }
@@ -141,7 +154,17 @@ pub fn parse_args(args: &[String], cwd: &Path) -> Option<CliIntent> {
             })
         }
         CliIntentKind::Open | CliIntentKind::Blame => {
-            let spec = rest.first().copied()?;
+            let spec = rest.first().copied().unwrap_or(".");
+            // Try the literal path first so existing filenames containing `:digits` (e.g. `log-12:30`) open as-is.
+            if let Some((dir, file)) = resolve_path(spec, cwd) {
+                return Some(CliIntent {
+                    kind,
+                    dir,
+                    file,
+                    line: None,
+                    sha: None,
+                });
+            }
             let (path_str, line) = split_line_suffix(spec);
             let (dir, file) = resolve_path(path_str, cwd)?;
             Some(CliIntent {
@@ -156,26 +179,30 @@ pub fn parse_args(args: &[String], cwd: &Path) -> Option<CliIntent> {
 }
 
 fn is_commit_sha(s: &str) -> bool {
-    (4..=40).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_hexdigit())
+    (4..=64).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-/// Split trailing `:line` (or `:line:col`), keeping Windows drive prefixes (`C:\...`) intact.
+/// Split trailing `:line` (or `:line:col`, allowing `:0` columns), keeping Windows drive prefixes (`C:\...`) intact.
 fn split_line_suffix(spec: &str) -> (&str, Option<u32>) {
-    // Strip optional `:col` after `:line`
     let mut base = spec;
     let mut nums: Vec<u32> = Vec::new();
     for _ in 0..2 {
         let Some((head, tail)) = base.rsplit_once(':') else {
             break;
         };
-        // Avoid splitting Windows drive letter like `C:`
-        if head.len() <= 1 {
+        if head.is_empty() {
+            break;
+        }
+        // Protect Windows drive letters like `C:` when followed by a slash or nothing else
+        if head.len() == 1
+            && head.as_bytes()[0].is_ascii_alphabetic()
+            && (tail.starts_with('\\') || tail.starts_with('/'))
+        {
             break;
         }
         if !tail.is_empty()
             && tail.bytes().all(|b| b.is_ascii_digit())
             && let Ok(n) = tail.parse::<u32>()
-            && n > 0
         {
             nums.push(n);
             base = head;
@@ -184,8 +211,8 @@ fn split_line_suffix(spec: &str) -> (&str, Option<u32>) {
         break;
     }
     let line = match nums.as_slice() {
-        [line] => Some(*line),
-        [_col, line] => Some(*line),
+        [line] if *line > 0 => Some(*line),
+        [_col, line] if *line > 0 => Some(*line),
         _ => None,
     };
     (base, line)
@@ -222,6 +249,11 @@ mod tests {
             split_line_suffix("src/lib.rs:42:7"),
             ("src/lib.rs", Some(42))
         );
+        assert_eq!(
+            split_line_suffix("src/lib.rs:10:0"),
+            ("src/lib.rs", Some(10))
+        );
+        assert_eq!(split_line_suffix("a:10"), ("a", Some(10)));
         assert_eq!(split_line_suffix("src/lib.rs"), ("src/lib.rs", None));
         assert_eq!(
             split_line_suffix("C:\\repo\\a.rs"),

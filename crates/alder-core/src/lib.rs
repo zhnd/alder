@@ -266,13 +266,61 @@ impl Alder {
         read_blob_raw(&repo, id)
     }
 
+    /// Blame a working-tree file or a historical revision, enforcing the same
+    /// size and binary guards for historical blobs via `gix` before spawning `git blame`.
+    pub fn blame(
+        &self,
+        root: &Path,
+        path: &str,
+        revision: Option<&str>,
+        ignore_whitespace: bool,
+        ignore_revs: bool,
+    ) -> Result<history::Blame> {
+        if let Some(rev) = revision {
+            let (repo, id) = self
+                .object_id_at(root, rev, path)?
+                .ok_or_else(|| Error::NotFound(format!("{path} at {rev}")))?;
+            let header = repo.find_header(id).map_err(Error::git)?;
+            if header.size() > fs::MAX_TEXT_BYTES {
+                return Err(Error::BadRequest(format!(
+                    "file is too large to blame: {} bytes (limit {})",
+                    header.size(),
+                    fs::MAX_TEXT_BYTES
+                )));
+            }
+            let obj = repo.find_object(id).map_err(Error::git)?;
+            let data = &obj.data;
+            if data[..data.len().min(8 * 1024)].contains(&0) {
+                return Err(Error::BadRequest(format!(
+                    "binary file cannot be blamed: {path}"
+                )));
+            }
+        }
+        history::blame(root, path, revision, ignore_whitespace, ignore_revs)
+    }
+
     /// List one directory level of the repository tree as it was in revision `rev`.
     /// Reads only that single Git tree object via `gix` (O(entries in one dir)), so it
     /// stays instant even on million-file monorepos.
     pub fn tree_at(&self, root: &Path, rev: &str, dir: Option<&str>) -> Result<Vec<fs::DirEntry>> {
+        const MAX_TREE_ENTRIES: usize = 10_000;
         check_rev(rev)?;
-        let clean_dir = match dir.map(str::trim).filter(|d| !d.is_empty() && *d != ".") {
-            Some(d) => Some(paths::normalize_rel(root, d)?),
+        let clean_dir = match dir.map(str::trim).filter(|d| !d.is_empty()) {
+            Some(d) => {
+                let norm = paths::normalize_rel(root, d)?;
+                let parts: Vec<String> = Path::new(&norm)
+                    .components()
+                    .filter_map(|c| match c {
+                        std::path::Component::Normal(s) => Some(s.to_string_lossy().into_owned()),
+                        _ => None,
+                    })
+                    .collect();
+                if parts.is_empty() {
+                    None
+                } else {
+                    Some(parts.join("/"))
+                }
+            }
             None => None,
         };
         let repo = self.repo(root)?;
@@ -306,6 +354,10 @@ impl Alder {
         let mut entries = Vec::new();
         for item in tree.iter() {
             let entry = item.map_err(Error::git)?;
+            // Skip gitlink submodules (mode 160000): they are not readable blobs in this repository
+            if entry.mode().is_commit() {
+                continue;
+            }
             let name = String::from_utf8_lossy(entry.filename()).into_owned();
             let path = match clean_dir.as_deref() {
                 Some(d) => format!("{d}/{name}"),
@@ -319,13 +371,16 @@ impl Alder {
                 fs::EntryKind::File
             };
             entries.push(fs::DirEntry { name, path, kind });
+            if entries.len() >= MAX_TREE_ENTRIES {
+                break;
+            }
         }
-        entries.sort_by(|a, b| {
-            let da = matches!(a.kind, fs::EntryKind::Dir);
-            let db = matches!(b.kind, fs::EntryKind::Dir);
-            db.cmp(&da)
-                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
-                .then_with(|| a.name.cmp(&b.name))
+        entries.sort_by_cached_key(|e| {
+            (
+                !matches!(e.kind, fs::EntryKind::Dir),
+                e.name.to_lowercase(),
+                e.name.clone(),
+            )
         });
         Ok(entries)
     }
@@ -703,6 +758,13 @@ mod tests {
         assert_eq!(sub.len(), 2);
         assert_eq!(sub[0].path, "src/nested");
         assert_eq!(sub[1].path, "src/a.rs");
+
+        // Slash and dot normalization
+        assert_eq!(core.tree_at(&canon, "HEAD", Some("/")).unwrap().len(), 2);
+        assert_eq!(
+            core.tree_at(&canon, "HEAD", Some("./src/")).unwrap()[1].path,
+            "src/a.rs"
+        );
 
         assert!(core.tree_at(&canon, "HEAD", Some("README.md")).is_err());
         let _ = fs::remove_dir_all(&root);

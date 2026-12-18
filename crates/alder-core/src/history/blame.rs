@@ -70,23 +70,40 @@ pub fn blame(
         }
     }
 
-    let ignore_file = root.join(".git-blame-ignore-revs");
-    let has_ignore_revs = ignore_file.is_file();
+    // Confine `.git-blame-ignore-revs` strictly inside `root` (never follow a symlink escaping the worktree).
+    let has_ignore_revs = paths::resolve(root, ".git-blame-ignore-revs")
+        .ok()
+        .flatten()
+        .is_some_and(|p| p.is_file());
 
-    let mut args: Vec<&str> = vec!["blame", "--porcelain"];
-    if ignore_whitespace {
-        args.push("-w");
-    }
-    if has_ignore_revs && ignore_revs {
-        args.push("--ignore-revs-file=.git-blame-ignore-revs");
-    }
-    if let Some(rev) = revision {
-        args.push(check_ref(rev)?);
-    }
-    args.push("--");
-    args.push(&clean);
+    let run_blame = |use_ignore_file: bool| -> Result<String> {
+        let mut args: Vec<&str> = vec!["blame", "--porcelain"];
+        if ignore_whitespace {
+            args.push("-w");
+        }
+        if use_ignore_file {
+            args.push("--ignore-revs-file=.git-blame-ignore-revs");
+        } else {
+            // Explicitly clear git's `blame.ignoreRevsFile` config when ignore-revs is disabled
+            args.push("--ignore-revs-file=");
+        }
+        if let Some(rev) = revision {
+            args.push(check_ref(rev)?);
+        }
+        args.push("--");
+        args.push(&clean);
+        gitcli::run_string(root, &args)
+    };
 
-    let out = gitcli::run_string(root, &args)?;
+    let out = if has_ignore_revs && ignore_revs {
+        // Fall back cleanly if `.git-blame-ignore-revs` contains malformed lines so blame never breaks globally
+        match run_blame(true) {
+            Ok(s) => s,
+            Err(_) => run_blame(false)?,
+        }
+    } else {
+        run_blame(false)?
+    };
     let mut parsed = parse_blame(&out);
     parsed.has_ignore_revs = has_ignore_revs;
     Ok(parsed)
@@ -134,7 +151,8 @@ fn parse_blame(out: &str) -> Blame {
         }
         let mut parts = line.split(' ');
         let first = parts.next().unwrap_or("");
-        if first.len() == 40 && first.bytes().all(|b| b.is_ascii_hexdigit()) {
+        if (first.len() == 40 || first.len() == 64) && first.bytes().all(|b| b.is_ascii_hexdigit())
+        {
             let _orig = parts.next();
             let fin: u32 = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
             current = Some((first.to_string(), fin));
@@ -148,7 +166,7 @@ fn parse_blame(out: &str) -> Blame {
             pending.filename = v.to_string();
         } else if let Some(v) = line.strip_prefix("previous ")
             && let Some((prev_sha, prev_file)) = v.split_once(' ')
-            && prev_sha.len() == 40
+            && (prev_sha.len() == 40 || prev_sha.len() == 64)
             && prev_sha.bytes().all(|b| b.is_ascii_hexdigit())
         {
             pending.prev_sha = Some(prev_sha.to_string());

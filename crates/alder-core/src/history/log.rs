@@ -106,8 +106,14 @@ pub fn log(
     limit: usize,
     filter: &LogFilter,
 ) -> Result<LogPage> {
-    let has_pickaxe = filter.diff.as_deref().is_some_and(|s| !s.is_empty())
-        || filter.diff_regex.as_deref().is_some_and(|s| !s.is_empty());
+    let has_diff = filter.diff.as_deref().is_some_and(|s| !s.is_empty());
+    let has_diff_regex = filter.diff_regex.as_deref().is_some_and(|s| !s.is_empty());
+    if has_diff && has_diff_regex {
+        return Err(Error::BadRequest(
+            "diff: and diff~: cannot be combined in the same search".into(),
+        ));
+    }
+    let has_pickaxe = has_diff || has_diff_regex;
     // Cap pickaxe page size so 100k-commit monorepos return quickly instead of scanning endlessly.
     let limit = if has_pickaxe {
         limit.clamp(1, 50)
@@ -148,9 +154,8 @@ pub fn log(
     let until_arg;
     if filter.has_text_filter() {
         args.push("--regexp-ignore-case");
-        if filter.diff_regex.as_deref().is_none_or(str::is_empty) {
-            args.push("--fixed-strings");
-        }
+        // `--fixed-strings` only applies to `--grep`/`--author` (never to `-G`), so always keep it on
+        args.push("--fixed-strings");
         if let Some(g) = filter.grep.as_deref().filter(|s| !s.is_empty()) {
             grep_arg = format!("--grep={g}");
             args.push(&grep_arg);
@@ -202,7 +207,18 @@ pub fn log(
         path_arg = format!(":(literal){clean}");
         args.push(&path_arg);
     }
-    let out = gitcli::run_string(root, &args)?;
+    let out = gitcli::run_string(root, &args).map_err(|e| {
+        if has_diff_regex {
+            let msg = e.to_string();
+            if msg.contains("invalid regex")
+                || msg.contains("brackets")
+                || msg.contains("repetition")
+            {
+                return Error::BadRequest(format!("invalid diff regex: {msg}"));
+            }
+        }
+        e
+    })?;
     let mut commits = parse_summaries(&out);
     if first_parent {
         // the merged-in parents are not listed: drop them, or the graph would draw lanes to nowhere
@@ -389,6 +405,37 @@ mod tests {
         .unwrap();
         assert_eq!(by_regex.commits.len(), 1);
         assert_eq!(by_regex.commits[0].subject, "second");
+
+        // Reject simultaneous -S and -G
+        assert!(
+            log(
+                &root,
+                LogScope::Current,
+                0,
+                10,
+                &LogFilter {
+                    diff: Some("a".into()),
+                    diff_regex: Some("b".into()),
+                    ..LogFilter::default()
+                }
+            )
+            .is_err()
+        );
+
+        // Literal grep with regex metacharacters still works alongside diff_regex (-G)
+        let combined = log(
+            &root,
+            LogScope::Current,
+            0,
+            10,
+            &LogFilter {
+                grep: Some("[unclosed".into()),
+                diff_regex: Some("beta_.*_[0-9]+".into()),
+                ..LogFilter::default()
+            },
+        )
+        .unwrap();
+        assert!(combined.commits.is_empty());
 
         // Reject option injection in date expressions
         assert!(

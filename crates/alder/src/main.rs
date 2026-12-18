@@ -75,9 +75,13 @@ fn main() {
             init_logging(app);
             if !cfg!(feature = "e2e")
                 && let Ok(cwd) = std::env::current_dir()
-                && let Some(intent) = cli::parse_args(&std::env::args().collect::<Vec<_>>(), &cwd)
             {
-                app.state::<cli::PendingCli>().store(intent);
+                let args: Vec<String> = std::env::args_os()
+                    .map(|a| a.to_string_lossy().into_owned())
+                    .collect();
+                if let Some(intent) = cli::parse_args(&args, &cwd) {
+                    app.state::<cli::PendingCli>().store(intent);
+                }
             }
             // Keep E2E test runs completely out of the user's Dock and foreground focus on macOS
             // unless `E2E_SHOW_WINDOW=1` is set for visual debugging.

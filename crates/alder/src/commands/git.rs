@@ -314,8 +314,8 @@ pub async fn git_blame(
     ignore_whitespace: Option<bool>,
     ignore_revs: Option<bool>,
 ) -> CommandResult<history::Blame> {
-    with_root(core, worktree, move |_, root| {
-        history::blame(
+    with_root(core, worktree, move |c, root| {
+        c.blame(
             root,
             &path,
             revision.as_deref(),

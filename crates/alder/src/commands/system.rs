@@ -45,22 +45,33 @@ pub async fn open_terminal(
     terminal: String,
 ) -> CommandResult<()> {
     let c = Arc::clone(&core);
-    let dir = blocking(move || {
+    blocking(move || {
         let root = c.authorize(&worktree)?;
         let target = if path.is_empty() || path == "." {
             root
         } else {
             alder_core::paths::resolve_existing(&root, &path)?
         };
-        let dir = if target.is_file() {
+        let dir = if !target.is_dir() {
             target.parent().map(Path::to_path_buf).unwrap_or(target)
         } else {
             target
         };
-        Ok(dir)
+        launch_terminal(&dir, &terminal)
     })
-    .await?;
-    blocking(move || launch_terminal(&dir, &terminal)).await
+    .await
+}
+
+#[cfg(target_os = "windows")]
+fn strip_verbatim_prefix(path: &Path) -> PathBuf {
+    let s = path.to_string_lossy();
+    if let Some(unc) = s.strip_prefix(r"\\?\UNC\") {
+        PathBuf::from(format!(r"\\{unc}"))
+    } else if let Some(rest) = s.strip_prefix(r"\\?\") {
+        PathBuf::from(rest)
+    } else {
+        path.to_path_buf()
+    }
 }
 
 fn launch_terminal(dir: &Path, terminal: &str) -> alder_core::Result<()> {
@@ -81,36 +92,50 @@ fn launch_terminal(dir: &Path, terminal: &str) -> alder_core::Result<()> {
                 )));
             }
         };
-        let status = Command::new("open")
-            .args(["-a", app_name])
+        let out = Command::new("open")
+            .args(["-a", app_name, "--"])
             .arg(dir)
-            .status()
-            .map_err(|e| alder_core::Error::Git(format!("failed to launch {app_name}: {e}")))?;
-        if !status.success() {
-            return Err(alder_core::Error::NotFound(format!(
-                "未找到终端应用 {app_name}"
-            )));
+            .output()?;
+        if !out.status.success() {
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            if stderr.contains("Unable to find application") {
+                return Err(alder_core::Error::NotFound(format!(
+                    "未找到终端应用 {app_name}"
+                )));
+            }
+            return Err(
+                std::io::Error::other(format!("无法启动 {app_name}: {}", stderr.trim())).into(),
+            );
         }
         Ok(())
     }
 
     #[cfg(target_os = "windows")]
     {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+        let dir = strip_verbatim_prefix(dir);
         let mut cmd = match terminal {
             "terminal" | "default" | "wt" => {
+                // Pass `.` with `current_dir(&dir)` so NTFS folder names containing `;`
+                // are never parsed by Windows Terminal's `;` subcommand delimiter.
                 let mut c = Command::new("wt");
-                c.arg("-d").arg(dir);
+                c.args(["-d", "."]).current_dir(&dir);
                 c
             }
             "powershell" => {
                 let mut c = Command::new("cmd");
-                c.args(["/C", "start", "powershell", "-NoExit"])
-                    .current_dir(dir);
+                c.args(["/C", "start", "", "powershell", "-NoExit"])
+                    .current_dir(&dir)
+                    .creation_flags(CREATE_NO_WINDOW);
                 c
             }
             "cmd" => {
                 let mut c = Command::new("cmd");
-                c.args(["/C", "start", "cmd"]).current_dir(dir);
+                c.args(["/C", "start", "", "cmd"])
+                    .current_dir(&dir)
+                    .creation_flags(CREATE_NO_WINDOW);
                 c
             }
             other => {
@@ -119,8 +144,13 @@ fn launch_terminal(dir: &Path, terminal: &str) -> alder_core::Result<()> {
                 )));
             }
         };
-        cmd.spawn()
-            .map_err(|e| alder_core::Error::Git(format!("failed to launch terminal: {e}")))?;
+        cmd.spawn().map_err(|e| {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                alder_core::Error::NotFound(format!("未找到终端程序 ({terminal})"))
+            } else {
+                e.into()
+            }
+        })?;
         Ok(())
     }
 
@@ -137,10 +167,13 @@ fn launch_terminal(dir: &Path, terminal: &str) -> alder_core::Result<()> {
                 )));
             }
         };
-        Command::new(bin)
-            .current_dir(dir)
-            .spawn()
-            .map_err(|e| alder_core::Error::Git(format!("failed to launch {bin}: {e}")))?;
+        Command::new(bin).current_dir(dir).spawn().map_err(|e| {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                alder_core::Error::NotFound(format!("未找到终端程序 {bin}"))
+            } else {
+                e.into()
+            }
+        })?;
         Ok(())
     }
 }

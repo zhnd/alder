@@ -86,6 +86,7 @@ pub(super) fn changed_files(root: &Path, base: Option<&str>, sha: &str) -> Resul
         "--no-abbrev",
     ];
     args.extend(diff_base_args(base, sha));
+    args.push("--");
     Ok(parse_raw_numstat_combined(&gitcli::run(root, &args)?))
 }
 
