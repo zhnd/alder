@@ -455,6 +455,8 @@ export function ViewportDiff(props: ViewportDiffProps) {
     regexError,
     truncated,
     overviewTicks,
+    overviewMarkers,
+    onJumpOverviewRow,
     onFindChange,
     onFindCommitHistory,
     onFindToggleInSelection,
@@ -569,7 +571,12 @@ export function ViewportDiff(props: ViewportDiffProps) {
         onClose={onFindClose}
         focusSeq={findFocusSeq}
       />
-      <FindOverviewRuler ticks={overviewTicks} onJump={onFindJump} />
+      <FindOverviewRuler
+        ticks={overviewTicks}
+        onJump={onFindJump}
+        markers={overviewMarkers}
+        onJumpRow={onJumpOverviewRow}
+      />
       {/* biome-ignore lint/a11y/useKeyWithClickEvents: delegated clicks handle comment button, line selection, and Cmd+click token jump */}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: delegated diff scroll surface */}
       <div

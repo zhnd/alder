@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { computeCodeCommentRange, computeCodeMetrics, computeGutterWidth, computeNextCodeSelection } from "./libs";
+import {
+  buildCodeOverviewMarkers,
+  computeCodeCommentRange,
+  computeCodeMetrics,
+  computeGutterWidth,
+  computeNextCodeSelection,
+} from "./libs";
 
 describe("viewport-code libs", () => {
   it("computeGutterWidth returns exact pixel-aligned gutter width with and without utility button", () => {
@@ -29,5 +35,26 @@ describe("viewport-code libs", () => {
     // Handles inverted selection range safely
     assert.deepEqual(computeCodeCommentRange(12, { start: 15, end: 10 }), { start: 10, end: 15 });
     assert.deepEqual(computeCodeCommentRange(20, { start: 10, end: 15 }), { start: 20, end: 20 });
+  });
+
+  it("buildCodeOverviewMarkers maps gutter changes and comments to 0-based overview rows", () => {
+    const markers = buildCodeOverviewMarkers(
+      new Map([
+        [5, "add"],
+        [20, "mod"],
+        [40, "del-below"],
+      ]),
+      new Set([12]),
+      100,
+    );
+    assert.deepEqual(
+      markers.map((m) => [m.kind, m.rowIndex]),
+      [
+        ["addition", 4],
+        ["modified", 19],
+        ["deletion", 39],
+        ["comment", 11],
+      ],
+    );
   });
 });

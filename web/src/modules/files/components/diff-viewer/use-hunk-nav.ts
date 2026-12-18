@@ -9,12 +9,13 @@ import { hasModalDialog } from "@/lib/dialog";
 
 import { useDiffNav } from "../../diff-nav-store";
 import type { ViewerHandle } from "../../viewer";
-import { revertBlock } from "./libs";
+import { extractBlockSide, formatBlockPatch, revertBlock } from "./libs";
 import type { ChangeStop } from "./types";
 
 type Params = {
   worktree: string;
   path: string;
+  oldPath: string | null | undefined;
   dialog: boolean | undefined;
   fluid: boolean;
   fileDiff: FileDiffMetadata | undefined;
@@ -37,6 +38,7 @@ type Params = {
 export function useHunkNav({
   worktree,
   path,
+  oldPath,
   dialog,
   fluid,
   fileDiff,
@@ -150,6 +152,34 @@ export function useHunkNav({
 
   const oldSide = diffData?.old ?? null;
   const oldText = oldSide === null ? "" : oldSide.kind === "text" && !oldSide.lossy ? oldSide.content : null;
+  const newSideText = diffData?.new === null ? "" : diffData?.new?.kind === "text" ? diffData.new.content : newDiskText;
+  const canCopyHunk = oldText !== null && newSideText !== null && activeBlocks.length > 0;
+  const copyCurrentHunk = useCallback(
+    async (mode: "patch" | "old" | "new") => {
+      if (!canCopyHunk || oldText === null || newSideText === null) return;
+      const idx = at < 0 ? 0 : Math.min(at, activeBlocks.length - 1);
+      const block = activeBlocks[idx];
+      if (!block) return;
+      const text =
+        mode === "patch"
+          ? formatBlockPatch(path, oldPath, oldText, newSideText, block)
+          : mode === "old"
+            ? extractBlockSide(oldText, block[0], block[1])
+            : extractBlockSide(newSideText, block[2], block[3]);
+      if (!text) {
+        toast.info(mode === "old" ? "此处改动没有旧代码" : "此处改动没有新代码");
+        return;
+      }
+      try {
+        await navigator.clipboard.writeText(text);
+        const label = mode === "patch" ? "改动 Patch" : mode === "old" ? "旧代码" : "新代码";
+        toast.success(`已复制第 ${idx + 1} 处${label}`);
+      } catch (err) {
+        toast.error("无法写入剪贴板", { description: err instanceof Error ? err.message : String(err) });
+      }
+    },
+    [canCopyHunk, oldText, newSideText, at, activeBlocks, path, oldPath],
+  );
   const canRevertHunk =
     canEdit &&
     !isEditing &&
@@ -212,6 +242,8 @@ export function useHunkNav({
     go,
     fluidTarget,
     fluidLineTarget,
+    canCopyHunk,
+    copyCurrentHunk: (mode: "patch" | "old" | "new") => void copyCurrentHunk(mode),
     canRevertHunk,
     reverting,
     revertCurrentHunk: () => void revertCurrentHunk(),

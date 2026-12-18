@@ -61,6 +61,7 @@ export function useCommands(): Command[] {
   const pathname = usePathname();
   const prefs = {
     diffStyle: usePreferences((s) => s.diffStyle),
+    diffInline: usePreferences((s) => s.diffInline),
     diffIgnoreWhitespace: usePreferences((s) => s.diffIgnoreWhitespace),
     wrap: usePreferences((s) => s.wrap),
     blame: usePreferences((s) => s.blame),
@@ -170,6 +171,20 @@ export function useCommands(): Command[] {
       keywords: "whitespace ignore -w",
       run: () => prefs.set("diffIgnoreWhitespace", !prefs.diffIgnoreWhitespace),
     },
+    ...(
+      [
+        { value: "word", label: "diff 行内差异：按词高亮", keywords: "inline word diff" },
+        { value: "char", label: "diff 行内差异：按字符高亮", keywords: "inline char character diff" },
+        { value: "none", label: "diff 行内差异：关闭", keywords: "inline off none diff" },
+      ] as const
+    )
+      .filter((opt) => opt.value !== prefs.diffInline)
+      .map((opt) => ({
+        id: `diff-inline-${opt.value}`,
+        label: opt.label,
+        keywords: opt.keywords,
+        run: () => prefs.set("diffInline", opt.value),
+      })),
     {
       id: "diff-indicators",
       label: prefs.diffIndicators === "bars" ? "改动行标 + − 符号" : "改动行标色条",

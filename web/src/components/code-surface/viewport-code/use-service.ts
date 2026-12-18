@@ -13,7 +13,12 @@ import { findInLines } from "../find-bar/libs";
 import { useFindNavigation, useFindState } from "../find-bar/use-viewer-find";
 import { CHUNKED_DIRECT_THRESHOLD, remeasureVirtualizer, scrollToDirectRow, useBlockWindow } from "../use-block-window";
 import { useViewportTokenizer } from "../use-viewport-tokenizer";
-import { computeCodeCommentRange, computeCodeMetrics, computeNextCodeSelection } from "./libs";
+import {
+  buildCodeOverviewMarkers,
+  computeCodeCommentRange,
+  computeCodeMetrics,
+  computeNextCodeSelection,
+} from "./libs";
 import type { LineSelection, ViewportCodeProps } from "./types";
 
 const EMPTY_NUMS: readonly number[] = Object.freeze([]);
@@ -317,6 +322,15 @@ export function useService({
     onLineLeave?.();
   }, [onLineLeave]);
 
+  const overviewMarkers = useMemo(
+    () => buildCodeOverviewMarkers(gutterDiff, annotatedLines, tokenizer.lineCount),
+    [gutterDiff, annotatedLines, tokenizer.lineCount],
+  );
+  const onJumpOverviewRow = useCallback(
+    (rowIndex: number) => scrollToLineIndex(rowIndex, "center"),
+    [scrollToLineIndex],
+  );
+
   return {
     setScroller,
     totalSize,
@@ -346,6 +360,8 @@ export function useService({
     regexError: findResults?.regexError ?? null,
     truncated: findResults?.truncated ?? false,
     overviewTicks: findNav.overviewTicks,
+    overviewMarkers,
+    onJumpOverviewRow,
     onFindChange: find.onChange,
     onFindCommitHistory: find.onCommitHistory,
     onFindToggleInSelection: find.onToggleInSelection,

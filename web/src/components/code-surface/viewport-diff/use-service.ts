@@ -17,6 +17,7 @@ import { CHUNKED_DIRECT_THRESHOLD, remeasureVirtualizer, scrollToDirectRow, useB
 import { useViewportTokenizer } from "../use-viewport-tokenizer";
 import {
   applyHunkExpansion,
+  buildDiffOverviewMarkers,
   buildDiffRows,
   collectMaxDiffLineIndices,
   computeDiffCommentRange,
@@ -52,6 +53,7 @@ export function useService({
   onTokenClick,
   expandedHunks,
   onExpandHunk,
+  onHasExpandedChange,
   onHydrate,
   hydrating,
 }: ViewportDiffProps) {
@@ -78,6 +80,13 @@ export function useService({
     setSelectSide(null);
   }
   const activeExpanded = expandedHunks ?? localExpanded;
+  const hasExpanded = Object.keys(activeExpanded).length > 0;
+  useEffect(() => {
+    onHasExpandedChange?.(hasExpanded);
+  }, [hasExpanded, onHasExpandedChange]);
+  const collapseAllHunks = useCallback(() => {
+    setLocalExpanded({});
+  }, []);
 
   const pendingExpand = useRef<{ gapIndex: number; direction: "up" | "down" | "all"; count: number } | null>(null);
 
@@ -245,8 +254,9 @@ export function useService({
         find.openSearch();
       },
       expandHunk,
+      collapseAllHunks,
     }),
-    [rows, scrollToRowIndex, onLineSelected, expandHunk, find.openSearch],
+    [rows, scrollToRowIndex, onLineSelected, expandHunk, collapseAllHunks, find.openSearch],
   );
 
   // React Compiler rule: drain virtualizer outputs inside hook
@@ -487,6 +497,12 @@ export function useService({
     [onCellMouseDown],
   );
 
+  const overviewMarkers = useMemo(
+    () => buildDiffOverviewMarkers(rows, delAnnotations, addAnnotations),
+    [rows, delAnnotations, addAnnotations],
+  );
+  const onJumpOverviewRow = useCallback((rowIndex: number) => scrollToRowIndex(rowIndex, "center"), [scrollToRowIndex]);
+
   // Horizontal content width computed once per file so unwrapped lines never jitter width while scrolling
   const stableMaxChars = Math.max(oldTokenizer.maxLineLength, newTokenizer.maxLineLength);
   const contentMinWidth = computeDiffMinWidth(wrap, diffStyle, stableMaxChars, digits);
@@ -523,6 +539,8 @@ export function useService({
     regexError: findResults?.regexError ?? null,
     truncated: findResults?.truncated ?? false,
     overviewTicks: findNav.overviewTicks,
+    overviewMarkers,
+    onJumpOverviewRow,
     onFindChange: find.onChange,
     onFindCommitHistory: find.onCommitHistory,
     onFindToggleInSelection: find.onToggleInSelection,

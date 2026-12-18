@@ -14,6 +14,7 @@ import {
   MessageSquareWarning,
 } from "lucide-react";
 
+import { Segmented } from "@/components/segmented";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -49,6 +50,8 @@ export function ChangeReview() {
     index,
     current,
     part,
+    partMode,
+    setPartMode,
     count,
     isReviewed,
     isStale,
@@ -265,14 +268,29 @@ export function ChangeReview() {
           </button>
         )}
       </div>
-    ) : part ? (
+    ) : partMode ? (
       <div className="flex h-8 shrink-0 items-center gap-2 border-b border-border/70 px-4 text-[12.5px] text-muted-foreground">
         <GitCompareArrows className="size-3.5 shrink-0" />
         <span className="truncate">
-          {part === "staged"
-            ? "暂存的改动：暂存区相对 HEAD（这个文件还有未暂存的改动）"
-            : "未暂存的改动：工作区相对暂存区（这个文件还有暂存的改动）"}
+          {partMode === "staged"
+            ? "暂存的改动：暂存区相对 HEAD（此文件还有未暂存改动）"
+            : partMode === "unstaged"
+              ? "未暂存的改动：工作区相对暂存区（此文件还有暂存改动）"
+              : "全部改动：工作区相对 HEAD（合并显示暂存与未暂存）"}
         </span>
+        <div className="ml-auto shrink-0">
+          <Segmented
+            label="切换暂存与未暂存视角"
+            size="sm"
+            value={partMode}
+            options={[
+              { value: "staged", label: "暂存" },
+              { value: "unstaged", label: "未暂存" },
+              { value: "combined", label: "全部" },
+            ]}
+            onChange={(v) => setPartMode(v as "staged" | "unstaged" | "combined")}
+          />
+        </div>
       </div>
     ) : null;
 

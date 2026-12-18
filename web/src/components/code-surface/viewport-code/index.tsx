@@ -166,6 +166,8 @@ export function ViewportCode(props: ViewportCodeProps) {
     regexError,
     truncated,
     overviewTicks,
+    overviewMarkers,
+    onJumpOverviewRow,
     onFindChange,
     onFindCommitHistory,
     onFindToggleInSelection,
@@ -194,7 +196,12 @@ export function ViewportCode(props: ViewportCodeProps) {
         onClose={onFindClose}
         focusSeq={findFocusSeq}
       />
-      <FindOverviewRuler ticks={overviewTicks} onJump={onFindJump} />
+      <FindOverviewRuler
+        ticks={overviewTicks}
+        onJump={onFindJump}
+        markers={overviewMarkers}
+        onJumpRow={onJumpOverviewRow}
+      />
       {/* biome-ignore lint/a11y/useKeyWithClickEvents: delegated clicks activate inline edit, comments, line selection, or token navigation */}
       {/* biome-ignore lint/a11y/useKeyWithMouseEvents: pointer-only inline blame hover delegation */}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: delegated code surface click and blame hover container */}

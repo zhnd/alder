@@ -5,6 +5,7 @@ import { diffFiles } from "@/lib/diff-options";
 
 import {
   applyHunkExpansion,
+  buildDiffOverviewMarkers,
   buildDiffRows,
   buildFluidColumnRows,
   collectMaxDiffLineIndices,
@@ -243,5 +244,30 @@ describe("viewport-diff layout model", () => {
       side: "additions",
       endSide: "additions",
     });
+  });
+
+  it("buildDiffOverviewMarkers emits modified/addition/deletion and comment markers", () => {
+    const oldText = "a\nb\nc\nd\n";
+    const newText = "a\nB\nc\nd\ne\n";
+    const diff = diffFiles(
+      { name: "f.ts", contents: oldText },
+      { name: "f.ts", contents: newText },
+      {
+        exact: [
+          [1, 2, 1, 2],
+          [4, 4, 4, 5],
+        ],
+        ignoring_whitespace: null,
+      },
+      { diffIgnoreWhitespace: false, diffContext: 3 },
+    );
+    const rows = buildDiffRows(diff, "split", {});
+    const { delAnnotations, addAnnotations } = indexDiffAnnotations([
+      { side: "additions", lineNumber: 2, metadata: undefined },
+    ]);
+    const markers = buildDiffOverviewMarkers(rows, delAnnotations, addAnnotations);
+    assert.ok(markers.some((m) => m.kind === "modified"));
+    assert.ok(markers.some((m) => m.kind === "addition"));
+    assert.ok(markers.some((m) => m.kind === "comment"));
   });
 });

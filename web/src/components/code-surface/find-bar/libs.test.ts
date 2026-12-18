@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { computeOverviewTicks, findInLines, pickInitialMatchIndex, pushFindHistory } from "./libs";
+import {
+  computeOverviewMarkers,
+  computeOverviewTicks,
+  findInLines,
+  pickInitialMatchIndex,
+  pushFindHistory,
+} from "./libs";
 
 const BASE = { query: "", matchCase: false, wholeWord: false, regex: false };
 
@@ -64,4 +70,29 @@ test("pushFindHistory deduplicates MRU and caps size", () => {
   assert.deepEqual(h, ["alpha", "gamma", "beta"]);
   h = pushFindHistory(h, "delta", 3);
   assert.deepEqual(h, ["delta", "alpha", "gamma"]);
+});
+
+test("computeOverviewMarkers merges contiguous change runs, promotes mixed buckets, and keeps comment dots distinct", () => {
+  const markers = computeOverviewMarkers(
+    [
+      { rowIndex: 10, kind: "addition" },
+      { rowIndex: 11, kind: "addition" },
+      { rowIndex: 12, kind: "addition" },
+      { rowIndex: 50, kind: "deletion" },
+      { rowIndex: 50, kind: "addition" },
+      { rowIndex: 50, kind: "comment" },
+    ],
+    100,
+    100,
+  );
+  const adds = markers.filter((m) => m.kind === "addition");
+  const mods = markers.filter((m) => m.kind === "modified");
+  const comments = markers.filter((m) => m.kind === "comment");
+  assert.equal(adds.length, 1);
+  assert.equal(adds[0].rowIndex, 10);
+  assert.equal(adds[0].heightPct, 3);
+  assert.equal(mods.length, 1);
+  assert.equal(mods[0].rowIndex, 50);
+  assert.equal(comments.length, 1);
+  assert.equal(comments[0].rowIndex, 50);
 });

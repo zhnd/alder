@@ -1,4 +1,5 @@
-import type { LineSelection } from "./types";
+import { computeOverviewMarkers, type OverviewMarker, type OverviewMarkerKind } from "../find-bar/libs";
+import type { GutterDiffKind, LineSelection } from "./types";
 
 /** Exact CSS width for the line-number gutter, shared by `ViewportCode` and `EditableCodeView` so entering edit mode never shifts horizontally. */
 export function computeGutterWidth(digits: number, enableGutterUtility: boolean): string {
@@ -39,4 +40,28 @@ export function computeCodeCommentRange(lineNumber: number, selection: LineSelec
     }
   }
   return { start: lineNumber, end: lineNumber };
+}
+
+/** Build bucketed overview ruler markers from source-view git gutter changes and comment lines. */
+export function buildCodeOverviewMarkers(
+  gutterDiff: ReadonlyMap<number, GutterDiffKind> | undefined,
+  annotatedLines: ReadonlySet<number> | undefined,
+  lineCount: number,
+): OverviewMarker[] {
+  if (lineCount <= 0) return [];
+  const entries: { rowIndex: number; kind: OverviewMarkerKind }[] = [];
+  if (gutterDiff) {
+    for (const [line, kind] of gutterDiff) {
+      entries.push({
+        rowIndex: line - 1,
+        kind: kind === "add" ? "addition" : kind === "mod" ? "modified" : "deletion",
+      });
+    }
+  }
+  if (annotatedLines) {
+    for (const line of annotatedLines) {
+      entries.push({ rowIndex: line - 1, kind: "comment" });
+    }
+  }
+  return computeOverviewMarkers(entries, lineCount);
 }

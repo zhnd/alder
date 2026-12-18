@@ -222,18 +222,58 @@ export function FindBar(props: FindBarProps) {
   );
 }
 
+const MARKER_CLASS = {
+  addition: "bg-git-add/60 hover:bg-git-add",
+  deletion: "bg-git-del/60 hover:bg-git-del",
+  modified: "bg-git-mod/65 hover:bg-git-mod",
+  comment: "bg-signal hover:bg-signal",
+} as const;
+
 /**
- * Overview ruler on the right edge of code/diff viewers: renders bucketed match ticks
- * (matching VS Code & WebStorm's scrollbar annotations) and jumps directly on click.
+ * Overview ruler on the right edge of code/diff viewers: renders bucketed change
+ * & comment markers alongside find match ticks (matching VS Code & WebStorm's
+ * scrollbar annotations) and jumps directly on click.
  */
-export function FindOverviewRuler({ ticks, onJump }: FindOverviewRulerProps) {
-  if (ticks.length === 0) return null;
+export function FindOverviewRuler({ ticks, onJump, markers, onJumpRow }: FindOverviewRulerProps) {
+  const hasMarkers = !!markers && markers.length > 0;
+  if (ticks.length === 0 && !hasMarkers) return null;
   return (
     <div
       data-find-overview=""
       aria-hidden
       className="pointer-events-none absolute top-1 right-0.5 bottom-1 z-20 w-2.5 select-none"
     >
+      {hasMarkers &&
+        markers.map((m) =>
+          m.kind === "comment" ? (
+            <button
+              key={`c-${m.rowIndex}-${m.topPct.toFixed(2)}`}
+              type="button"
+              tabIndex={-1}
+              onClick={() => onJumpRow?.(m.rowIndex)}
+              style={{ top: `${m.topPct}%` }}
+              className={cn(
+                "pointer-events-auto absolute right-0.5 z-[5] size-1.5 -translate-y-1/2 cursor-pointer rounded-full transition-transform hover:scale-125",
+                MARKER_CLASS.comment,
+              )}
+            />
+          ) : (
+            <button
+              key={`m-${m.kind}-${m.rowIndex}-${m.topPct.toFixed(2)}`}
+              type="button"
+              tabIndex={-1}
+              onClick={() => onJumpRow?.(m.rowIndex)}
+              style={{
+                top: `${m.topPct}%`,
+                height: `max(3px, ${m.heightPct.toFixed(2)}%)`,
+              }}
+              className={cn(
+                "pointer-events-auto absolute right-0 w-1.5 cursor-pointer rounded-[1px] transition-colors",
+                MARKER_CLASS[m.kind],
+              )}
+            />
+          ),
+        )}
       {ticks.map((t) => (
         <button
           key={`${t.matchIndex}-${t.topPct.toFixed(2)}`}
@@ -243,7 +283,7 @@ export function FindOverviewRuler({ ticks, onJump }: FindOverviewRulerProps) {
           style={{ top: `${t.topPct}%` }}
           className={cn(
             "pointer-events-auto absolute right-0 left-0 -translate-y-1/2 cursor-pointer rounded-[1px] transition-opacity",
-            t.active ? "z-10 h-[3px] bg-caution opacity-100" : "h-[2px] bg-caution/60 hover:bg-caution",
+            t.active ? "z-10 h-[3px] bg-caution opacity-100" : "z-[8] h-[2px] bg-caution/70 hover:bg-caution",
           )}
         />
       ))}

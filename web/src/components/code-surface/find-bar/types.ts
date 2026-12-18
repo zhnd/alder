@@ -1,4 +1,4 @@
-import type { FindOptions, OverviewTick } from "./libs";
+import type { FindOptions, OverviewMarker, OverviewTick } from "./libs";
 
 export type FindBarProps = {
   open: boolean;
@@ -25,4 +25,7 @@ export type FindBarProps = {
 export type FindOverviewRulerProps = {
   ticks: readonly OverviewTick[];
   onJump: (matchIndex: number) => void;
+  /** Optional permanent change/comment markers (WebStorm / VS Code overview ruler). */
+  markers?: readonly OverviewMarker[];
+  onJumpRow?: (rowIndex: number) => void;
 };

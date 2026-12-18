@@ -37,7 +37,12 @@ export function useService({ worktree, path, oldPath, source, dialog, comments, 
   const toggleIgnoreWhitespace = () => setPreference("diffIgnoreWhitespace", !ignoreWhitespace);
   const context = usePreferences((s) => s.diffContext);
   const inlineMode = usePreferences((s) => s.diffInline);
+  const setInlineMode = (v: Preferences["diffInline"]) => setPreference("diffInline", v);
   const inline = lineDiffType(inlineMode);
+  const [hasExpandedHunks, setHasExpandedHunks] = useState(false);
+  const collapseExpandedHunks = useCallback(() => {
+    diffHandle.current?.collapseAllHunks();
+  }, []);
   const indicators = usePreferences((s) => s.diffIndicators);
   const q = useQuery({
     queryKey: source?.queryKey ?? keys.diff(worktree, path),
@@ -246,6 +251,7 @@ export function useService({ worktree, path, oldPath, source, dialog, comments, 
   const nav = useHunkNav({
     worktree,
     path,
+    oldPath,
     dialog,
     fluid,
     fileDiff,
@@ -270,9 +276,14 @@ export function useService({ worktree, path, oldPath, source, dialog, comments, 
     goToDefinition,
     findReferences,
     canEdit,
+    canCopyHunk: nav.canCopyHunk,
+    copyCurrentHunk: nav.copyCurrentHunk,
     canRevertHunk: nav.canRevertHunk,
     reverting: nav.reverting,
     revertCurrentHunk: nav.revertCurrentHunk,
+    hasExpandedHunks,
+    setHasExpandedHunks,
+    collapseExpandedHunks,
     isEditing: edit.isEditing,
     dirty: edit.dirty,
     changedOnDisk: edit.changedOnDisk,
@@ -290,6 +301,7 @@ export function useService({ worktree, path, oldPath, source, dialog, comments, 
     lineHeight,
     themeType,
     inlineMode,
+    setInlineMode,
     inline,
     indicators,
     q,

@@ -2,12 +2,13 @@
 
 import type { DiffLineAnnotation, FileDiffMetadata } from "@pierre/diffs";
 import type { CodeViewAnnotationArgs } from "@pierre/diffs/react";
-import { ArrowDown, ArrowUp, Info, Pencil, Undo2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Copy, FoldVertical, Info, Pencil, Undo2 } from "lucide-react";
 
 import { ViewportDiff } from "@/components/code-surface/viewport-diff";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenuCheckboxItem,
+  DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
@@ -24,7 +25,7 @@ import { IconAction } from "../icon-action";
 import { ImageDiff } from "../image-diff";
 import { ViewerHeader } from "../viewer-header";
 import { Loading, NoLineChanges, Unviewable } from "../viewer-states";
-import { DIFF_LAYOUTS } from "./constants";
+import { DIFF_INLINE_MODES, DIFF_LAYOUTS } from "./constants";
 import type { Props } from "./types";
 import { useService } from "./use-service";
 
@@ -42,9 +43,14 @@ export function DiffViewer(props: Props) {
     goToDefinition,
     findReferences,
     canEdit,
+    canCopyHunk,
+    copyCurrentHunk,
     canRevertHunk,
     reverting,
     revertCurrentHunk,
+    hasExpandedHunks,
+    setHasExpandedHunks,
+    collapseExpandedHunks,
     isEditing,
     dirty,
     changedOnDisk,
@@ -62,6 +68,7 @@ export function DiffViewer(props: Props) {
     lineHeight,
     themeType,
     inlineMode,
+    setInlineMode,
     inline,
     indicators,
     q,
@@ -123,6 +130,49 @@ export function DiffViewer(props: Props) {
       <DropdownMenuCheckboxItem checked={ignoreWhitespace} onCheckedChange={toggleIgnoreWhitespace}>
         忽略空白（git diff -w）
       </DropdownMenuCheckboxItem>
+      {!image && (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuLabel>行内差异</DropdownMenuLabel>
+          <DropdownMenuRadioGroup
+            value={inlineMode}
+            onValueChange={(v) => setInlineMode(v as Preferences["diffInline"])}
+          >
+            {DIFF_INLINE_MODES.map((opt) => (
+              <DropdownMenuRadioItem key={opt.value} value={opt.value}>
+                {opt.label}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+        </>
+      )}
+      {!fluid && !isEditing && hasExpandedHunks && (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={collapseExpandedHunks}>
+            <FoldVertical className="size-3.5 text-muted-foreground" />
+            重新折叠展开的上下文
+          </DropdownMenuItem>
+        </>
+      )}
+      {canCopyHunk && (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuLabel>当前改动块（#{Math.max(at, 0) + 1}）</DropdownMenuLabel>
+          <DropdownMenuItem onSelect={() => copyCurrentHunk("patch")}>
+            <Copy className="size-3.5 text-muted-foreground" />
+            复制改动块 Patch
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => copyCurrentHunk("old")}>
+            <Copy className="size-3.5 text-muted-foreground" />
+            复制旧侧代码
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => copyCurrentHunk("new")}>
+            <Copy className="size-3.5 text-muted-foreground" />
+            复制新侧代码
+          </DropdownMenuItem>
+        </>
+      )}
     </>
   ) : undefined;
 
@@ -353,6 +403,7 @@ export function DiffViewer(props: Props) {
                     annotations={comments?.annotations}
                     renderAnnotation={renderViewportAnnotation}
                     onTokenClick={onViewportTokenClick}
+                    onHasExpandedChange={setHasExpandedHunks}
                   />
                 )}
             {overlay && (

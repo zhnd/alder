@@ -76,6 +76,7 @@ export type ViewportDiffHandle = {
   clearSelectedLines: () => void;
   openSearch: () => void;
   expandHunk: (gapIndex: number, direction: "up" | "down" | "all", count?: number) => void;
+  collapseAllHunks: () => void;
 };
 
 export type ViewportDiffProps = {
@@ -97,6 +98,8 @@ export type ViewportDiffProps = {
   onTokenClick?: (args: { tokenText: string; lineNumber: number; side: DiffSide }, event: MouseEvent) => void;
   expandedHunks?: Record<number, HunkExpansion>;
   onExpandHunk?: (gapIndex: number, direction: "up" | "down" | "all", count?: number) => void;
+  /** Optional notification when any collapsed context gap has been expanded or re-collapsed. */
+  onHasExpandedChange?: (expanded: boolean) => void;
   /** Optional lazy loader for partial patch diffs (e.g. CommitView) when user expands a collapsed region. */
   onHydrate?: () => Promise<void>;
   hydrating?: boolean;

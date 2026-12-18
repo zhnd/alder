@@ -26,6 +26,8 @@ type ViewState = {
   unfolded: string[];
   /** For a file changed since it was reviewed: show its whole change against HEAD, not only what changed since. */
   wholeChange: boolean;
+  /** When a file has both staged and unstaged changes, show combined HEAD→working-tree diff instead of only one part. */
+  combinedPart: boolean;
   /** Active turn checkpoint id to diff against instead of HEAD (`null` = normal diff vs HEAD). */
   checkpointId: string | null;
 };
@@ -39,6 +41,7 @@ const INITIAL: ViewState = {
   closedGroups: [],
   unfolded: [],
   wholeChange: false,
+  combinedPart: false,
   checkpointId: null,
 };
 
@@ -54,6 +57,7 @@ type ChangesViewStore = {
   reveal: (worktree: string, path: string, group: ChangeGroup) => void;
   unfold: (worktree: string, path: string) => void;
   setWholeChange: (worktree: string, whole: boolean) => void;
+  setCombinedPart: (worktree: string, combined: boolean) => void;
   setCheckpointId: (worktree: string, checkpointId: string | null) => void;
 };
 
@@ -97,6 +101,8 @@ export const useChangesView = create<ChangesViewStore>()((set, get) => {
       update(worktree, (v) => (v.unfolded.includes(path) ? null : { ...v, unfolded: [...v.unfolded, path] })),
     setWholeChange: (worktree, whole) =>
       update(worktree, (v) => (v.wholeChange === whole ? null : { ...v, wholeChange: whole })),
+    setCombinedPart: (worktree, combined) =>
+      update(worktree, (v) => (v.combinedPart === combined ? null : { ...v, combinedPart: combined })),
     setCheckpointId: (worktree, checkpointId) =>
       update(worktree, (v) => (v.checkpointId === checkpointId ? null : { ...v, checkpointId })),
     reveal: (worktree, path, group) =>

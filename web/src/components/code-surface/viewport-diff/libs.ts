@@ -2,7 +2,13 @@ import type { DiffLineAnnotation, FileDiffMetadata } from "@pierre/diffs";
 
 import type { SpanRange } from "@/lib/syntax";
 
-import { type FindOptions, findInLines } from "../find-bar/libs";
+import {
+  computeOverviewMarkers,
+  type FindOptions,
+  findInLines,
+  type OverviewMarker,
+  type OverviewMarkerKind,
+} from "../find-bar/libs";
 import type {
   DiffDisplayRow,
   DiffLineSelection,
@@ -535,4 +541,38 @@ export function computeDiffCommentRange(
     }
   }
   return { start: lineNumber, end: lineNumber, side, endSide: side };
+}
+
+/** Build bucketed overview ruler markers from diff rows and comment annotations. */
+export function buildDiffOverviewMarkers(
+  rows: readonly DiffDisplayRow[],
+  delAnnotations: ReadonlyMap<number, readonly DiffAnnotationEntry[]>,
+  addAnnotations: ReadonlyMap<number, readonly DiffAnnotationEntry[]>,
+): OverviewMarker[] {
+  if (rows.length === 0) return [];
+  const entries: { rowIndex: number; kind: OverviewMarkerKind }[] = [];
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    if (r.type === "separator") continue;
+    if (r.type === "unified") {
+      if (r.kind === "addition") entries.push({ rowIndex: i, kind: "addition" });
+      else if (r.kind === "deletion") entries.push({ rowIndex: i, kind: "deletion" });
+      if (
+        (r.oldLine !== null && delAnnotations.has(r.oldLine)) ||
+        (r.newLine !== null && addAnnotations.has(r.newLine))
+      ) {
+        entries.push({ rowIndex: i, kind: "comment" });
+      }
+    } else {
+      const leftDel = r.left?.kind === "deletion";
+      const rightAdd = r.right?.kind === "addition";
+      if (leftDel && rightAdd) entries.push({ rowIndex: i, kind: "modified" });
+      else if (rightAdd) entries.push({ rowIndex: i, kind: "addition" });
+      else if (leftDel) entries.push({ rowIndex: i, kind: "deletion" });
+      if ((r.left && delAnnotations.has(r.left.lineNumber)) || (r.right && addAnnotations.has(r.right.lineNumber))) {
+        entries.push({ rowIndex: i, kind: "comment" });
+      }
+    }
+  }
+  return computeOverviewMarkers(entries, rows.length);
 }

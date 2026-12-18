@@ -41,12 +41,28 @@ export function useService() {
   const reveal = useChangesView((s) => s.reveal);
   const unfoldAction = useChangesView((s) => s.unfold);
   const setWholeChangeAction = useChangesView((s) => s.setWholeChange);
-  const { unfolded, wholeChange } = useChangesViewState(worktree);
+  const setCombinedPartAction = useChangesView((s) => s.setCombinedPart);
+  const { unfolded, wholeChange, combinedPart } = useChangesViewState(worktree);
   const openFile = useOpenFile();
   const current = entry?.change ?? null;
   const group = entry?.group ?? null;
   // a file with staged and unstaged changes: which of the two this entry shows
-  const part = current && group ? partOf(current, group) : null;
+  const rawPart = current && group ? partOf(current, group) : null;
+  const part = rawPart && !combinedPart ? rawPart : null;
+  const partMode: "staged" | "unstaged" | "combined" | null = rawPart ? (combinedPart ? "combined" : rawPart) : null;
+  const setPartMode = (mode: "staged" | "unstaged" | "combined") => {
+    if (!current || !rawPart) return;
+    if (mode === "combined") {
+      setCombinedPartAction(worktree, true);
+      return;
+    }
+    setCombinedPartAction(worktree, false);
+    const targetGroup = mode === "staged" ? "staged" : "changes";
+    if (group !== targetGroup) {
+      reveal(worktree, current.path, targetGroup);
+      select(current.path, targetGroup);
+    }
+  };
   const index = entry ? files.findIndex((e) => e.group === entry.group && e.change.path === entry.change.path) : -1;
   const count = files.length;
   const reviewedList = useReviewedPaths(worktree);
@@ -296,6 +312,8 @@ export function useService() {
     current,
     group,
     part,
+    partMode,
+    setPartMode,
     count,
     isReviewed,
     isStale,

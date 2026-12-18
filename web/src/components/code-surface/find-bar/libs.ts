@@ -38,6 +38,18 @@ export type OverviewTick = {
   active: boolean;
 };
 
+export type OverviewMarkerKind = "addition" | "deletion" | "modified" | "comment";
+
+export type OverviewMarker = {
+  /** Top edge percentage `[0, 100]` along the overview track. */
+  topPct: number;
+  /** Height percentage `[0, 100]` along the overview track (at least 1 tick). */
+  heightPct: number;
+  /** First row index covered by this marker, for click-to-jump. */
+  rowIndex: number;
+  kind: OverviewMarkerKind;
+};
+
 export const MAX_FIND_MATCHES = 10_000;
 const MAX_SELECTION_SEED_LEN = 200;
 
@@ -220,4 +232,64 @@ export function pushFindHistory(history: readonly string[], query: string, maxIt
   if (!query) return [...history];
   if (history[0] === query) return [...history];
   return [query, ...history.filter((h) => h !== query)].slice(0, maxItems);
+}
+
+/**
+ * Bucket row-level change and comment annotations into compact vertical bars
+ * along the right-edge overview ruler (WebStorm / VS Code style).
+ * Consecutive buckets of the same change kind merge into one continuous bar,
+ * while comment markers remain distinct so they never disappear behind diffs.
+ */
+export function computeOverviewMarkers(
+  entries: readonly { rowIndex: number; kind: OverviewMarkerKind }[],
+  totalRows: number,
+  maxBuckets = 160,
+): OverviewMarker[] {
+  if (entries.length === 0 || totalRows <= 0 || maxBuckets <= 0) return [];
+  const denom = Math.max(1, totalRows);
+  const changeBuckets = new Map<number, { kind: "addition" | "deletion" | "modified"; rowIndex: number }>();
+  const commentBuckets = new Map<number, number>();
+
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i];
+    const row = Math.max(0, Math.min(totalRows - 1, e.rowIndex));
+    const bucket = Math.min(maxBuckets - 1, Math.floor((row / denom) * maxBuckets));
+    if (e.kind === "comment") {
+      if (!commentBuckets.has(bucket)) commentBuckets.set(bucket, row);
+      continue;
+    }
+    const existing = changeBuckets.get(bucket);
+    if (!existing) {
+      changeBuckets.set(bucket, { kind: e.kind, rowIndex: row });
+    } else if (existing.kind !== e.kind) {
+      existing.kind = "modified";
+    }
+  }
+
+  const out: OverviewMarker[] = [];
+  const sorted = [...changeBuckets.entries()].sort((a, b) => a[0] - b[0]);
+  for (let i = 0; i < sorted.length; ) {
+    const [startBucket, first] = sorted[i];
+    let endBucket = startBucket;
+    let j = i + 1;
+    while (j < sorted.length && sorted[j][0] === endBucket + 1 && sorted[j][1].kind === first.kind) {
+      endBucket = sorted[j][0];
+      j++;
+    }
+    const topPct = (startBucket / maxBuckets) * 100;
+    const heightPct = ((endBucket - startBucket + 1) / maxBuckets) * 100;
+    out.push({
+      topPct: Math.min(99, Math.max(0, topPct)),
+      heightPct: Math.min(100 - topPct, heightPct),
+      rowIndex: first.rowIndex,
+      kind: first.kind,
+    });
+    i = j;
+  }
+
+  for (const [bucket, rowIndex] of commentBuckets) {
+    const topPct = Math.min(99, Math.max(0.5, ((bucket + 0.5) / maxBuckets) * 100));
+    out.push({ topPct, heightPct: 0, rowIndex, kind: "comment" });
+  }
+  return out;
 }
