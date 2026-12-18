@@ -20,18 +20,31 @@ const INITIAL: SearchState = {
 
 type SearchStore = {
   byWorktree: ByWorktree<SearchState>;
+  /** MRU content search history (newest first, capped at 25). */
+  history: string[];
   update: (worktree: string, patch: Partial<SearchState>) => void;
+  pushHistory: (query: string) => void;
 };
 
-/** The file content search of each worktree: query and options. */
+const MAX_SEARCH_HISTORY = 25;
+
+/** The file content search of each worktree: query, options, and MRU history. */
 export const useSearchStore = create<SearchStore>()(
   persist(
     (set, get) => ({
       byWorktree: {},
+      history: [],
       // every `set` is a storage write: only call it when something changed
       update: (worktree, patch) => {
         const byWorktree = patchWorktree(get().byWorktree, worktree, INITIAL, patch);
         if (byWorktree) set({ byWorktree });
+      },
+      pushHistory: (query) => {
+        const trimmed = query.trim();
+        if (!trimmed) return;
+        const cur = get().history ?? [];
+        if (cur[0] === trimmed) return;
+        set({ history: [trimmed, ...cur.filter((h) => h !== trimmed)].slice(0, MAX_SEARCH_HISTORY) });
       },
     }),
     { name: "search", version: 2, storage, migrate: migrateByWorktree },

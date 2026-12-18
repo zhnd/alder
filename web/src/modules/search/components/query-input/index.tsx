@@ -14,7 +14,7 @@ export function QueryInput({ worktree }: QueryInputProps) {
       value={text}
       onChange={(e) => setText(e.target.value)}
       onKeyDown={onKeyDown}
-      placeholder="搜索"
+      placeholder="搜索（↑↓ 历史）"
       aria-label="搜索文件内容"
       spellCheck={false}
       // opening the search view means typing a query (VS Code)

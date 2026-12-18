@@ -1,12 +1,23 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { SearchResult } from "@/api";
+import { toast } from "sonner";
+import { api, type SearchResult } from "@/api";
 import { hasModalDialog } from "@/lib/dialog";
+import { useEditor } from "@/lib/editor-links";
+import { useRevealInExplorer } from "@/modules/files/navigation";
+import { useShowFileHistory } from "@/modules/git/navigation";
+import { useIsGit, useOpenWorktree } from "@/modules/workbench/worktree";
 
+import { updateSearch } from "../../search-store";
 import { FILE_ROW, MATCH_ROW } from "./constants";
 import type { ResultRow } from "./types";
 
 export function useService(data: SearchResult, onOpen: (path: string, line: number) => void) {
+  const worktree = useOpenWorktree();
+  const git = useIsGit();
+  const editor = useEditor();
+  const revealTree = useRevealInExplorer();
+  const showFileHistory = useShowFileHistory();
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const rows = useMemo(() => {
@@ -95,7 +106,29 @@ export function useService(data: SearchResult, onOpen: (path: string, line: numb
     return () => window.removeEventListener("keydown", onKey);
   }, [stepMatch]);
 
+  const copyText = (text: string, label: string) => {
+    void navigator.clipboard
+      .writeText(text)
+      .then(() => toast.success(label))
+      .catch((e) => toast.error("复制失败", { description: e instanceof Error ? e.message : String(e) }));
+  };
+  const revealFinder = (relPath: string) => {
+    api.reveal(worktree, relPath).catch((e) => toast.error("无法在 Finder 中显示", { description: e.message }));
+  };
+  const searchInDir = (relPath: string) => {
+    const slash = relPath.lastIndexOf("/");
+    updateSearch(worktree, { dir: slash > 0 ? relPath.slice(0, slash) : null });
+  };
+
   return {
+    worktree,
+    git,
+    editor,
+    revealTree,
+    showFileHistory,
+    copyText,
+    revealFinder,
+    searchInDir,
     rows,
     activeKey,
     openMatch,

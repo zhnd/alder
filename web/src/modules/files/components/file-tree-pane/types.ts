@@ -4,4 +4,6 @@ export type ExplorerActions = {
   pin: (path: string) => void;
   openDiff: (path: string) => void;
   findInFolder: (dir: string) => void;
+  showFileHistory: (path: string) => void;
+  showFolderHistory: (dir: string) => void;
 };

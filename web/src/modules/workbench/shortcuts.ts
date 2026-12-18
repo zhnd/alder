@@ -10,6 +10,7 @@ import { useFileParams } from "@/modules/files/navigation";
 import { useQuickOpenStore } from "@/modules/files/quick-open-store";
 import { focusSearch } from "@/modules/search/search-store";
 
+import { usePickerStore } from "./picker-store";
 import { useSideBar } from "./side-bar-store";
 import { useIsGit, useWorktree } from "./worktree";
 
@@ -32,6 +33,8 @@ export function useGlobalShortcuts() {
   const showQuickOpen = useQuickOpenStore((s) => s.show);
   const showSideBar = useSideBar((s) => s.show);
   const toggleSideBar = useSideBar((s) => s.toggle);
+  const openProjectPicker = usePickerStore((s) => s.openProject);
+  const openWorktreeSwitcher = usePickerStore((s) => s.openWorktree);
 
   useEffect(() => {
     /** Show a view and the side bar; the search box selects itself when it appears. */
@@ -69,6 +72,20 @@ export function useGlobalShortcuts() {
       }
       // Do not hijack shortcuts underneath an open modal dialog
       if (hasDialog) return;
+
+      // ⌃⌘P (macOS) / Ctrl+Alt+P (Windows/Linux): quick project switcher (Tower ⌘⇧O equivalent without conflicting with Symbols)
+      const pickerMod = (e.ctrlKey && e.metaKey && !e.altKey) || (e.ctrlKey && e.altKey && !e.metaKey);
+      if (pickerMod && !e.shiftKey && key === "p") {
+        e.preventDefault();
+        openProjectPicker();
+        return;
+      }
+      // ⌃⌘W (macOS) / Ctrl+Alt+W (Windows/Linux): quick worktree switcher
+      if (pickerMod && !e.shiftKey && key === "w" && worktree && git) {
+        e.preventDefault();
+        openWorktreeSwitcher();
+        return;
+      }
 
       // ⌥Z: toggle word wrap (e.code: ⌥Z types "Ω" on macOS)
       if (!inFormField && e.altKey && !mod && e.code === "KeyZ") {
@@ -171,5 +188,7 @@ export function useGlobalShortcuts() {
     showQuickOpen,
     showSideBar,
     toggleSideBar,
+    openProjectPicker,
+    openWorktreeSwitcher,
   ]);
 }

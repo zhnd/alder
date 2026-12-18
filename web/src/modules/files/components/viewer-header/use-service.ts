@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { toast } from "sonner";
+import { api } from "@/api";
 import { useEditor } from "@/lib/editor-links";
 
 import { usePreferences } from "@/lib/state/preferences";
-import { useLineHistory, useShowFileHistory } from "@/modules/git/navigation";
+import { useLineHistory, useRemoteFileLink, useShowFileHistory } from "@/modules/git/navigation";
 import { useIsGit } from "@/modules/workbench/worktree";
 
 import { useOpenFile, useRevealInExplorer } from "../../navigation";
@@ -48,8 +49,21 @@ export function useService({ path, lines }: Props) {
     setTimeout(() => setCopiedRef(false), 1500);
   };
   const editor = useEditor();
+  const remote = useRemoteFileLink();
+  const remoteUrl = remote ? remote.fileUrl(path, lines) : null;
+  const openRemote = () => {
+    if (remoteUrl) void api.openUrl(remoteUrl);
+  };
+  const copyRemote = async () => {
+    if (!remote || !remoteUrl) return;
+    await navigator.clipboard.writeText(remoteUrl);
+    toast.success(`已复制 ${remote.host} 链接`);
+  };
   return {
     editor,
+    remoteHost: remote?.host ?? null,
+    openRemote,
+    copyRemote,
     git,
     reveal,
     openFile,

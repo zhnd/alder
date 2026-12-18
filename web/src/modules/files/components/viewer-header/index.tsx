@@ -1,6 +1,15 @@
 "use client";
 
-import { AtSign, Check, ChevronRight, Copy, History, MoreHorizontal, SquareArrowOutUpRight } from "lucide-react";
+import {
+  AtSign,
+  Check,
+  ChevronRight,
+  Copy,
+  ExternalLink,
+  History,
+  MoreHorizontal,
+  SquareArrowOutUpRight,
+} from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -37,6 +46,9 @@ export function ViewerHeader(props: Props) {
   } = props;
   const {
     editor,
+    remoteHost,
+    openRemote,
+    copyRemote,
     reveal,
     openFile,
     showFileHistory,
@@ -161,6 +173,17 @@ export function ViewerHeader(props: Props) {
                   <History className="size-3.5 text-muted-foreground" />
                   查看文件历史
                 </DropdownMenuItem>
+              )}
+              {remoteHost && (
+                <>
+                  <DropdownMenuItem onSelect={openRemote}>
+                    <ExternalLink className="size-3.5 text-muted-foreground" />在 {remoteHost} 上打开
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => void copyRemote()}>
+                    <Copy className="size-3.5 text-muted-foreground" />
+                    复制 {remoteHost} 链接
+                  </DropdownMenuItem>
+                </>
               )}
               {editor && (
                 <DropdownMenuItem onSelect={() => editor.open(`${worktree}/${path}`, line)}>

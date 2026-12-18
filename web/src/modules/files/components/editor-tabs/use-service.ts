@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { api } from "@/api";
 import { useEditor } from "@/lib/editor-links";
 import { useTabStrip } from "@/lib/use-tab-strip";
-import { useShowFileHistory } from "@/modules/git/navigation";
+import { useRemoteFileLink, useShowFileHistory } from "@/modules/git/navigation";
 import { useIsGit } from "@/modules/workbench/worktree";
 
 import { useRevealInExplorer } from "../../navigation";
@@ -13,6 +13,7 @@ export function useService({ worktree, tabs, active, changed }: Props) {
   const strip = useTabStrip(active);
   const revealInExplorer = useRevealInExplorer();
   const showFileHistory = useShowFileHistory();
+  const remote = useRemoteFileLink();
   const git = useIsGit();
   const editor = useEditor();
   const names = tabs.map((t) => t.path.split("/").pop()!);
@@ -32,5 +33,22 @@ export function useService({ worktree, tabs, active, changed }: Props) {
 
   const revealTree = (relPath: string) => revealInExplorer(relPath);
 
-  return { strip, names, dup, hasUnchanged, git, editor, showFileHistory, copyText, revealFinder, revealTree };
+  const openRemote = (relPath: string) => {
+    if (remote) void api.openUrl(remote.fileUrl(relPath));
+  };
+
+  return {
+    strip,
+    names,
+    dup,
+    hasUnchanged,
+    git,
+    editor,
+    remote,
+    openRemote,
+    showFileHistory,
+    copyText,
+    revealFinder,
+    revealTree,
+  };
 }

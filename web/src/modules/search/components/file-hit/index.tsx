@@ -11,6 +11,7 @@ export const FileHit = memo(function FileHit({ file: f, open, onToggle }: FileHi
   return (
     <button
       type="button"
+      data-menu-key={f.path}
       aria-expanded={open}
       onClick={() => onToggle(f.path)}
       title={f.path}

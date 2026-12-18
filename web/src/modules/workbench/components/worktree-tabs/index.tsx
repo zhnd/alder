@@ -24,8 +24,19 @@ import { useService } from "./use-service";
  * and stale-review counts at zero git cost.
  */
 export function WorktreeTabs(props: WorktreeTabsProps) {
-  const { tabs, worktree, changeCount, strip, select, editor, copyPath, revealFinder, closeTab, closeOthers } =
-    useService(props);
+  const {
+    tabs,
+    worktree,
+    changeCount,
+    strip,
+    select,
+    editor,
+    copyPath,
+    copyBranch,
+    revealFinder,
+    closeTab,
+    closeOthers,
+  } = useService(props);
   const closable = tabs.length > 1;
 
   return (
@@ -142,6 +153,7 @@ export function WorktreeTabs(props: WorktreeTabsProps) {
               </div>
             </ContextMenuTrigger>
             <ContextMenuContent className="w-48">
+              {w.branch && <ContextMenuItem onSelect={() => copyBranch(w.branch!)}>复制分支名</ContextMenuItem>}
               <ContextMenuItem onSelect={() => copyPath(w.path)}>复制工作区路径</ContextMenuItem>
               {!w.gone && <ContextMenuItem onSelect={() => revealFinder(w.path)}>在 Finder 中显示</ContextMenuItem>}
               {!w.gone && editor && (

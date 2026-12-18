@@ -1,11 +1,12 @@
 "use client";
 
-import { ChevronsDownUp, Crosshair, FilePlus, FolderPlus } from "lucide-react";
+import { ChevronsDownUp, Crosshair, FilePlus, FolderPlus, Link2 } from "lucide-react";
 
 import { PaneHeader, PaneMessage } from "@/components/pane";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
 
 import { TreeView } from "../tree-view";
 import { useService } from "./use-service";
@@ -23,6 +24,8 @@ export function FileTreePane() {
     collapse,
     collapseAll,
     locateActive,
+    autoReveal,
+    toggleAutoReveal,
     create,
     newEntry,
   } = useService();
@@ -67,6 +70,23 @@ export function FileTreePane() {
             </Button>
           </TooltipTrigger>
           <TooltipContent>定位当前打开的文件</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={autoReveal ? "关闭自动跟随打开的文件" : "开启自动跟随打开的文件"}
+              aria-pressed={autoReveal}
+              onClick={toggleAutoReveal}
+              className={cn("size-6 text-muted-foreground", autoReveal && "bg-chrome-active text-foreground")}
+            >
+              <Link2 className="size-3.5" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>
+            {autoReveal ? "自动跟随当前打开的文件（点击关闭）" : "已关闭自动跟随当前文件（点击开启）"}
+          </TooltipContent>
         </Tooltip>
         <Tooltip>
           <TooltipTrigger asChild>

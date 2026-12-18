@@ -9,8 +9,21 @@ export function webCommitUrl(web: string, sha: string) {
   return `${web}${style(web)}/commit/${sha}`;
 }
 
-export function webFileUrl(web: string, sha: string, path: string) {
-  return `${web}${style(web)}/blob/${sha}/${path.split("/").map(encodeURIComponent).join("/")}`;
+export function webFileUrl(web: string, sha: string, path: string, lines?: { start: number; end: number } | null) {
+  const encoded = path.split("/").map(encodeURIComponent).join("/");
+  const base = `${web}${style(web)}/blob/${encodeURIComponent(sha)}/${encoded}`;
+  if (!lines || lines.start <= 0) return base;
+  const lo = Math.min(lines.start, lines.end);
+  const hi = Math.max(lines.start, lines.end);
+  if (lo === hi) return `${base}#L${lo}`;
+  // GitHub and CNB use #L10-L20; GitLab uses #L10-20
+  const isGitLab = /gitlab/i.test(web);
+  return isGitLab ? `${base}#L${lo}-${hi}` : `${base}#L${lo}-L${hi}`;
+}
+
+export function webDirUrl(web: string, ref: string, dir: string) {
+  const encoded = dir.split("/").filter(Boolean).map(encodeURIComponent).join("/");
+  return `${web}${style(web)}/tree/${encodeURIComponent(ref)}${encoded ? `/${encoded}` : ""}`;
 }
 
 export function hostName(web: string) {

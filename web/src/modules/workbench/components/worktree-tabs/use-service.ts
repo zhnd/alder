@@ -59,6 +59,7 @@ export function useService({ project }: WorktreeTabsProps) {
     return {
       path,
       label: info ? worktreeLabel(info) : baseName(path),
+      branch: info?.branch ?? null,
       main: info?.is_main ?? false,
       locked: info?.locked ?? false,
       gone: isGone,
@@ -93,6 +94,13 @@ export function useService({ project }: WorktreeTabsProps) {
       .catch((e) => toast.error("复制失败", { description: e instanceof Error ? e.message : String(e) }));
   };
 
+  const copyBranch = (branch: string) => {
+    void navigator.clipboard
+      .writeText(branch)
+      .then(() => toast.success("已复制分支名", { description: branch }))
+      .catch((e) => toast.error("复制失败", { description: e instanceof Error ? e.message : String(e) }));
+  };
+
   const revealFinder = (path: string) => {
     api.reveal(path, ".").catch((e) => toast.error("无法在 Finder 中显示", { description: e.message }));
   };
@@ -105,6 +113,7 @@ export function useService({ project }: WorktreeTabsProps) {
     select,
     editor,
     copyPath,
+    copyBranch,
     revealFinder,
     closeTab: (path: string) => {
       clearBackgroundActivity(path);

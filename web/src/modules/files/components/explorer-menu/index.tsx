@@ -10,11 +10,12 @@ import { useService } from "./use-service";
 
 /** Right-click menu, mirroring VS Code's explorer context menu. */
 export function ExplorerMenu({ item, ctx, worktree, changed, actions, edits }: Props) {
-  const { editor } = useService();
+  const { editor, git, remote } = useService();
   const path = clean(item.path);
   const isDir = item.kind === "directory";
   const abs = `${worktree}/${path}`;
   const dir = isDir ? path : path.split("/").slice(0, -1).join("/");
+  const remoteUrl = remote ? (isDir ? remote.dirUrl(path) : remote.fileUrl(path)) : null;
   const run = (fn: () => void) => () => {
     ctx.close({ restoreFocus: false });
     fn();
@@ -33,9 +34,23 @@ export function ExplorerMenu({ item, ctx, worktree, changed, actions, edits }: P
       <MenuItem onSelect={run(() => edits.newFolder(dir))}>新建文件夹…</MenuItem>
       <MenuSep />
       <MenuItem onSelect={run(() => actions.findInFolder(dir))}>在{isDir ? "文件夹" : "所在文件夹"}中查找…</MenuItem>
+      {git &&
+        (isDir ? (
+          <MenuItem onSelect={run(() => actions.showFolderHistory(path))}>查看文件夹历史</MenuItem>
+        ) : (
+          <MenuItem onSelect={run(() => actions.showFileHistory(path))}>查看文件历史</MenuItem>
+        ))}
       <MenuSep />
       <MenuItem onSelect={run(() => copy(abs, "已复制路径"))}>复制路径</MenuItem>
       <MenuItem onSelect={run(() => copy(path, "已复制相对路径"))}>复制相对路径</MenuItem>
+      {remote && remoteUrl && (
+        <>
+          <MenuItem onSelect={run(() => copy(remoteUrl, `已复制 ${remote.host} 链接`))}>
+            复制 {remote.host} 链接
+          </MenuItem>
+          <MenuItem onSelect={run(() => void api.openUrl(remoteUrl))}>在 {remote.host} 上打开</MenuItem>
+        </>
+      )}
       <MenuSep />
       <MenuItem
         onSelect={run(() => {

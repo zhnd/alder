@@ -1,5 +1,7 @@
 import { usePathname } from "next/navigation";
+import { toast } from "sonner";
 
+import { api } from "@/api";
 import {
   CODE_DARK_THEMES,
   CODE_LIGHT_THEMES,
@@ -8,21 +10,33 @@ import {
   resolveDarkTheme,
   resolveLightTheme,
 } from "@/lib/code-themes";
+import { useEditor } from "@/lib/editor-links";
 import { useCodeThemeType } from "@/lib/highlight";
 import { useHistoryStep, useNavigate } from "@/lib/state/location";
 import { type DiffStyle, nextDiffStyle, usePreferences } from "@/lib/state/preferences";
 import { updateGitView, useGitView } from "@/modules/git/git-view-store";
+import { useRemoteFileLink, useShowFileHistory } from "@/modules/git/navigation";
 import { useSettingsStore } from "@/modules/settings/settings-store";
 import { useLivePause } from "@/modules/workbench/live-pause-store";
+import { usePickerStore } from "@/modules/workbench/picker-store";
 import { useSideBar } from "@/modules/workbench/side-bar-store";
 import { useIsGit, useOpenWorktree } from "@/modules/workbench/worktree";
 
 import { useEditorStore } from "./editor-store";
+import { useFileParams } from "./navigation";
 import { useQuickOpenStore } from "./quick-open-store";
 import { openActiveFind } from "./viewer";
 
 /** Commands about git, left out in a plain folder (not a repository). */
-const GIT_COMMANDS = new Set(["view-changes", "view-git", "first-parent", "blame"]);
+const GIT_COMMANDS = new Set([
+  "view-changes",
+  "view-git",
+  "first-parent",
+  "blame",
+  "switch-worktree",
+  "current-file-history",
+  "open-remote-file",
+]);
 
 const DIFF_STYLE_COMMANDS: { style: DiffStyle; label: string; keywords: string }[] = [
   { style: "split", label: "左右对比", keywords: "split side by side" },
@@ -51,7 +65,12 @@ export type Command = {
 /** Format macOS shortcut symbols for Windows/Linux when not running on macOS. */
 function platformKeys(keys: string): string {
   if (typeof document === "undefined" || document.documentElement.dataset.platform === "macos") return keys;
-  return keys.replaceAll("⌘", "Ctrl+").replaceAll("⌃", "Ctrl+").replaceAll("⌥", "Alt+").replaceAll("⇧", "Shift+");
+  return keys
+    .replaceAll("⌃⌘", "Ctrl+Alt+")
+    .replaceAll("⌘", "Ctrl+")
+    .replaceAll("⌃", "Ctrl+")
+    .replaceAll("⌥", "Alt+")
+    .replaceAll("⇧", "Shift+");
 }
 
 export function useCommands(): Command[] {
@@ -65,6 +84,7 @@ export function useCommands(): Command[] {
     diffIgnoreWhitespace: usePreferences((s) => s.diffIgnoreWhitespace),
     wrap: usePreferences((s) => s.wrap),
     blame: usePreferences((s) => s.blame),
+    autoRevealTree: usePreferences((s) => s.autoRevealTree),
     fileView: usePreferences((s) => s.fileView),
     diffIndicators: usePreferences((s) => s.diffIndicators),
     diffColors: usePreferences((s) => s.diffColors),
@@ -73,6 +93,7 @@ export function useCommands(): Command[] {
     set: usePreferences((s) => s.set),
     toggleWrap: usePreferences((s) => s.toggleWrap),
     toggleBlame: usePreferences((s) => s.toggleBlame),
+    toggleAutoRevealTree: usePreferences((s) => s.toggleAutoRevealTree),
   };
   const codeThemeMode = useCodeThemeType();
   const isDark = codeThemeMode === "dark";
@@ -91,6 +112,12 @@ export function useCommands(): Command[] {
           : prefs.set("codeThemeLight", t.id as CodeLightThemeId),
     }));
   const worktree = useOpenWorktree();
+  const { path: currentPath } = useFileParams();
+  const editor = useEditor();
+  const remote = useRemoteFileLink();
+  const showFileHistory = useShowFileHistory();
+  const openProjectPicker = usePickerStore((s) => s.openProject);
+  const openWorktreeSwitcher = usePickerStore((s) => s.openWorktree);
   const firstParent = useGitView(worktree, (s) => s.firstParent === true);
   const paused = useLivePause((s) => s.paused);
   const pause = useLivePause((s) => s.pause);
@@ -106,6 +133,70 @@ export function useCommands(): Command[] {
     { id: "view-changes", label: "转到：改动", keywords: "changes review diff", keys: "⌃⇧G", run: view("/changes") },
     { id: "view-search", label: "转到：搜索内容", keywords: "search grep find", keys: "⌘⇧F", run: view("/search") },
     { id: "view-git", label: "转到：提交图", keywords: "git graph log history", keys: "⌘⇧H", run: view("/git") },
+    {
+      id: "switch-project",
+      label: "切换项目",
+      keywords: "project switch repository repo picker",
+      keys: "⌃⌘P",
+      run: openProjectPicker,
+    },
+    {
+      id: "switch-worktree",
+      label: "切换工作区",
+      keywords: "worktree branch switch tab picker",
+      keys: "⌃⌘W",
+      run: openWorktreeSwitcher,
+    },
+    ...(currentPath
+      ? [
+          {
+            id: "copy-rel-path",
+            label: "复制当前文件相对路径",
+            keywords: "copy relative path file",
+            run: () => {
+              void navigator.clipboard
+                .writeText(currentPath)
+                .then(() => toast.success("已复制相对路径", { description: currentPath }));
+            },
+          },
+          {
+            id: "reveal-current-finder",
+            label: "在 Finder 中显示当前文件",
+            keywords: "finder reveal explorer show file",
+            run: () => {
+              void api
+                .reveal(worktree, currentPath)
+                .catch((e) => toast.error("无法在 Finder 中显示", { description: e.message }));
+            },
+          },
+          ...(editor
+            ? [
+                {
+                  id: "open-current-editor",
+                  label: `当前文件：${editor.label}`,
+                  keywords: "external editor open vscode cursor zed",
+                  run: () => editor.open(`${worktree}/${currentPath}`),
+                },
+              ]
+            : []),
+          {
+            id: "current-file-history",
+            label: "查看当前文件历史",
+            keywords: "file history log git",
+            run: () => showFileHistory(currentPath),
+          },
+          ...(remote
+            ? [
+                {
+                  id: "open-remote-file",
+                  label: `在 ${remote.host} 上打开当前文件`,
+                  keywords: "github gitlab cnb remote browser url link",
+                  run: () => void api.openUrl(remote.fileUrl(currentPath)),
+                },
+              ]
+            : []),
+        ]
+      : []),
     {
       id: "find-in-file",
       label: "在当前文件中查找",
@@ -222,6 +313,12 @@ export function useCommands(): Command[] {
       label: prefs.fileView === "tree" ? "改动文件按列表显示" : "改动文件按目录树显示",
       keywords: "list tree files",
       run: () => prefs.set("fileView", prefs.fileView === "tree" ? "list" : "tree"),
+    },
+    {
+      id: "auto-reveal-tree",
+      label: prefs.autoRevealTree ? "关闭文件树自动跟随当前文件" : "开启文件树自动跟随当前文件",
+      keywords: "auto reveal locate tree follow explorer",
+      run: prefs.toggleAutoRevealTree,
     },
     { id: "side-bar", label: "显示 / 隐藏侧栏", keywords: "sidebar", keys: "⌘B", run: toggleSideBar },
     ...codeThemeCommands,

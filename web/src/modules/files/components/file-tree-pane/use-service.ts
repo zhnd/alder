@@ -3,6 +3,8 @@ import { useMemo, useState } from "react";
 
 import { type Change, queries } from "@/api";
 import { useNavigate } from "@/lib/state/location";
+import { usePreferences } from "@/lib/state/preferences";
+import { useShowFileHistory, useShowFolderHistory } from "@/modules/git/navigation";
 import { updateSearch } from "@/modules/search/search-store";
 import { useOpenWorktree } from "@/modules/workbench/worktree";
 
@@ -15,6 +17,8 @@ function useExplorerActions(worktree: string, changes: Change[] | undefined): Ex
   const open = useOpenFile();
   const openDiff = useOpenDiff();
   const pin = useEditorStore((s) => s.pin);
+  const showFileHistory = useShowFileHistory();
+  const showFolderHistory = useShowFolderHistory();
   return {
     open: (path) => open(path),
     pin: (path) => pin(worktree, path),
@@ -23,6 +27,8 @@ function useExplorerActions(worktree: string, changes: Change[] | undefined): Ex
       updateSearch(worktree, { dir: dir || null });
       navigate({}, "/search");
     },
+    showFileHistory: (path) => showFileHistory(path),
+    showFolderHistory: (dir) => showFolderHistory(dir),
   };
 }
 
@@ -47,6 +53,8 @@ export function useService() {
   const newEntry = (kind: "file" | "dir") => setCreate((c) => ({ kind, n: (c?.n ?? 0) + 1 }));
   const triggerReveal = useRevealStore((s) => s.reveal);
   const locateActive = () => selected && triggerReveal(selected);
+  const autoReveal = usePreferences((s) => s.autoRevealTree);
+  const toggleAutoReveal = usePreferences((s) => s.toggleAutoRevealTree);
   return {
     worktree,
     selected,
@@ -58,6 +66,8 @@ export function useService() {
     collapse,
     collapseAll,
     locateActive,
+    autoReveal,
+    toggleAutoReveal,
     create,
     newEntry,
   };

@@ -3,6 +3,8 @@ import { useFileTree } from "@pierre/trees/react";
 import { type KeyboardEvent, useEffect, useRef } from "react";
 import { toast } from "sonner";
 
+import { usePreferences } from "@/lib/state/preferences";
+
 import { useFileOps } from "../../file-ops";
 import { clean } from "../explorer-menu/libs";
 import { ancestors, parentDir, toGitStatus } from "./libs";
@@ -127,9 +129,11 @@ export function useService({ worktree, list, changes, selected, reveal, collapse
     model.setGitStatus(toGitStatus(changes));
   }, [changes, model]);
 
+  const autoReveal = usePreferences((s) => s.autoRevealTree);
   // Selection made elsewhere (tabs, changes list, search, jumps): mirror it
   // here as the *only* selected row, without reporting it back as a click.
   useEffect(() => {
+    if (!autoReveal) return;
     const current = model.getSelectedPaths();
     if (!selected) return;
     if (current.length === 1 && current[0] === selected) return;
@@ -150,7 +154,7 @@ export function useService({ worktree, list, changes, selected, reveal, collapse
         syncing.current = false;
       });
     }
-  }, [selected, model]);
+  }, [selected, model, autoReveal]);
 
   useEffect(() => {
     if (!reveal) return;

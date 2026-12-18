@@ -7,9 +7,11 @@ import { create } from "zustand";
 import { queries } from "@/api";
 import { useLocationParam, useNavigate } from "@/lib/state/location";
 import { useOpenFile } from "@/modules/files/navigation";
+import { useProjectEntry } from "@/modules/workbench/projects-store";
 import { useSideBar } from "@/modules/workbench/side-bar-store";
-import { useOpenWorktree } from "@/modules/workbench/worktree";
+import { useIsGit, useOpenWorktree, useWorktree } from "@/modules/workbench/worktree";
 
+import { hostName, webDirUrl, webFileUrl } from "./git-links";
 import { updateGitView } from "./git-view-store";
 
 /**
@@ -159,10 +161,44 @@ export function useShowInGraph() {
   );
 }
 
+/** Navigate to the Git graph filtered to commits touching `dir` (folder history). */
+export function useShowFolderHistory() {
+  const navigate = useNavigate();
+  const worktree = useOpenWorktree();
+  const showSideBar = useSideBar((s) => s.show);
+  return useCallback(
+    (dir: string) => {
+      updateGitView(worktree, { graphQuery: dir ? `file:${dir}` : "", main: "graph", sideTab: "repo" });
+      showSideBar();
+      navigate({ commit: null, detailPath: null, revision: null }, "/git");
+    },
+    [navigate, worktree, showSideBar],
+  );
+}
+
 /** The https URL of `origin`, for "open on GitHub / CNB" (null when it has none). */
 export function useRepoWeb() {
   const worktree = useOpenWorktree();
-  return useQuery(queries.repo(worktree)).data?.web ?? null;
+  const git = useIsGit();
+  return useQuery({ ...queries.repo(worktree), enabled: git }).data?.web ?? null;
+}
+
+/** Remote web link builder for files and folders in the active worktree (null when no remote URL exists). */
+export function useRemoteFileLink() {
+  const { project, worktree } = useWorktree();
+  const git = useIsGit();
+  const entry = useProjectEntry(project);
+  const repo = useQuery({ ...queries.repo(worktree ?? ""), enabled: !!worktree && git });
+  const worktrees = useQuery({ ...queries.worktrees(entry?.path ?? ""), enabled: !!entry && !entry.error && git });
+  const web = repo.data?.web ?? null;
+  if (!web || !worktree) return null;
+  const active = worktrees.data?.find((w) => w.path === worktree);
+  const ref = active?.branch ?? active?.head ?? repo.data?.default_base?.replace(/^[^/]+\//, "") ?? "HEAD";
+  return {
+    host: hostName(web),
+    fileUrl: (path: string, lines?: { start: number; end: number } | null) => webFileUrl(web, ref, path, lines),
+    dirUrl: (dir: string) => webDirUrl(web, ref, dir),
+  };
 }
 
 /** What a commit / file row can do (menus, keyboard). */

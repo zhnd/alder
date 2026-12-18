@@ -1,14 +1,16 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { toast } from "sonner";
 
 import { useAddProject } from "../../hooks/use-add-project";
 import { useGoTo } from "../../navigation";
+import { usePickerStore } from "../../picker-store";
 import { useProjectTabs } from "../../project-tabs-store";
 import { type ProjectEntry, useProjectList, useProjects } from "../../projects-store";
 import { useWorktree } from "../../worktree";
 
 export function useService() {
-  const [open, setOpen] = useState(false);
+  const open = usePickerStore((s) => s.projectOpen);
+  const setOpen = usePickerStore((s) => s.setProjectOpen);
   const { project } = useWorktree();
   const goTo = useGoTo();
   const projects = useProjectList();

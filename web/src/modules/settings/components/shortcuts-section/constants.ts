@@ -45,6 +45,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
     title: "窗口、标签与视图",
     items: [
       { label: "切换视图（文件 / 改动 / 搜索 / Git）", keys: ["⌘", "1–4"] },
+      { label: "快速切换项目 / 工作区", keys: ["⌃", "⌘", "P"], alt: ["⌃", "⌘", "W"] },
       { label: "显示或隐藏侧栏", keys: ["⌘", "B"] },
       { label: "切换标签页", keys: ["⌃", "Tab"], alt: ["⌘", "⌥", "←/→"] },
       { label: "重新打开已关闭的标签页", keys: ["⌘", "⇧", "T"] },

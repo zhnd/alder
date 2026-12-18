@@ -36,6 +36,8 @@ export type Preferences = {
   wrap: boolean;
   /** File blame gutter (⌥B). */
   blame: boolean;
+  /** Automatically expand and scroll the Explorer file tree to the active open file. */
+  autoRevealTree: boolean;
   /** Two aligned columns, two free columns joined by lines in the middle (Kaleidoscope's Fluid), or one column. */
   diffStyle: DiffStyle;
   /** Changed-files lists as a flat list or a folder tree. */
@@ -62,6 +64,7 @@ type PreferencesStore = Preferences & {
   set: <K extends keyof Preferences>(key: K, value: Preferences[K]) => void;
   toggleWrap: () => void;
   toggleBlame: () => void;
+  toggleAutoRevealTree: () => void;
   /** One group of font settings (UI, reading, code) back to its defaults, in one write. */
   resetFonts: (group: FontGroup) => void;
   /** Light and dark syntax highlighting themes back to their defaults, in one write. */
@@ -76,6 +79,7 @@ export const usePreferences = create<PreferencesStore>()(
     (set, get) => ({
       wrap: true,
       blame: false,
+      autoRevealTree: true,
       diffStyle: "split",
       fileView: "list",
       repoSection: "local",
@@ -94,6 +98,7 @@ export const usePreferences = create<PreferencesStore>()(
       },
       toggleWrap: () => set((s) => ({ wrap: !s.wrap })),
       toggleBlame: () => set((s) => ({ blame: !s.blame })),
+      toggleAutoRevealTree: () => set((s) => ({ autoRevealTree: !s.autoRevealTree })),
       resetFonts: (group) => {
         const keys = FONT_GROUPS[group];
         if (!fontsDiffer(get(), FONT_DEFAULTS, keys)) return;
