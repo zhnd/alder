@@ -45,7 +45,8 @@ pub(super) fn upstream(root: &Path) -> Option<String> {
     .filter(|s| !s.is_empty())
 }
 
-/// Graph search (GitLens-style): message text, author, a path, or a commit id.
+/// Graph search (GitLens / Fork / WebStorm style): message text, author, path,
+/// diff content (pickaxe -S / -G), date range, branch, or commit id.
 #[derive(Debug, Default, serde::Deserialize, ts_rs::TS)]
 #[ts(export, optional_fields)]
 pub struct LogFilter {
@@ -59,23 +60,42 @@ pub struct LogFilter {
     pub sha: Option<String>,
     /// Only this branch's history (overrides the scope).
     pub branch: Option<String>,
+    /// Pickaxe literal diff content search (`git log -S<text>`).
+    pub diff: Option<String>,
+    /// Pickaxe regex diff content search (`git log -G<regex>`).
+    pub diff_regex: Option<String>,
+    /// Commits on or after this date/time expression (`git log --since=<expr>`).
+    pub since: Option<String>,
+    /// Commits on or before this date/time expression (`git log --until=<expr>`).
+    pub until: Option<String>,
     /// Follow only first parents (`--first-parent`): a merge stays one commit
     /// and the commits it brought in are left out, so a long-lived branch
     /// reads as its own line of work. Not a search: it keeps the graph.
     pub first_parent: Option<bool>,
+    /// Include stashes in `LogScope::All` so stash entries appear on their base commits.
+    pub include_stashes: Option<bool>,
 }
 
 impl LogFilter {
-    fn is_empty(&self) -> bool {
-        [
-            &self.grep,
-            &self.author,
-            &self.path,
-            &self.sha,
-            &self.branch,
-        ]
-        .iter()
-        .all(|v| v.as_deref().is_none_or(str::is_empty))
+    fn has_text_filter(&self) -> bool {
+        [&self.grep, &self.author, &self.diff, &self.diff_regex]
+            .iter()
+            .any(|v| v.as_deref().is_some_and(|s| !s.is_empty()))
+    }
+}
+
+fn check_date_expr(expr: &str) -> Result<&str> {
+    let trimmed = expr.trim();
+    let ok = !trimmed.is_empty()
+        && !trimmed.starts_with('-')
+        && trimmed.len() <= 64
+        && trimmed
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || " .:-_/T+".contains(c));
+    if ok {
+        Ok(trimmed)
+    } else {
+        Err(Error::BadRequest(format!("invalid date filter: {expr}")))
     }
 }
 
@@ -86,7 +106,14 @@ pub fn log(
     limit: usize,
     filter: &LogFilter,
 ) -> Result<LogPage> {
-    let limit = limit.clamp(1, 2000);
+    let has_pickaxe = filter.diff.as_deref().is_some_and(|s| !s.is_empty())
+        || filter.diff_regex.as_deref().is_some_and(|s| !s.is_empty());
+    // Cap pickaxe page size so 100k-commit monorepos return quickly instead of scanning endlessly.
+    let limit = if has_pickaxe {
+        limit.clamp(1, 50)
+    } else {
+        limit.clamp(1, 2000)
+    };
     let up = upstream(root);
     if let Some(sha) = filter.sha.as_deref().filter(|s| !s.is_empty()) {
         let sha = check_sha(sha)?;
@@ -115,8 +142,15 @@ pub fn log(
     args.push(&fmt);
     let grep_arg;
     let author_arg;
-    if !filter.is_empty() {
-        args.extend(["--regexp-ignore-case", "--fixed-strings"]);
+    let diff_arg;
+    let diff_regex_arg;
+    let since_arg;
+    let until_arg;
+    if filter.has_text_filter() {
+        args.push("--regexp-ignore-case");
+        if filter.diff_regex.as_deref().is_none_or(str::is_empty) {
+            args.push("--fixed-strings");
+        }
         if let Some(g) = filter.grep.as_deref().filter(|s| !s.is_empty()) {
             grep_arg = format!("--grep={g}");
             args.push(&grep_arg);
@@ -125,6 +159,22 @@ pub fn log(
             author_arg = format!("--author={a}");
             args.push(&author_arg);
         }
+        if let Some(d) = filter.diff.as_deref().filter(|s| !s.is_empty()) {
+            diff_arg = format!("-S{d}");
+            args.push(&diff_arg);
+        }
+        if let Some(dr) = filter.diff_regex.as_deref().filter(|s| !s.is_empty()) {
+            diff_regex_arg = format!("-G{dr}");
+            args.push(&diff_regex_arg);
+        }
+    }
+    if let Some(s) = filter.since.as_deref().filter(|s| !s.is_empty()) {
+        since_arg = format!("--since={}", check_date_expr(s)?);
+        args.push(&since_arg);
+    }
+    if let Some(u) = filter.until.as_deref().filter(|s| !s.is_empty()) {
+        until_arg = format!("--until={}", check_date_expr(u)?);
+        args.push(&until_arg);
     }
     let branch = filter
         .branch
@@ -132,6 +182,7 @@ pub fn log(
         .filter(|b| !b.is_empty())
         .map(check_ref)
         .transpose()?;
+    let include_stashes = filter.include_stashes == Some(true);
     match scope {
         _ if branch.is_some() => args.push(branch.unwrap_or_default()),
         LogScope::Current => {
@@ -141,6 +192,7 @@ pub fn log(
             }
         }
         LogScope::Local => args.extend(["HEAD", "--branches"]),
+        LogScope::All if include_stashes => args.push("--all"),
         LogScope::All => args.extend(["--exclude=refs/stash", "--all"]),
     }
     args.push("--");
@@ -295,6 +347,63 @@ mod tests {
         )
         .unwrap();
         assert_eq!(by_grep.commits.len(), 1);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn pickaxe_diff_and_date_filters_find_matching_commits() {
+        let root = std::env::temp_dir().join(format!("alder-pickaxe-log-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        git(&root, &["init", "-q", "-b", "main"]);
+        fs::write(root.join("a.txt"), "alpha_token\n").unwrap();
+        git(&root, &["add", "."]);
+        git(&root, &["commit", "-qm", "first"]);
+        fs::write(root.join("a.txt"), "alpha_token\nbeta_secret_42\n").unwrap();
+        git(&root, &["commit", "-qam", "second"]);
+
+        let by_diff = log(
+            &root,
+            LogScope::Current,
+            0,
+            50,
+            &LogFilter {
+                diff: Some("beta_secret_42".into()),
+                ..LogFilter::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(by_diff.commits.len(), 1);
+        assert_eq!(by_diff.commits[0].subject, "second");
+
+        let by_regex = log(
+            &root,
+            LogScope::Current,
+            0,
+            50,
+            &LogFilter {
+                diff_regex: Some("beta_.*_[0-9]+".into()),
+                ..LogFilter::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(by_regex.commits.len(), 1);
+        assert_eq!(by_regex.commits[0].subject, "second");
+
+        // Reject option injection in date expressions
+        assert!(
+            log(
+                &root,
+                LogScope::Current,
+                0,
+                10,
+                &LogFilter {
+                    since: Some("--evil".into()),
+                    ..LogFilter::default()
+                }
+            )
+            .is_err()
+        );
         let _ = fs::remove_dir_all(&root);
     }
 }

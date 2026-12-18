@@ -38,28 +38,57 @@ export function hostName(web: string) {
   }
 }
 
+function stripQuotes(s: string): string {
+  return s.length >= 2 && s.startsWith('"') && s.endsWith('"') ? s.slice(1, -1) : s;
+}
+
 /**
- * GitLens-style search: plain words match the message, `@name` / `author:`
- * the author, `file:` / `path:` a path, `#abc123` / `commit:` a commit id,
- * `branch:` one branch's history.
+ * GitLens / Fork / WebStorm style search: plain words match the message,
+ * `@name` / `author:` the author, `file:` / `path:` a path, `#abc123` /
+ * `commit:` a commit id, `branch:` one branch's history, `diff:` (`-S`) /
+ * `diff~:` (`-G`) diff content, and `after:` / `since:` / `before:` / `until:`
+ * date boundaries. Quoted values (`diff:"foo bar"`, `after:"7 days ago"`) are
+ * supported.
  */
 export function parseLogQuery(q: string): LogFilter {
   const f: LogFilter = {};
   const words: string[] = [];
-  for (const t of q.trim().split(/\s+/).filter(Boolean)) {
-    const m = t.match(/^(author|file|path|commit|branch):(.+)$/i);
-    if (t.startsWith("@") && t.length > 1) f.author = t.slice(1);
-    else if (t.startsWith("#") && /^#[0-9a-f]{4,64}$/i.test(t)) f.sha = t.slice(1);
-    else if (m) {
+  const tokens = q.trim().match(/(?:[^\s"]+|"[^"]*")+/g) ?? [];
+  for (const raw of tokens) {
+    const m = raw.match(/^(author|file|path|commit|branch|diff~|diff|after|since|before|until):(.+)$/i);
+    if (raw.startsWith("@") && raw.length > 1) {
+      f.author = stripQuotes(raw.slice(1));
+    } else if (raw.startsWith("#") && /^#[0-9a-f]{4,64}$/i.test(raw)) {
+      f.sha = raw.slice(1);
+    } else if (m) {
       const k = m[1].toLowerCase();
-      if (k === "author") f.author = m[2];
-      else if (k === "commit") f.sha = m[2];
-      else if (k === "branch") f.branch = m[2];
-      else f.path = m[2];
-    } else words.push(t);
+      const v = stripQuotes(m[2]);
+      if (!v) continue;
+      if (k === "author") f.author = v;
+      else if (k === "commit") f.sha = v;
+      else if (k === "branch") f.branch = v;
+      else if (k === "diff") f.diff = v;
+      else if (k === "diff~") f.diff_regex = v;
+      else if (k === "after" || k === "since") f.since = v;
+      else if (k === "before" || k === "until") f.until = v;
+      else f.path = v;
+    } else {
+      const word = stripQuotes(raw);
+      if (word) words.push(word);
+    }
   }
   if (words.length) f.grep = words.join(" ");
   return f;
+}
+
+/** Replace or remove a `since:`/`after:` token in a graph search query. */
+export function replaceQueryDatePreset(query: string, sinceValue: string | null): string {
+  const tokens = query.trim().match(/(?:[^\s"]+|"[^"]*")+/g) ?? [];
+  const kept = tokens.filter((t) => !/^(after|since|before|until):/i.test(t));
+  if (sinceValue) {
+    kept.push(/\s/.test(sinceValue) ? `after:"${sinceValue}"` : `after:${sinceValue}`);
+  }
+  return kept.join(" ");
 }
 
 /** Branch page on the web host. */

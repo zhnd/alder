@@ -6,6 +6,7 @@ import type { CommitDetail } from "@/generated/CommitDetail";
 import type { CommitPatch } from "@/generated/CommitPatch";
 import type { CommitSummary } from "@/generated/CommitSummary";
 import type { Compare } from "@/generated/Compare";
+import type { CompareMode } from "@/generated/CompareMode";
 import type { Contributors } from "@/generated/Contributors";
 import type { FileContent } from "@/generated/FileContent";
 import type { FileDiff } from "@/generated/FileDiff";
@@ -24,9 +25,20 @@ import { call } from "./client";
 
 export const gitApi = {
   log: (worktree: string, scope: LogScope, skip: number, filter: LogFilter) =>
-    call<LogPage>("git_log", { worktree, scope, skip, limit: 300, filter }),
-  compare: (worktree: string, base: string, withUncommitted: boolean, target: string | null = null) =>
-    call<Compare>("git_compare", { worktree, base, target, with_uncommitted: withUncommitted }),
+    call<LogPage>("git_log", {
+      worktree,
+      scope,
+      skip,
+      limit: filter.diff || filter.diff_regex ? 50 : 300,
+      filter,
+    }),
+  compare: (
+    worktree: string,
+    base: string,
+    withUncommitted: boolean,
+    target: string | null = null,
+    mode: CompareMode = "merge_base",
+  ) => call<Compare>("git_compare", { worktree, base, target, with_uncommitted: withUncommitted, mode }),
   /** Where HEAD forked from `base`, and the ids of its own commits since. */
   forkPoint: (worktree: string, base: string) => call<ForkPoint>("git_fork_point", { worktree, base }),
   refs: (worktree: string, q: string) => call<RefLabel[]>("git_refs", { worktree, q }),

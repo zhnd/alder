@@ -52,19 +52,22 @@ export function CompareFileDiff(props: Props) {
       <span className="shrink-0 font-mono">{/^[0-9a-f]{7,40}$/i.test(base) ? base.slice(0, 7) : base}</span>
       <span className="shrink-0 text-muted-foreground">→</span>
       <span className={cn("shrink-0", target && "font-mono")}>{targetLabel}</span>
-      {comparison.data && (
-        <span className="min-w-0 truncate text-muted-foreground">
-          从分叉点{" "}
-          <button
-            type="button"
-            className="font-mono text-signal hover:underline"
-            onClick={() => onOpenCommit(comparison.data!.merge_base)}
-          >
-            {comparison.data.merge_base.slice(0, 7)}
-          </button>{" "}
-          算起
-        </span>
-      )}
+      {comparison.data &&
+        (comparison.data.mode === "direct" || !comparison.data.merge_base ? (
+          <span className="min-w-0 truncate text-muted-foreground">直接对比两棵树</span>
+        ) : (
+          <span className="min-w-0 truncate text-muted-foreground">
+            从分叉点{" "}
+            <button
+              type="button"
+              className="font-mono text-signal hover:underline"
+              onClick={() => onOpenCommit(comparison.data!.merge_base)}
+            >
+              {comparison.data.merge_base.slice(0, 7)}
+            </button>{" "}
+            算起
+          </span>
+        ))}
       <div className="ml-auto flex shrink-0 items-center gap-1">
         <StripButton label="关闭对比" onClick={onClose}>
           <X className="size-3.5" />

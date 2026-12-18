@@ -18,24 +18,36 @@ import type { Props } from "./types";
  * One commit row. Memoized: scrolling (new virtual positions) and selection
  * changes re-render only the rows whose position or selection changed.
  */
-export const CommitRow = memo(function CommitRow({ row, xs, top, selected, dim, forkPoint, onSelect, actions }: Props) {
+export const CommitRow = memo(function CommitRow({
+  row,
+  xs,
+  top,
+  selected,
+  secondarySelected,
+  dim,
+  forkPoint,
+  onSelect,
+  actions,
+}: Props) {
   const c = row.commit;
   // one ref beside the message, the rest as a count (all of them in the details and on hover)
   const [ref, ...more] = rankRefs(c.refs);
+  const highlighted = selected || !!secondarySelected;
   return (
     // biome-ignore lint/a11y/useFocusableInteractive: the listbox around the rows has the focus and the keys (↑↓, Enter)
     // biome-ignore lint/a11y/useKeyWithClickEvents: same
     <div
       role="option"
       data-menu-key={c.sha}
-      aria-selected={selected}
-      onClick={() => onSelect(c.sha)}
+      aria-selected={highlighted}
+      onClick={(e) => onSelect(c.sha, e.metaKey || e.ctrlKey || e.shiftKey)}
       onDoubleClick={() => actions.openCommit(c.sha)}
       className={cn(
         "absolute inset-x-0 grid cursor-default items-center gap-3 px-3 text-[13px] hover:bg-chrome-hover",
         GRAPH_COLS,
         selected && "bg-signal-soft hover:bg-signal-soft",
-        dim && !selected && "opacity-45",
+        secondarySelected && "bg-signal-soft/75 ring-1 ring-inset ring-signal/35 hover:bg-signal-soft/85",
+        dim && !highlighted && "opacity-45",
       )}
       style={{ top, height: GRAPH_ROW_HEIGHT }}
     >

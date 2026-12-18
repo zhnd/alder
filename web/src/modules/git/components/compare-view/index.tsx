@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, History, MessageSquare, PanelRight, X } from "lucide-react";
+import { ArrowLeftRight, Check, History, MessageSquare, PanelRight, X } from "lucide-react";
 
 import { PaneMessage, PaneSkeleton } from "@/components/pane";
 import { Button } from "@/components/ui/button";
@@ -38,6 +38,7 @@ export function CompareView() {
     repoLoading,
     base,
     target,
+    mode,
     withUncommitted,
     error,
     d,
@@ -48,6 +49,8 @@ export function CompareView() {
     suggestions,
     onBaseChange,
     onTargetChange,
+    onModeChange,
+    onSwap,
     onWithUncommittedChange,
     reviewed,
     stale,
@@ -68,9 +71,21 @@ export function CompareView() {
             onChange={onBaseChange}
           />
         </div>
-        <span className="shrink-0 text-muted-foreground" aria-hidden>
-          →
-        </span>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              disabled={!base}
+              aria-label="交换基准与目标"
+              className="size-7 shrink-0 text-muted-foreground hover:text-foreground"
+              onClick={onSwap}
+            >
+              <ArrowLeftRight className="size-3.5" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>交换基准与目标方向</TooltipContent>
+        </Tooltip>
         <span className="shrink-0 text-muted-foreground">目标</span>
         <div className="flex w-40 min-w-0 items-center gap-1 @[920px]:w-48">
           <BasePicker
@@ -98,6 +113,51 @@ export function CompareView() {
             </Tooltip>
           )}
         </div>
+        <fieldset
+          aria-label="对比模式"
+          className="flex shrink-0 items-center rounded-lg border-0 bg-chrome-hover/70 p-0.5 text-[12px]"
+        >
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                aria-pressed={mode === "merge_base"}
+                onClick={() => onModeChange("merge_base")}
+                className={cn(
+                  "rounded-md px-2 py-0.5 transition-colors",
+                  mode === "merge_base"
+                    ? "bg-background font-medium text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                自公共祖先
+              </button>
+            </TooltipTrigger>
+            <TooltipContent className="max-w-64">
+              三点对比（merge-base..target）：只看目标分支分叉后的改动，不含基准分支后来合入的内容
+            </TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                aria-pressed={mode === "direct"}
+                onClick={() => onModeChange("direct")}
+                className={cn(
+                  "rounded-md px-2 py-0.5 transition-colors",
+                  mode === "direct"
+                    ? "bg-background font-medium text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                直接对比
+              </button>
+            </TooltipTrigger>
+            <TooltipContent className="max-w-64">
+              两点对比（base..target）：精确对比两棵文件树的所有差异，包含基准分支上的新增改动
+            </TooltipContent>
+          </Tooltip>
+        </fieldset>
         {!target && (
           <label htmlFor="compare-with-uncommitted" className="flex shrink-0 items-center gap-2 text-muted-foreground">
             <Switch
@@ -111,26 +171,38 @@ export function CompareView() {
           </label>
         )}
         <div className="ml-auto flex min-w-0 items-center gap-2">
-          {d && (
-            // narrow windows cut the words, never the merge-base commit: it is the only way to open it here
-            <span
-              className="flex min-w-0 items-center gap-1 text-muted-foreground"
-              title={`领先 ${d.ahead}，落后 ${d.behind}，从分叉点 ${d.merge_base.slice(0, 7)} 算起`}
-            >
-              <span className="min-w-0 truncate">
-                领先 <span className="text-foreground tabular-nums">{d.ahead}</span>，落后{" "}
-                <span className="text-foreground tabular-nums">{d.behind}</span>，从分叉点
+          {d &&
+            (d.mode === "direct" || !d.merge_base ? (
+              <span className="min-w-0 truncate text-muted-foreground">
+                {d.merge_base ? (
+                  <>
+                    领先 <span className="text-foreground tabular-nums">{d.ahead}</span>，落后{" "}
+                    <span className="text-foreground tabular-nums">{d.behind}</span> · 直接对比两棵树
+                  </>
+                ) : (
+                  "无共同祖先 · 直接对比两棵树"
+                )}
               </span>
-              <button
-                type="button"
-                className="shrink-0 font-mono text-signal hover:underline"
-                onClick={() => actions.openCommit(d.merge_base)}
+            ) : (
+              // narrow windows cut the words, never the merge-base commit: it is the only way to open it here
+              <span
+                className="flex min-w-0 items-center gap-1 text-muted-foreground"
+                title={`领先 ${d.ahead}，落后 ${d.behind}，从分叉点 ${d.merge_base.slice(0, 7)} 算起`}
               >
-                {d.merge_base.slice(0, 7)}
-              </button>
-              <span className="shrink-0">算起</span>
-            </span>
-          )}
+                <span className="min-w-0 truncate">
+                  领先 <span className="text-foreground tabular-nums">{d.ahead}</span>，落后{" "}
+                  <span className="text-foreground tabular-nums">{d.behind}</span>，从分叉点
+                </span>
+                <button
+                  type="button"
+                  className="shrink-0 font-mono text-signal hover:underline"
+                  onClick={() => actions.openCommit(d.merge_base)}
+                >
+                  {d.merge_base.slice(0, 7)}
+                </button>
+                <span className="shrink-0">算起</span>
+              </span>
+            ))}
           <Tooltip>
             <TooltipTrigger asChild>
               <Button

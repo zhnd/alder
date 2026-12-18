@@ -1,6 +1,6 @@
 "use client";
 
-import { GitCommitHorizontal, GitFork, GitMerge, PanelRight } from "lucide-react";
+import { Archive, Crosshair, GitCommitHorizontal, GitFork, GitMerge, PanelRight } from "lucide-react";
 import Link from "next/link";
 import type { CSSProperties } from "react";
 
@@ -13,6 +13,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { cn } from "@/lib/utils";
 
 import { GRAPH_COLS } from "../../constants";
+import { CommitCompareDetails } from "../commit-compare-details";
 import { CommitDetails } from "../commit-details";
 import { CommitMenuItems } from "../commit-menu-items";
 import { CommitRow } from "../commit-row";
@@ -37,7 +38,15 @@ export function GraphView() {
     q,
     rows,
     selected,
-    setSelected,
+    compareSecond,
+    comparePair,
+    compareOpenPath,
+    clearCompare,
+    onOpenCompareFile,
+    onOpenCompareView,
+    onSelectRow,
+    hasHead,
+    jumpToHead,
     scroller,
     totalSize,
     visible,
@@ -51,6 +60,8 @@ export function GraphView() {
     toggleDetails,
     firstParent,
     toggleFirstParent,
+    includeStashes,
+    toggleIncludeStashes,
     forkData,
     forkOn,
     dimmed,
@@ -83,6 +94,42 @@ export function GraphView() {
           </span>
         )}
         <div className="ml-auto flex shrink-0 items-center gap-1">
+          {hasHead && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="定位到 HEAD"
+                  onClick={jumpToHead}
+                  className="size-7 rounded-lg text-muted-foreground hover:text-foreground"
+                >
+                  <Crosshair className="size-3.5" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>定位到当前分支 HEAD</TooltipContent>
+            </Tooltip>
+          )}
+          {scope === "all" && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-pressed={includeStashes}
+                  onClick={toggleIncludeStashes}
+                  className={cn(
+                    "h-7 gap-1.5 rounded-lg px-2 text-[13px] text-muted-foreground",
+                    includeStashes && "bg-chrome-active text-foreground",
+                  )}
+                >
+                  <Archive className="size-3.5" />
+                  含储藏
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>在全部分支提交图中同时显示 Stash 节点</TooltipContent>
+            </Tooltip>
+          )}
           <Tooltip>
             <TooltipTrigger asChild>
               <Button
@@ -212,9 +259,10 @@ export function GraphView() {
                           xs={laneXs}
                           top={v.start}
                           selected={row.commit.sha === selected}
+                          secondarySelected={row.commit.sha === compareSecond}
                           dim={dimmed ? !dimmed.has(row.commit.sha) : false}
                           forkPoint={!!forkData && forkData.own.length > 0 && forkData.merge_base === row.commit.sha}
-                          onSelect={setSelected}
+                          onSelect={onSelectRow}
                           actions={actions}
                         />
                       );
@@ -238,7 +286,18 @@ export function GraphView() {
           onResize={(size) => setDetailsCollapsed(size.inPixels === 0)}
         >
           <aside className="flex h-full flex-col" aria-label="提交详情">
-            {selected ? (
+            {comparePair ? (
+              <CommitCompareDetails
+                key={`${comparePair.base}:${comparePair.target}`}
+                worktree={worktree}
+                base={comparePair.base}
+                target={comparePair.target}
+                openPath={compareOpenPath}
+                onClear={clearCompare}
+                onOpenInCompare={onOpenCompareView}
+                onOpenFile={onOpenCompareFile}
+              />
+            ) : selected ? (
               <CommitDetails
                 key={selected}
                 worktree={worktree}
@@ -252,7 +311,9 @@ export function GraphView() {
               <div className="m-auto flex max-w-52 flex-col items-center gap-2 px-6 text-center text-muted-foreground">
                 <GitCommitHorizontal className="size-7 stroke-[1.3] opacity-45" aria-hidden />
                 <p className="text-[13px] text-foreground/75">选择一个提交查看详情</p>
-                <p className="text-[11.5px] leading-relaxed">双击或按 Enter 打开该提交的完整 diff</p>
+                <p className="text-[11.5px] leading-relaxed">
+                  双击或按 Enter 打开完整 diff；按住 ⌘/Shift 点击两个提交可直接对比
+                </p>
               </div>
             )}
           </aside>

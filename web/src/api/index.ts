@@ -25,6 +25,7 @@ export type { CommitFile } from "@/generated/CommitFile";
 export type { CommitPatch } from "@/generated/CommitPatch";
 export type { CommitSummary } from "@/generated/CommitSummary";
 export type { Compare } from "@/generated/Compare";
+export type { CompareMode } from "@/generated/CompareMode";
 export type { Contributor } from "@/generated/Contributor";
 export type { Contributors } from "@/generated/Contributors";
 export type { DirEntry } from "@/generated/DirEntry";

@@ -10,6 +10,20 @@ use crate::{Result, gitcli};
 
 const ZERO_OID: &str = "0000000000000000000000000000000000000000";
 
+/// How two refs are compared:
+/// - `MergeBase`: PR-style three-dot (`merge-base..target`), showing only what `target` changed since forking from `base`.
+/// - `Direct`: exact two-dot tree diff (`base..target`), showing every difference between the two trees.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Default, serde::Deserialize, serde::Serialize, ts_rs::TS,
+)]
+#[ts(export)]
+#[serde(rename_all = "snake_case")]
+pub enum CompareMode {
+    #[default]
+    MergeBase,
+    Direct,
+}
+
 #[derive(Debug, Serialize, ts_rs::TS)]
 #[ts(export)]
 pub struct Compare {
@@ -17,12 +31,14 @@ pub struct Compare {
     pub base: String,
     /// The target ref being compared (defaults to `"HEAD"`).
     pub target: String,
-    /// Where `target` forked from `base`: the diff starts here.
+    /// Comparison mode used to produce `files`.
+    pub mode: CompareMode,
+    /// Where `target` forked from `base` (empty when comparing unrelated histories in `Direct` mode).
     pub merge_base: String,
     /// Commits on target not on base / on base not on target.
     pub ahead: u64,
     pub behind: u64,
-    /// `merge_base..target`, newest first (capped).
+    /// `merge_base..target` (or `base..target` in `Direct` mode), newest first (capped).
     pub commits: Vec<CommitSummary>,
     pub commits_truncated: bool,
     /// Changed files. With `with_uncommitted`, a `new_oid` of all zeros means
@@ -31,13 +47,13 @@ pub struct Compare {
     pub with_uncommitted: bool,
 }
 
-/// What `target` (default `HEAD`, and optionally its uncommitted work when
-/// comparing `HEAD`) changed since it forked from `base`.
+/// Compare `base` against `target` (default `HEAD`, optionally including uncommitted work).
 pub fn compare(
     root: &Path,
     base: &str,
     target: Option<&str>,
     with_uncommitted: bool,
+    mode: CompareMode,
 ) -> Result<Compare> {
     let base = check_ref(base)?;
     let target_ref = match target.map(str::trim).filter(|s| !s.is_empty()) {
@@ -45,9 +61,15 @@ pub fn compare(
         None => "HEAD",
     };
     let with_uncommitted = with_uncommitted && target_ref == "HEAD";
-    let merge_base = gitcli::run_string(root, &["merge-base", base, target_ref]).map_err(|_| {
-        Error::BadRequest(format!("{base} has no common history with {target_ref}"))
-    })?;
+    let merge_base = match gitcli::run_string(root, &["merge-base", base, target_ref]) {
+        Ok(mb) => mb,
+        Err(_) if mode == CompareMode::Direct => String::new(),
+        Err(_) => {
+            return Err(Error::BadRequest(format!(
+                "{base} has no common history with {target_ref}"
+            )));
+        }
+    };
     let counts = gitcli::run_string(
         root,
         &[
@@ -64,7 +86,12 @@ pub fn compare(
 
     const MAX_COMMITS: usize = 300;
     let fmt = format!("--format={SUMMARY_FMT}");
-    let range = format!("{merge_base}..{target_ref}");
+    let range_from = if mode == CompareMode::Direct || merge_base.is_empty() {
+        base
+    } else {
+        &merge_base
+    };
+    let range = format!("{range_from}..{target_ref}");
     let max = format!("--max-count={}", MAX_COMMITS + 1);
     let mut commits = parse_summaries(&gitcli::run_string(
         root,
@@ -81,8 +108,13 @@ pub fn compare(
     let commits_truncated = commits.len() > MAX_COMMITS;
     commits.truncate(MAX_COMMITS);
 
+    let diff_left = if mode == CompareMode::Direct {
+        base
+    } else {
+        &merge_base
+    };
     let mut files = if with_uncommitted {
-        // merge-base vs the working tree (tracked files), plus untracked ones
+        // diff_left vs the working tree (tracked files), plus untracked ones
         let combined = gitcli::run(
             root,
             &[
@@ -92,7 +124,7 @@ pub fn compare(
                 "-z",
                 "-M",
                 "--no-abbrev",
-                &merge_base,
+                diff_left,
                 "--",
             ],
         )?;
@@ -107,7 +139,7 @@ pub fn compare(
             let path = String::from_utf8_lossy(p).into_owned();
             if let Some(&idx) = by_path.get(&path) {
                 // Deleted in branch / staged deletion, then recreated untracked on disk:
-                // merge into one Modified entry (old_oid from merge-base, new_oid = ZERO_OID -> worktree).
+                // merge into one Modified entry (old_oid from diff_left, new_oid = ZERO_OID -> worktree).
                 files[idx].status = "M".into();
                 files[idx].new_oid = ZERO_OID.into();
                 files[idx].additions = None;
@@ -129,12 +161,13 @@ pub fn compare(
         }
         files
     } else {
-        changed_files(root, Some(&merge_base), target_ref)?
+        changed_files(root, Some(diff_left), target_ref)?
     };
     files.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(Compare {
         base: base.to_string(),
         target: target_ref.to_string(),
+        mode,
         merge_base,
         ahead,
         behind,
@@ -289,7 +322,7 @@ mod tests {
         // Recreate as untracked file on disk
         fs::write(root.join("a.txt"), "recreated\n").unwrap();
 
-        let cmp = compare(&root, "main", None, true).unwrap();
+        let cmp = compare(&root, "main", None, true, CompareMode::MergeBase).unwrap();
         let hits: Vec<&CommitFile> = cmp.files.iter().filter(|f| f.path == "a.txt").collect();
         assert_eq!(hits.len(), 1, "should not emit duplicate entries for a.txt");
         assert_eq!(hits[0].status, "M");
@@ -319,7 +352,7 @@ mod tests {
         // Uncommitted edit on feat-b must NOT leak when comparing main -> feat-a
         fs::write(root.join("dirty.txt"), "wip\n").unwrap();
 
-        let cmp = compare(&root, "main", Some("feat-a"), true).unwrap();
+        let cmp = compare(&root, "main", Some("feat-a"), true, CompareMode::MergeBase).unwrap();
         assert_eq!(cmp.target, "feat-a");
         assert!(!cmp.with_uncommitted);
         assert_eq!(cmp.commits.len(), 1);
@@ -330,6 +363,18 @@ mod tests {
                 .map(|f| f.path.as_str())
                 .collect::<Vec<_>>(),
             vec!["only-a.txt"]
+        );
+
+        // Direct two-dot tree compare between sibling branches includes differences from both sides
+        let direct = compare(&root, "feat-b", Some("feat-a"), false, CompareMode::Direct).unwrap();
+        assert_eq!(direct.mode, CompareMode::Direct);
+        assert_eq!(
+            direct
+                .files
+                .iter()
+                .map(|f| f.path.as_str())
+                .collect::<Vec<_>>(),
+            vec!["only-a.txt", "only-b.txt"]
         );
         let _ = fs::remove_dir_all(&root);
     }

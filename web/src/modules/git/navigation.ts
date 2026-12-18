@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { create } from "zustand";
 
-import { queries } from "@/api";
+import { type CompareMode, queries } from "@/api";
 import { useLocationParam, useNavigate } from "@/lib/state/location";
 import { useOpenFile } from "@/modules/files/navigation";
 import { useProjectEntry } from "@/modules/workbench/projects-store";
@@ -22,12 +22,15 @@ import { updateGitView } from "./git-view-store";
  * alone is the Git view's compare).
  */
 export function useDetailParams() {
+  const modeParam = useLocationParam("compareMode");
+  const compareMode: CompareMode = modeParam === "direct" ? "direct" : "merge_base";
   return {
     commit: useLocationParam("commit"),
     detailPath: useLocationParam("detailPath"),
     revision: useLocationParam("revision"),
     compare: useLocationParam("compare"),
     compareTo: useLocationParam("compareTo"),
+    compareMode,
     committedOnly: useLocationParam("committedOnly") === "1",
   };
 }
@@ -146,7 +149,33 @@ export function useCompareWith() {
   return useCallback(
     (ref: string) => {
       updateGitView(worktree, { main: "compare", sideTab: "repo" });
-      navigate({ compare: ref, compareTo: null, committedOnly: null, detailPath: null, commit: null }, "/git");
+      navigate(
+        { compare: ref, compareTo: null, compareMode: null, committedOnly: null, detailPath: null, commit: null },
+        "/git",
+      );
+    },
+    [navigate, worktree],
+  );
+}
+
+/** Compare two arbitrary refs/commits in the Git view's Compare tab. */
+export function useComparePair() {
+  const navigate = useNavigate();
+  const worktree = useOpenWorktree();
+  return useCallback(
+    (base: string, target: string, mode: CompareMode = "direct") => {
+      updateGitView(worktree, { main: "compare", sideTab: "repo" });
+      navigate(
+        {
+          compare: base,
+          compareTo: target,
+          compareMode: mode === "direct" ? "direct" : null,
+          committedOnly: "1",
+          detailPath: null,
+          commit: null,
+        },
+        "/git",
+      );
     },
     [navigate, worktree],
   );

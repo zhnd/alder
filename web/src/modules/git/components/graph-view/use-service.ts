@@ -1,9 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type PanelImperativeHandle, useDefaultLayout } from "react-resizable-panels";
 
 import { api, keys, type LogScope, queries } from "@/api";
+import { useNavigate } from "@/lib/state/location";
 import { layoutStorage, usePreferences } from "@/lib/state/preferences";
 import { useOpenWorktree } from "@/modules/workbench/worktree";
 
@@ -11,41 +12,102 @@ import { GRAPH_DATE_COL, GRAPH_ROW_HEIGHT } from "../../constants";
 import { parseLogQuery } from "../../git-links";
 import { updateGitView, useGitView } from "../../git-view-store";
 import { lanePositions } from "../../graph";
-import { useDetailParams, useGitActions } from "../../navigation";
+import { useComparePair, useDetailParams, useGitActions } from "../../navigation";
 import { useGraphRows } from "../../use-graph-rows";
 
 export function useService() {
   const worktree = useOpenWorktree();
   const actions = useGitActions();
+  const navigate = useNavigate();
+  const openComparePair = useComparePair();
   // the commit / file shown in the detail dialog, highlighted here
-  const { commit: openCommit, detailPath: openPath } = useDetailParams();
+  const {
+    commit: openCommit,
+    detailPath: openPath,
+    compare: openCompare,
+    compareTo: openCompareTo,
+  } = useDetailParams();
   // search (committed after typing pauses, see GraphSearch) and scope are kept
   // per worktree; the side bar sets the search too (a branch or an author)
   const query = useGitView(worktree, (s) => s.graphQuery);
   const scope = useGitView(worktree, (s) => s.logScope);
   // merges folded: only first parents, so each merge is one row and what it brought in stays out
   const firstParent = useGitView(worktree, (s) => s.firstParent === true);
-  const filter = useMemo(
-    () => (firstParent ? { ...parseLogQuery(query), first_parent: true } : parseLogQuery(query)),
-    [query, firstParent],
-  );
+  const includeStashes = useGitView(worktree, (s) => s.includeStashes === true);
+  const filter = useMemo(() => {
+    const f = parseLogQuery(query);
+    if (firstParent) f.first_parent = true;
+    if (scope === "all" && includeStashes) f.include_stashes = true;
+    return f;
+  }, [query, firstParent, scope, includeStashes]);
   const toggleFirstParent = () => updateGitView(worktree, { firstParent: !firstParent });
+  const toggleIncludeStashes = () => updateGitView(worktree, { includeStashes: !includeStashes });
   const { q, rows } = useGraphRows(worktree, scope, filter);
-  const listScopeKey = `${worktree}\n${scope}\n${query}\n${firstParent}`;
+  const listScopeKey = `${worktree}\n${scope}\n${query}\n${firstParent}\n${includeStashes}`;
   const [picked, setSelected] = useState<string | null>(openCommit);
+  const [compareSecond, setCompareSecond] = useState<string | null>(null);
   const [pickedFor, setPickedFor] = useState(listScopeKey);
   if (pickedFor !== listScopeKey) {
     setPickedFor(listScopeKey);
     setSelected(openCommit);
+    setCompareSecond(null);
   }
   useEffect(() => {
-    if (openCommit) setSelected(openCommit);
+    if (openCommit) {
+      setSelected(openCommit);
+      setCompareSecond(null);
+    }
   }, [openCommit]);
   // derive the effective selection immediately during render so the right panel never flashes empty for a frame
   const pickedIndex = picked ? rows.findIndex((r) => r.commit.sha === picked) : -1;
   const selected =
     picked && (pickedIndex >= 0 || (picked === openCommit && q.hasNextPage)) ? picked : (rows[0]?.commit.sha ?? null);
   const selectedIndex = selected ? rows.findIndex((r) => r.commit.sha === selected) : -1;
+
+  // Keep a ref to selected so onSelectRow has a stable identity and memoized CommitRows don't all re-render
+  const selectedRef = useRef<string | null>(selected);
+  selectedRef.current = selected;
+  const onSelectRow = useCallback((sha: string, multi: boolean) => {
+    const current = selectedRef.current;
+    if (multi && current && sha !== current) {
+      setCompareSecond((prev) => (prev === sha ? null : sha));
+    } else {
+      setCompareSecond(null);
+      setSelected(sha);
+    }
+  }, []);
+
+  const comparePair = useMemo(() => {
+    if (!selected || !compareSecond || selected === compareSecond) return null;
+    const aIdx = rows.findIndex((r) => r.commit.sha === selected);
+    const bIdx = rows.findIndex((r) => r.commit.sha === compareSecond);
+    if (aIdx < 0 || bIdx < 0) return null;
+    // rows are newest-first, so larger index = older commit (base)
+    return aIdx > bIdx ? { base: selected, target: compareSecond } : { base: compareSecond, target: selected };
+  }, [rows, selected, compareSecond]);
+
+  const compareOpenPath =
+    comparePair && openCompare === comparePair.base && openCompareTo === comparePair.target ? openPath : null;
+
+  const onOpenCompareFile = useCallback(
+    (path: string) => {
+      if (!comparePair) return;
+      navigate({
+        compare: comparePair.base,
+        compareTo: comparePair.target,
+        compareMode: "direct",
+        committedOnly: "1",
+        detailPath: path,
+        commit: null,
+      });
+    },
+    [comparePair, navigate],
+  );
+
+  const onOpenCompareView = useCallback(() => {
+    if (!comparePair) return;
+    openComparePair(comparePair.base, comparePair.target, "direct");
+  }, [comparePair, openComparePair]);
 
   const scroller = useRef<HTMLDivElement>(null);
   const virtual = useVirtualizer({
@@ -69,17 +131,59 @@ export function useService() {
   }, [selected, picked]);
 
   const select = (i: number) => {
-    const r = rows[Math.max(0, Math.min(rows.length - 1, i))];
+    const idx = Math.max(0, Math.min(rows.length - 1, i));
+    const r = rows[idx];
     if (!r) return;
     setSelected(r.commit.sha);
-    virtual.scrollToIndex(rows.indexOf(r), { align: "auto" });
+    virtual.scrollToIndex(idx, { align: "auto" });
+  };
+
+  const headIndex = useMemo(() => rows.findIndex((r) => r.isHead), [rows]);
+  const jumpToHead = () => {
+    if (headIndex < 0) return;
+    setCompareSecond(null);
+    const r = rows[headIndex];
+    if (!r) return;
+    setSelected(r.commit.sha);
+    virtual.scrollToIndex(headIndex, { align: "center" });
+    scroller.current?.focus();
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key === "ArrowDown") select(selectedIndex + 1);
-    else if (e.key === "ArrowUp") select(selectedIndex - 1);
-    else if (e.key === "Enter" && selected) actions.openCommit(selected);
-    else return;
+    if (e.key === "ArrowDown") {
+      setCompareSecond(null);
+      select(selectedIndex + 1);
+    } else if (e.key === "ArrowUp") {
+      setCompareSecond(null);
+      select(selectedIndex - 1);
+    } else if (e.key === "ArrowLeft" && selectedIndex >= 0) {
+      // step to the first parent commit in the loaded rows
+      const parentSha = rows[selectedIndex]?.commit.parents[0];
+      const idx = parentSha ? rows.findIndex((r) => r.commit.sha === parentSha) : -1;
+      if (idx >= 0) {
+        setCompareSecond(null);
+        select(idx);
+      } else return;
+    } else if (e.key === "ArrowRight" && selected && selectedIndex > 0) {
+      // step to the nearest child commit in the loaded rows
+      let childIdx = -1;
+      for (let i = selectedIndex - 1; i >= 0; i--) {
+        if (rows[i].commit.parents.includes(selected)) {
+          childIdx = i;
+          break;
+        }
+      }
+      if (childIdx >= 0) {
+        setCompareSecond(null);
+        select(childIdx);
+      } else return;
+    } else if (e.key === "Escape" && compareSecond) {
+      setCompareSecond(null);
+    } else if (e.key === "Enter") {
+      if (comparePair) onOpenCompareView();
+      else if (selected) actions.openCommit(selected);
+      else return;
+    } else return;
     e.preventDefault();
   };
 
@@ -123,6 +227,8 @@ export function useService() {
   return {
     firstParent,
     toggleFirstParent,
+    includeStashes,
+    toggleIncludeStashes,
     forkData,
     forkOn,
     dimmed,
@@ -144,7 +250,15 @@ export function useService() {
     q,
     rows,
     selected,
-    setSelected,
+    compareSecond,
+    comparePair,
+    compareOpenPath,
+    clearCompare: () => setCompareSecond(null),
+    onOpenCompareFile,
+    onOpenCompareView,
+    onSelectRow,
+    hasHead: headIndex >= 0,
+    jumpToHead,
     scroller,
     totalSize: virtual.getTotalSize(),
     visible,

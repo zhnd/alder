@@ -20,6 +20,8 @@ export type GitView = {
   forkPoint?: boolean;
   /** Follow first parents only (`git log --first-parent`): merged-in commits fold into their merge. On only when true. */
   firstParent?: boolean;
+  /** Include stashes when viewing all refs (`logScope === "all"`). On only when true. */
+  includeStashes?: boolean;
 };
 
 const INITIAL: GitView = { sideTab: "repo", main: "graph", graphQuery: "", logScope: "current", forkPoint: true };

@@ -79,7 +79,16 @@ function historyKey(route: string, params: Record<string, string>): string {
   // omit transient dialog parameters so back/forward returns to the view underneath
   const clean: Record<string, string> = {};
   for (const [k, v] of Object.entries(params)) {
-    if (k === "commit" || k === "detailPath" || k === "revision" || k === "compare" || k === "committedOnly") continue;
+    if (
+      k === "commit" ||
+      k === "detailPath" ||
+      k === "revision" ||
+      k === "compare" ||
+      k === "compareTo" ||
+      k === "compareMode" ||
+      k === "committedOnly"
+    )
+      continue;
     clean[k] = v;
   }
   return locationString(route, clean);

@@ -1,5 +1,6 @@
 // Query keys in one place, so the live updates invalidate exactly what changed.
 
+import type { CompareMode } from "@/generated/CompareMode";
 import type { LogFilter } from "@/generated/LogFilter";
 import type { LogScope } from "@/generated/LogScope";
 
@@ -18,8 +19,13 @@ export const keys = {
   lineChanges: (worktree: string, path: string) => ["lineChanges", worktree, path] as const,
   search: (worktree: string, q: string, o: SearchOptions) => ["search", worktree, q, o] as const,
   log: (worktree: string, scope: LogScope, filter: LogFilter = {}) => ["log", worktree, scope, filter] as const,
-  compare: (worktree: string, base: string, withUncommitted: boolean, target: string | null = null) =>
-    ["compare", worktree, base, withUncommitted, target] as const,
+  compare: (
+    worktree: string,
+    base: string,
+    withUncommitted: boolean,
+    target: string | null = null,
+    mode: CompareMode = "merge_base",
+  ) => ["compare", worktree, base, withUncommitted, target, mode] as const,
   forkPoint: (worktree: string, base: string) => ["forkPoint", worktree, base] as const,
   refs: (worktree: string, q: string) => ["refs", worktree, q] as const,
   repo: (worktree: string) => ["repo", worktree] as const,

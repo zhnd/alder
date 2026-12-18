@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
 import { type PanelImperativeHandle, useDefaultLayout } from "react-resizable-panels";
 
-import { api, keys, queries } from "@/api";
+import { api, type CompareMode, keys, queries } from "@/api";
 import { useNavigate } from "@/lib/state/location";
 import { layoutStorage } from "@/lib/state/preferences";
 import { isActiveComment, useComments } from "@/modules/changes/comments-store";
@@ -18,20 +18,37 @@ export function useService() {
   const actions = useGitActions();
   const navigate = useNavigate();
   const detail = useDetailParams();
-  // the base, optional target ref, and "committed only" live in the location (`compare`, `compareTo`, `committedOnly`)
-  const compare = { base: detail.compare, target: detail.compareTo, committedOnly: detail.committedOnly };
-  const onCompare = (c: { base: string | null; target: string | null; committedOnly: boolean }) =>
-    navigate({ compare: c.base, compareTo: c.target, committedOnly: c.committedOnly ? "1" : null });
+  // the base, optional target ref, compare mode, and "committed only" live in the location
+  const compare = {
+    base: detail.compare,
+    target: detail.compareTo,
+    mode: detail.compareMode,
+    committedOnly: detail.committedOnly,
+  };
+  const onCompare = (c: { base: string | null; target: string | null; mode: CompareMode; committedOnly: boolean }) =>
+    navigate({
+      compare: c.base,
+      compareTo: c.target,
+      compareMode: c.mode === "direct" ? "direct" : null,
+      committedOnly: c.committedOnly ? "1" : null,
+    });
   const selectedPath = detail.compare && !detail.commit ? detail.detailPath : null;
   const onOpenFile = (base: string, path: string) =>
-    navigate({ compare: base, compareTo: compare.target, detailPath: path, commit: null });
+    navigate({
+      compare: base,
+      compareTo: compare.target,
+      compareMode: compare.mode === "direct" ? "direct" : null,
+      detailPath: path,
+      commit: null,
+    });
   const repo = useQuery(queries.repo(worktree));
   const base = compare.base ?? repo.data?.default_base ?? null;
   const target = compare.target;
+  const mode = compare.mode;
   const withUncommitted = !compare.committedOnly && !target;
   const q = useQuery({
-    queryKey: keys.compare(worktree, base ?? "", withUncommitted, target),
-    queryFn: () => api.compare(worktree, base!, withUncommitted, target),
+    queryKey: keys.compare(worktree, base ?? "", withUncommitted, target, mode),
+    queryFn: () => api.compare(worktree, base!, withUncommitted, target, mode),
     enabled: !!base,
     retry: false,
   });
@@ -40,7 +57,12 @@ export function useService() {
   const { add, del } = diffStats(d?.files ?? []);
   const suggestions = [repo.data?.default_base].filter((x): x is string => !!x);
   const onBaseChange = (b: string) => onCompare({ ...compare, base: b });
-  const onTargetChange = (t: string | null) => onCompare({ base, target: t, committedOnly: t !== null });
+  const onTargetChange = (t: string | null) => onCompare({ ...compare, base, target: t, committedOnly: t !== null });
+  const onModeChange = (m: CompareMode) => onCompare({ ...compare, base, mode: m });
+  const onSwap = () => {
+    if (!base) return;
+    onCompare({ ...compare, base: target ?? "HEAD", target: base, committedOnly: true });
+  };
   const onWithUncommittedChange = (on: boolean) => onCompare({ ...compare, base, committedOnly: !on });
 
   const reviewedList = useReviewedPaths(worktree);
@@ -77,6 +99,7 @@ export function useService() {
     repoLoading: repo.isLoading,
     base,
     target,
+    mode,
     withUncommitted,
     error: q.error,
     d,
@@ -87,6 +110,8 @@ export function useService() {
     suggestions,
     onBaseChange,
     onTargetChange,
+    onModeChange,
+    onSwap,
     onWithUncommittedChange,
     reviewed,
     stale,
