@@ -30,11 +30,52 @@ export function useDetailParams() {
   };
 }
 
+export type OpenCommitOptions = {
+  /** Current worktree path for following file history across renames (defaults to `detailPath`). */
+  historyPath?: string;
+  /** Optional 1-based line number in `historyPath`, enabling the line-history filter inside CommitFileDiff. */
+  line?: number;
+};
+
+type CommitHistoryContextStore = {
+  context: { historyPath: string; line: number | null } | null;
+  set: (context: { historyPath: string; line: number | null } | null) => void;
+};
+
+/** Transient source-file context for `CommitFileDiff`'s collapsible file history sidebar. */
+export const useCommitHistoryContext = create<CommitHistoryContextStore>()((set) => ({
+  context: null,
+  set: (context) => set({ context }),
+}));
+
+type FileHistorySelection = {
+  worktree: string;
+  filePath: string;
+  sha: string;
+  entryPath: string;
+};
+
+type FileHistorySelectionStore = {
+  selection: FileHistorySelection | null;
+  set: (selection: FileHistorySelection | null) => void;
+};
+
+/** Active commit selected in `/git`'s inline File History view (left timeline + right diff). */
+export const useFileHistorySelection = create<FileHistorySelectionStore>()((set) => ({
+  selection: null,
+  set: (selection) => set({ selection }),
+}));
+
 /** Open a commit (or one of its files) in the dialog. */
 export function useOpenCommit() {
   const navigate = useNavigate();
   return useCallback(
-    (sha: string, detailPath: string | null = null) => navigate({ commit: sha, detailPath, revision: null }),
+    (sha: string, detailPath: string | null = null, options?: OpenCommitOptions) => {
+      useCommitHistoryContext
+        .getState()
+        .set(detailPath ? { historyPath: options?.historyPath ?? detailPath, line: options?.line ?? null } : null);
+      navigate({ commit: sha, detailPath, revision: null });
+    },
     [navigate],
   );
 }
@@ -51,7 +92,10 @@ export function useOpenRevision() {
 /** Close the dialog; the compare base (`compare`) stays, it belongs to the Git view. */
 export function useCloseDetail() {
   const navigate = useNavigate();
-  return useCallback(() => navigate({ commit: null, detailPath: null, revision: null }), [navigate]);
+  return useCallback(() => {
+    useCommitHistoryContext.getState().set(null);
+    navigate({ commit: null, detailPath: null, revision: null });
+  }, [navigate]);
 }
 
 type LineRangeStore = {
@@ -99,7 +143,7 @@ export function useCompareWith() {
   const worktree = useOpenWorktree();
   return useCallback(
     (ref: string) => {
-      updateGitView(worktree, { main: "compare" });
+      updateGitView(worktree, { main: "compare", sideTab: "repo" });
       navigate({ compare: ref, compareTo: null, committedOnly: null, detailPath: null, commit: null }, "/git");
     },
     [navigate, worktree],
@@ -109,7 +153,10 @@ export function useCompareWith() {
 /** Filter the Git view's graph by a branch or an author. */
 export function useShowInGraph() {
   const worktree = useOpenWorktree();
-  return useCallback((graphQuery: string) => updateGitView(worktree, { graphQuery, main: "graph" }), [worktree]);
+  return useCallback(
+    (graphQuery: string) => updateGitView(worktree, { graphQuery, main: "graph", sideTab: "repo" }),
+    [worktree],
+  );
 }
 
 /** The https URL of `origin`, for "open on GitHub / CNB" (null when it has none). */

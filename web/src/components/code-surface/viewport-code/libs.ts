@@ -1,5 +1,11 @@
 import type { LineSelection } from "./types";
 
+/** Exact CSS width for the line-number gutter, shared by `ViewportCode` and `EditableCodeView` so entering edit mode never shifts horizontally. */
+export function computeGutterWidth(digits: number, enableGutterUtility: boolean): string {
+  // pl-2 (8px) + optional comment button (16px + 4px margin) + digits + pr-3 (12px)
+  return `calc(${digits}ch + ${enableGutterUtility ? "40px" : "20px"})`;
+}
+
 /** Compute gutter digit width and stable horizontal `minWidth` for `ViewportCode`. */
 export function computeCodeMetrics(
   lineCount: number,

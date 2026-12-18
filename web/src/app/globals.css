@@ -526,14 +526,45 @@ html[data-platform="macos"] .title-bar {
   tab-size: var(--diffs-tab-size, 2);
 }
 
-.alder-code-surface [data-alder-blame]::after {
-  content: attr(data-alder-blame);
-  margin-left: 3em;
-  opacity: 0.45;
-  font-style: italic;
-  white-space: pre;
+/* Detached hover blame overlay positioned outside code rows so hover never reflows or repaints lines */
+@keyframes alder-blame-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 0.45;
+  }
+}
+.alder-blame-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 10;
   pointer-events: none;
   user-select: none;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--diffs-font-family);
+  font-size: var(--diffs-font-size);
+  font-style: italic;
+  font-feature-settings: var(--diffs-font-features);
+  color: var(--hl-fg, var(--foreground));
+  opacity: 0.45;
+  outline: none;
+  animation: alder-blame-fade-in 120ms ease-out;
+}
+.alder-blame-overlay[data-interactive="true"] {
+  pointer-events: auto;
+  cursor: default;
+}
+.alder-blame-overlay[data-interactive="true"]:hover {
+  opacity: 0.78;
 }
 
 .alder-code-chunk {

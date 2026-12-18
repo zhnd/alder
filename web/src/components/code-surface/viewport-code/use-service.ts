@@ -279,24 +279,37 @@ export function useService({
     [onCommentClick, selectLine, onCodeAreaClick],
   );
 
-  const lastHoveredLine = useRef<number>(-1);
+  const lastHoveredEl = useRef<HTMLElement | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset cached row element when switching files so reused DOM nodes re-trigger hover
+  useEffect(() => {
+    lastHoveredEl.current = null;
+  }, [path]);
+
   const onContainerMouseOver = useCallback(
     (e: ReactMouseEvent<HTMLDivElement>) => {
       if (!onLineEnter) return;
       const target = e.target as Element | null;
-      const lineEl = target?.closest<HTMLElement>("[data-line]");
-      if (!lineEl) return;
+      const rowEl = target?.closest<HTMLElement>(".alder-code-row");
+      const lineEl = rowEl?.querySelector<HTMLElement>("[data-line]") ?? target?.closest<HTMLElement>("[data-line]");
+      if (!lineEl) {
+        if (lastHoveredEl.current !== null) {
+          lastHoveredEl.current = null;
+          onLineLeave?.();
+        }
+        return;
+      }
+      if (lineEl === lastHoveredEl.current) return;
       const n = Number(lineEl.dataset.line);
-      if (n > 0 && n !== lastHoveredLine.current) {
-        lastHoveredLine.current = n;
+      if (n > 0) {
+        lastHoveredEl.current = lineEl;
         onLineEnter({ lineNumber: n, lineElement: lineEl });
       }
     },
-    [onLineEnter],
+    [onLineEnter, onLineLeave],
   );
 
   const onContainerMouseLeave = useCallback(() => {
-    lastHoveredLine.current = -1;
+    lastHoveredEl.current = null;
     onLineLeave?.();
   }, [onLineLeave]);
 

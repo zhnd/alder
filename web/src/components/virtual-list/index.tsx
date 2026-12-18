@@ -18,10 +18,17 @@ export function VirtualList<T>({
   estimateSize,
   renderItem,
   onEndReached,
+  scrollToKey,
   footer,
   className,
 }: VirtualListProps<T>) {
-  const { scroller, totalSize, measureElement, visible } = useService({ items, getKey, estimateSize, onEndReached });
+  const { scroller, totalSize, measureElement, visible } = useService({
+    items,
+    getKey,
+    estimateSize,
+    onEndReached,
+    scrollToKey,
+  });
 
   return (
     <div ref={scroller} className={cn("min-h-0 flex-1 overflow-y-auto", className)}>

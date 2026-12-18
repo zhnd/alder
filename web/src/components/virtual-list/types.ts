@@ -7,6 +7,8 @@ export type VirtualListProps<T> = {
   estimateSize: number;
   renderItem: (item: T) => ReactNode;
   onEndReached?: () => void;
+  /** Optional item key to scroll into view when it changes or first loads. */
+  scrollToKey?: string | null;
   footer?: ReactNode;
   className?: string;
 };

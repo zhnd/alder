@@ -2,6 +2,10 @@
 
 export type BlameCommit = { author: string, time: number, summary: string, 
 /**
+ * Path of the file at this commit (may differ from the current path after a rename).
+ */
+filename: string, 
+/**
  * All zeros: not committed yet.
  */
 uncommitted: boolean, };

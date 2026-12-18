@@ -8,9 +8,11 @@ import { cn } from "@/lib/utils";
 import { FindBar } from "../find-bar";
 import { SyntaxLine } from "../syntax-line";
 import { DIRECT_CHUNK_SIZE } from "../use-block-window";
+import { computeGutterWidth } from "./libs";
 import type { GutterDiffKind, ViewportCodeProps } from "./types";
 import { useService } from "./use-service";
 
+export { computeGutterWidth } from "./libs";
 export type { GutterDiffKind, LineSelection, ViewportCodeHandle, ViewportCodeProps } from "./types";
 
 type CodeRowProps = {
@@ -60,6 +62,7 @@ const CodeRow = memo(function CodeRow({
   measureRow,
   renderAnnotation,
 }: CodeRowProps) {
+  const gutterWidth = computeGutterWidth(digits, enableGutterUtility);
   const rowContent = (
     <div
       className="alder-code-row group/row flex items-stretch"
@@ -70,8 +73,8 @@ const CodeRow = memo(function CodeRow({
       <div
         data-column-number={lineNumber}
         data-gutter-diff={gutterDiff}
-        className="flex shrink-0 items-start justify-end pr-3 pl-2 text-right text-muted-foreground/60 select-none tabular-nums"
-        style={{ minWidth: `calc(${digits}ch + ${enableGutterUtility ? "2.4rem" : "1.5rem"})` }}
+        className="flex shrink-0 items-start justify-end pr-[12px] pl-[8px] text-right text-muted-foreground/60 select-none tabular-nums"
+        style={{ width: gutterWidth, minWidth: gutterWidth }}
       >
         <span className="flex items-center" style={{ height: `${lineHeight}px` }}>
           {enableGutterUtility && (
@@ -79,7 +82,7 @@ const CodeRow = memo(function CodeRow({
               type="button"
               data-comment-line={lineNumber}
               aria-label={`在第 ${lineNumber} 行添加评论`}
-              className="mr-1 flex size-4 items-center justify-center rounded bg-signal text-[13px] leading-none font-semibold text-signal-strong-foreground opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100"
+              className="mr-[4px] flex size-[16px] items-center justify-center rounded bg-signal text-[13px] leading-none font-semibold text-signal-strong-foreground opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100"
             >
               +
             </button>
@@ -96,7 +99,7 @@ const CodeRow = memo(function CodeRow({
       </div>
       <div
         data-line={lineNumber}
-        className={cn("min-w-0 flex-1 pr-5 pl-2", wrap ? "break-words whitespace-pre-wrap" : "whitespace-pre")}
+        className={cn("min-w-0 flex-1 pr-[20px] pl-[8px]", wrap ? "break-words whitespace-pre-wrap" : "whitespace-pre")}
       >
         <SyntaxLine text={text} runs={runs} searchMarks={searchMarks} currentSearch={currentSearch} />
       </div>
@@ -189,7 +192,7 @@ export function ViewportCode(props: ViewportCodeProps) {
         className="alder-code-surface min-h-0 min-w-0 flex-1 overflow-auto outline-none [overflow-anchor:none] focus-visible:outline-none"
       >
         <div
-          className="relative py-2"
+          className="relative py-[8px]"
           style={{
             height: directMode ? undefined : `${Math.max(totalSize, lineHeight) + 16}px`,
             minWidth: contentMinWidth,

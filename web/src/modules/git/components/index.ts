@@ -14,6 +14,7 @@ export { CompareFileDiff } from "./compare-file-diff";
 export { CompareView } from "./compare-view";
 export { DirLine } from "./dir-line";
 export { FileHistory } from "./file-history";
+export { FileHistoryView } from "./file-history-view";
 export { FileLine } from "./file-line";
 export { FileStats } from "./file-stats";
 export { FileViewToggle } from "./file-view-toggle";

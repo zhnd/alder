@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { computeCodeCommentRange, computeCodeMetrics, computeNextCodeSelection } from "./libs";
+import { computeCodeCommentRange, computeCodeMetrics, computeGutterWidth, computeNextCodeSelection } from "./libs";
 
 describe("viewport-code libs", () => {
+  it("computeGutterWidth returns exact pixel-aligned gutter width with and without utility button", () => {
+    assert.equal(computeGutterWidth(3, true), "calc(3ch + 40px)");
+    assert.equal(computeGutterWidth(4, false), "calc(4ch + 20px)");
+  });
+
   it("computeCodeMetrics enforces min 3 gutter digits and wraps cleanly", () => {
     assert.deepEqual(computeCodeMetrics(0, 80, false), { digits: 3, contentMinWidth: "max(100%, 93ch)" });
     assert.deepEqual(computeCodeMetrics(999, 80, false), { digits: 3, contentMinWidth: "max(100%, 93ch)" });

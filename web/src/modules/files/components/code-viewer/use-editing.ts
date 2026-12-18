@@ -11,34 +11,18 @@ import { draftKey, useDraftStore, useIsDirty } from "../../draft-store";
 import { useEditorStore } from "../../editor-store";
 import { AUTO_SAVE_DELAY_MS, saveDraft } from "../../save";
 import type { ViewerHandle } from "../../viewer";
+import { computeAlignedEditScrollTop } from "./libs";
 
 type ChangeEvent = EditorChangeEvent<EditorType, undefined, undefined>;
 type Editable = ChangeEvent["editor"];
 /** By hand (⌘S: asks before overwriting a file changed on disk), auto-save, or overwrite without asking. */
 type SaveMode = "manual" | "auto" | "force";
-
-/** Extract the 1-based line number from a plain click inside code content (ignoring gutters, links and annotations). */
-function clickedCodeLine(e: MouseEvent): number | null {
-  if (e.button !== 0 || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return null;
-  const sel = window.getSelection();
-  if (sel && !sel.isCollapsed) return null;
-  let line: number | null = null;
-  for (const node of e.composedPath()) {
-    if (!(node instanceof Element)) continue;
-    if (
-      node.matches(
-        "button, a, input, textarea, [data-column-number], [data-gutter-buffer], [data-line-annotation], [data-search-panel]",
-      )
-    ) {
-      return null;
-    }
-    if (line === null && node.hasAttribute("data-line")) {
-      const n = Number(node.getAttribute("data-line"));
-      if (Number.isInteger(n) && n > 0) line = n;
-    }
-  }
-  return line;
-}
+type ClickScrollAnchor = {
+  line: number;
+  scrollTop: number;
+  scrollLeft: number;
+  lineOffsetY: number | null;
+};
 
 /**
  * Editing the working copy's file: the code view becomes an editor on demand.
@@ -55,7 +39,8 @@ export function useEditing(
   dataUpdatedAt: number,
   working: boolean,
   handle: RefObject<ViewerHandle | null>,
-  scroller: HTMLElement | null,
+  viewportScroller: HTMLElement | null,
+  editScroller: HTMLElement | null,
   annotations?: LineAnnotation[],
   annotationSig = "",
 ) {
@@ -80,6 +65,15 @@ export function useEditing(
   const editActive = editable && editState.active;
   const editActiveRef = useRef(editActive);
   editActiveRef.current = editActive;
+
+  // Keep ViewportCode visible underneath until EditableCodeView has mounted its Shadow DOM
+  // and aligned its scroll position to the clicked line (zero blank flash, zero scroll jump).
+  const [readyState, setReadyState] = useState<{ key: string; ready: boolean }>({ key, ready: false });
+  if (readyState.key !== key || (!editActive && readyState.ready)) {
+    setReadyState({ key, ready: false });
+  }
+  const editorReady = editActive && readyState.key === key && readyState.ready;
+
   const activateEdit = useCallback(() => {
     setEditState((prev) => (prev.key === key && prev.active ? prev : { key, active: true }));
   }, [key]);
@@ -91,6 +85,7 @@ export function useEditing(
   annotationsRef.current = annotations;
   const lastSig = useRef(`${path}:${annotationSig}`);
   const pendingFocusLine = useRef<number | null>(null);
+  const pendingAnchor = useRef<ClickScrollAnchor | null>(null);
   /** The disk text the shown item was read from: where the next edits start. */
   const loaded = useRef("");
   const editor = useRef<Editable | null>(null);
@@ -166,49 +161,81 @@ export function useEditing(
     show(draft?.text ?? data.content, dataUpdatedAt, shouldEdit);
   }, [data, dataUpdatedAt, key, path, handle, show, editable]);
 
-  // Seamless click-to-edit: clicking a code line activates CodeEditor and moves the caret there
+  // Once the lazily activated editor mounts its contenteditable surface, align its
+  // scroll position to the clicked line's exact viewport offset (no jump) and reveal it.
   useEffect(() => {
-    if (!editable || editActive || !scroller) return;
-    const onClick = (e: MouseEvent) => {
-      const line = clickedCodeLine(e);
-      if (line === null) return;
-      pendingFocusLine.current = line;
-      activateEdit();
-    };
-    scroller.addEventListener("click", onClick);
-    return () => scroller.removeEventListener("click", onClick);
-  }, [editable, editActive, scroller, activateEdit]);
-
-  // Once the lazily activated editor mounts its contenteditable surface, focus the clicked line
-  useEffect(() => {
-    const line = pendingFocusLine.current;
-    if (!item?.edit || line === null || !scroller) return;
+    if (!editActive || !item?.edit || !editScroller) return;
     let tries = 0;
     let focusTimer = 0;
+    let appliedInitialScroll = false;
+
+    const markReady = () => {
+      setReadyState((prev) => (prev.key === key && prev.ready ? prev : { key, ready: true }));
+    };
+
     const attempt = () => {
       const ed = handle.current?.getEditor(path);
-      const editableRoot = scroller
-        .querySelector("diffs-container")
-        ?.shadowRoot?.querySelector('[contenteditable="true"]');
-      if (ed && editableRoot) {
-        if (line > 1) {
-          handle.current?.scrollTo({ type: "line", id: path, lineNumber: line, align: "center" });
-        }
-        ed.focus({ lineNumber: line });
-        if (scroller.contains(document.activeElement)) {
-          pendingFocusLine.current = null;
+      const shadowRoot = editScroller.querySelector("diffs-container")?.shadowRoot;
+      const editableRoot = shadowRoot?.querySelector('[contenteditable="true"]');
+      const anchor = pendingAnchor.current;
+      const focusLine = pendingFocusLine.current;
+
+      if (ed && editableRoot && shadowRoot) {
+        if (anchor) {
+          if (!appliedInitialScroll) {
+            editScroller.scrollTop = anchor.scrollTop;
+            editScroller.scrollLeft = anchor.scrollLeft;
+            appliedInitialScroll = true;
+          }
+          const editLineEl = shadowRoot.querySelector<HTMLElement>(`[data-line="${anchor.line}"]`);
+          if (editLineEl || tries >= 25) {
+            const actualOffsetY = editLineEl
+              ? editLineEl.getBoundingClientRect().top - editScroller.getBoundingClientRect().top
+              : null;
+            const targetTop = computeAlignedEditScrollTop(
+              editScroller.scrollTop,
+              anchor.scrollTop,
+              actualOffsetY,
+              anchor.lineOffsetY,
+            );
+            editScroller.scrollTop = targetTop;
+            editScroller.scrollLeft = anchor.scrollLeft;
+            ed.focus({ lineNumber: anchor.line });
+            // Re-assert exact scroll position in case focusing contenteditable nudged scroll
+            editScroller.scrollTop = targetTop;
+            editScroller.scrollLeft = anchor.scrollLeft;
+            pendingAnchor.current = null;
+            pendingFocusLine.current = null;
+            markReady();
+            return;
+          }
+        } else if (focusLine !== null) {
+          if (focusLine > 1) {
+            handle.current?.scrollTo({ type: "line", id: path, lineNumber: focusLine, align: "center" });
+          }
+          ed.focus({ lineNumber: focusLine });
+          if (editScroller.contains(document.activeElement) || tries >= 40) {
+            pendingFocusLine.current = null;
+            markReady();
+            return;
+          }
+        } else {
+          markReady();
           return;
         }
       }
+
       if (++tries >= 60) {
+        pendingAnchor.current = null;
         pendingFocusLine.current = null;
+        markReady();
         return;
       }
       focusTimer = window.setTimeout(attempt, 16);
     };
     focusTimer = window.setTimeout(attempt, 0);
     return () => window.clearTimeout(focusTimer);
-  }, [item, path, handle, scroller]);
+  }, [editActive, item, key, path, handle, editScroller]);
 
   const save = useCallback(
     async (mode: SaveMode = "manual") => {
@@ -259,46 +286,47 @@ export function useEditing(
     useDraftStore.getState().setActive(active);
     const focusLine = (lineNumber: number) => {
       const ed = handle.current?.getEditor(path);
-      const editableRoot = scroller
+      const editableRoot = editScroller
         ?.querySelector("diffs-container")
         ?.shadowRoot?.querySelector('[contenteditable="true"]');
       if (!ed || !editableRoot) {
+        pendingAnchor.current = null;
         pendingFocusLine.current = lineNumber;
         activateEdit();
         return false;
       }
       pendingFocusLine.current = null;
       ed.focus({ lineNumber });
-      return scroller ? scroller.contains(document.activeElement) : true;
+      return editScroller ? editScroller.contains(document.activeElement) : true;
     };
     if (window.__alderE2EHeadless) window.__alderFocusEditor = focusLine;
     return () => {
       if (useDraftStore.getState().active === active) useDraftStore.getState().setActive(null);
       if (window.__alderFocusEditor === focusLine) delete window.__alderFocusEditor;
     };
-  }, [editable, key, path, handle, scroller, save, activateEdit]);
+  }, [editable, key, path, handle, editScroller, save, activateEdit]);
 
   // auto-save "focus": when the focus leaves the editor (another view, the tree, another app)
   useEffect(() => {
-    if (!editable || autoSave !== "focus" || !scroller) return;
+    if (!editable || autoSave !== "focus" || !editScroller) return;
     const onFocusOut = (e: FocusEvent) => {
-      if (!(e.relatedTarget instanceof Node && scroller.contains(e.relatedTarget))) void save("auto");
+      if (!(e.relatedTarget instanceof Node && editScroller.contains(e.relatedTarget))) void save("auto");
     };
-    scroller.addEventListener("focusout", onFocusOut);
-    return () => scroller.removeEventListener("focusout", onFocusOut);
-  }, [editable, autoSave, scroller, save]);
+    editScroller.addEventListener("focusout", onFocusOut);
+    return () => editScroller.removeEventListener("focusout", onFocusOut);
+  }, [editable, autoSave, editScroller, save]);
 
   // a file just created: put the caret in it once its editor is attached.
   // Until the focus is really in the code view: the file tree takes it back
   // to the new row as its name field goes away.
   useEffect(() => {
-    if (!item?.edit || !scroller || useDraftStore.getState().focusNext !== key) return;
+    if (!item?.edit || !editScroller || useDraftStore.getState().focusNext !== key) return;
     // timers, not animation frames: WebKit runs none while the window is covered
     let tries = 0;
     let focusTimer = 0;
     const attempt = () => {
       handle.current?.getEditor(path)?.focus({ lineNumber: 1 });
-      if (scroller.contains(document.activeElement) || ++tries >= 60) {
+      if (editScroller.contains(document.activeElement) || ++tries >= 60) {
         useDraftStore.setState({ focusNext: null });
         return;
       }
@@ -306,7 +334,7 @@ export function useEditing(
     };
     focusTimer = window.setTimeout(attempt, 0);
     return () => window.clearTimeout(focusTimer);
-  }, [item, key, path, handle, scroller]);
+  }, [item, key, path, handle, editScroller]);
 
   // leaving with unsaved edits: flush latest text into the persisted draft, and auto-save if enabled
   useEffect(
@@ -314,6 +342,7 @@ export function useEditing(
       window.clearTimeout(timer.current);
       window.clearTimeout(draftSyncTimer.current);
       pendingFocusLine.current = null;
+      pendingAnchor.current = null;
       const store = useDraftStore.getState();
       const ed = editor.current ?? handle.current?.getEditor(path);
       const draft = store.drafts[key];
@@ -368,10 +397,24 @@ export function useEditing(
     (lineNumber: number) => {
       if (!editable) return;
       pendingFocusLine.current = lineNumber;
+      if (viewportScroller) {
+        const lineEl = viewportScroller.querySelector<HTMLElement>(`[data-line="${lineNumber}"]`);
+        const lineOffsetY = lineEl
+          ? lineEl.getBoundingClientRect().top - viewportScroller.getBoundingClientRect().top
+          : null;
+        pendingAnchor.current = {
+          line: lineNumber,
+          scrollTop: viewportScroller.scrollTop,
+          scrollLeft: viewportScroller.scrollLeft,
+          lineOffsetY,
+        };
+      } else {
+        pendingAnchor.current = null;
+      }
       activateEdit();
     },
-    [editable, activateEdit],
+    [editable, viewportScroller, activateEdit],
   );
 
-  return { item, editActive, startEditAt, onItemEditChange, dirty, changedOnDisk, save, discard };
+  return { item, editActive, editorReady, startEditAt, onItemEditChange, dirty, changedOnDisk, save, discard };
 }

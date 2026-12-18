@@ -5,7 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { api, type FileContent, keys, queries } from "@/api";
 import type { ViewportCodeHandle } from "@/components/code-surface/viewport-code";
 import { hasModalDialog } from "@/lib/dialog";
-import { useCodeThemeType } from "@/lib/highlight";
+import { codeOptions, useCodeThemeType } from "@/lib/highlight";
 import { useCodeLineHeight, usePreferences } from "@/lib/state/preferences";
 import { useOpenFileComment, useSourceComments } from "@/modules/changes/use-review-comments";
 import { useIsGit } from "@/modules/workbench/worktree";
@@ -13,13 +13,15 @@ import { useIsGit } from "@/modules/workbench/worktree";
 import { useFindReferences, useGoToDefinition } from "../../definition";
 import { unrenderable } from "../../libs";
 import { useFindShortcut, type ViewerHandle } from "../../viewer";
-import { blameText, gutterDiffCss, gutterDiffMap, gutterDiffStops } from "./libs";
+import type { LineBlameHandle, LineBlameTarget } from "../line-blame-overlay";
+import { buildEditSurfaceCss, gutterDiffCss, gutterDiffMap, gutterDiffStops } from "./libs";
 import type { Props } from "./types";
 import { useEditing } from "./use-editing";
 
 export function useService({ worktree, path, lines = null, onSelectLines, source }: Props) {
   const handle = useRef<ViewerHandle | null>(null);
   const viewportHandle = useRef<ViewportCodeHandle | null>(null);
+  const blameRef = useRef<LineBlameHandle | null>(null);
   const goToDefinition = useGoToDefinition(worktree);
   const findReferences = useFindReferences(worktree);
   // blame and "source / changes" only make sense for the working copy of a repository
@@ -27,8 +29,16 @@ export function useService({ worktree, path, lines = null, onSelectLines, source
   const blame = usePreferences((s) => s.blame);
   const wrap = usePreferences((s) => s.wrap);
   const blameOn = blame && !source && git;
-  const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
-  const { onLineEnter, onLineLeave } = useLineBlame(worktree, path, !source && !blameOn && git, scroller);
+  const lineBlameOn = !source && !blameOn && git;
+  const [viewportScroller, setViewportScroller] = useState<HTMLDivElement | null>(null);
+  const [editScroller, setEditScroller] = useState<HTMLDivElement | null>(null);
+  const [overlayHost, setOverlayHost] = useState<HTMLDivElement | null>(null);
+  const onLineEnter = useCallback((target: LineBlameTarget) => {
+    blameRef.current?.enter(target);
+  }, []);
+  const onLineLeave = useCallback(() => {
+    blameRef.current?.leave();
+  }, []);
   const q = useQuery({
     queryKey: source?.queryKey ?? keys.file(worktree, path),
     queryFn: (): Promise<FileContent | null> => (source ? source.load() : api.file(worktree, path)),
@@ -103,20 +113,23 @@ export function useService({ worktree, path, lines = null, onSelectLines, source
   }, [loading, renderedContent]);
   const showLoadingOverlay = loading && (!renderedContent || slowLoading);
 
-  const { item, editActive, startEditAt, onItemEditChange, dirty, changedOnDisk, save, discard } = useEditing(
-    worktree,
-    path,
-    q.data,
-    q.dataUpdatedAt,
-    !source,
-    handle,
-    scroller,
-    canComment ? sourceComments.annotations : undefined,
-    canComment ? sourceComments.signature : "",
-  );
+  const { item, editActive, editorReady, startEditAt, onItemEditChange, dirty, changedOnDisk, save, discard } =
+    useEditing(
+      worktree,
+      path,
+      q.data,
+      q.dataUpdatedAt,
+      !source,
+      handle,
+      viewportScroller,
+      editScroller,
+      canComment ? sourceComments.annotations : undefined,
+      canComment ? sourceComments.signature : "",
+    );
   const items = useMemo(() => (item ? [item] : []), [item]);
+  const scroller = editActive && editorReady ? editScroller : viewportScroller;
 
-  useFindShortcut(editActive ? handle : viewportHandle, scroller);
+  useFindShortcut(editActive && editorReady ? handle : viewportHandle, scroller);
 
   // F7 / Shift+F7: step through Git diff hunks directly inside Files source view
   useEffect(() => {
@@ -194,43 +207,57 @@ export function useService({ worktree, path, lines = null, onSelectLines, source
     if (lastRenderedTarget.current === target) return;
     lastRenderedTarget.current = target;
     userPick.current = null;
-    if (!lines && scroller) {
-      scroller.scrollTop = 0;
-      scroller.scrollLeft = 0;
+    if (!lines && viewportScroller) {
+      viewportScroller.scrollTop = 0;
+      viewportScroller.scrollLeft = 0;
     }
-  }, [worktree, renderedPath, scroller, lines]);
+  }, [worktree, renderedPath, viewportScroller, lines]);
 
+  const lastScrolledLines = useRef<string | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: the range's numbers, not the object the URL parse makes each render
   useEffect(() => {
-    if (editActive) {
+    const linesKey = lines ? `${path}:${lines.start}-${lines.end}` : null;
+    if (editActive && editorReady) {
       const h = handle.current;
       if (!h || !items.length) return;
       if (!lines) {
+        lastScrolledLines.current = null;
         h.clearSelectedLines();
         return;
       }
-      if (userPick.current === `${lines.start}-${lines.end}`) return;
-      const raf = requestAnimationFrame(() => {
+      const alreadyScrolled =
+        lastScrolledLines.current === linesKey || userPick.current === `${lines.start}-${lines.end}`;
+      lastScrolledLines.current = linesKey;
+      const t = window.setTimeout(() => {
         h.setSelectedLines({ id: path, range: lines });
-        h.scrollTo({ type: "line", id: path, lineNumber: lines.start, align: "center" });
-      });
-      return () => cancelAnimationFrame(raf);
+        if (!alreadyScrolled) {
+          h.scrollTo({ type: "line", id: path, lineNumber: lines.start, align: "center" });
+        }
+      }, 0);
+      return () => window.clearTimeout(t);
     }
+    if (editActive) return;
     const vh = viewportHandle.current;
     if (!vh || fileContent === null) return;
     if (!lines) {
+      lastScrolledLines.current = null;
       vh.clearSelectedLines();
       return;
     }
-    if (userPick.current === `${lines.start}-${lines.end}`) return;
+    if (userPick.current === `${lines.start}-${lines.end}` || lastScrolledLines.current === linesKey) return;
+    lastScrolledLines.current = linesKey;
     const t = window.setTimeout(() => {
       vh.scrollToLine(lines.start, "center");
     }, 0);
     return () => window.clearTimeout(t);
-  }, [path, lines?.start, lines?.end, items, editActive, fileContent]);
+  }, [path, lines?.start, lines?.end, items, editActive, editorReady, fileContent]);
 
   const reason = q.data ? unrenderable(q.data) : null;
   const lineCount = q.data?.kind === "text" ? q.data.content.split("\n").length : null;
+  const editCss = useMemo(
+    () => buildEditSurfaceCss(codeOptions.unsafeCSS, lineCount ?? 1, canComment, gutterCss),
+    [lineCount, canComment, gutterCss],
+  );
 
   const lineHeight = useCodeLineHeight();
   const themeType = useCodeThemeType();
@@ -239,20 +266,26 @@ export function useService({ worktree, path, lines = null, onSelectLines, source
     themeType,
     handle,
     viewportHandle,
+    blameRef,
     editActive,
+    editorReady,
     startEditAt,
     goToDefinition,
     findReferences,
     onViewportTokenClick,
-    gutterCss,
+    editCss,
     gutterDiff,
     annotatedLines,
     onLineEnter,
     onLineLeave,
     wrap,
     blameOn,
+    lineBlameOn,
     scroller,
-    setScroller,
+    setViewportScroller,
+    setEditScroller,
+    overlayHost,
+    setOverlayHost,
     q,
     items,
     onLineSelected,
@@ -274,63 +307,4 @@ export function useService({ worktree, path, lines = null, onSelectLines, source
     onGutterUtilityClick,
     onAddFileComment: () => openFileComment(path),
   };
-}
-
-/**
- * The hovered line's blame at the end of the line (GitLens). The file's blame
- * is read on the first hover (and shared with the blame gutter); the text is
- * put on the line element itself, so a pointer move re-renders nothing.
- * Scrolling clears it: the virtual list reuses line elements for other lines.
- */
-function useLineBlame(worktree: string, path: string, enabled: boolean, scroller: HTMLElement | null) {
-  const [wanted, setWanted] = useState<string | null>(null);
-  const timeFormat = usePreferences((s) => s.timeFormat);
-  const q = useQuery({
-    queryKey: keys.blame(worktree, path),
-    queryFn: () => api.blame(worktree, path),
-    retry: false,
-    staleTime: 60_000,
-    enabled: enabled && wanted === path,
-  });
-  const hovered = useRef<{ el: HTMLElement; line: number } | null>(null);
-
-  const clear = useCallback(() => {
-    hovered.current?.el.removeAttribute("data-alder-blame");
-  }, []);
-  const show = useCallback(() => {
-    const h = hovered.current;
-    const text = h && q.data ? blameText(q.data, h.line, timeFormat) : null;
-    if (h && text) h.el.setAttribute("data-alder-blame", text);
-  }, [q.data, timeFormat]);
-
-  // the blame arrived (or changed with the file) while a line is hovered
-  useEffect(() => {
-    clear();
-    show();
-  }, [clear, show]);
-
-  useEffect(() => {
-    if (!scroller) return;
-    scroller.addEventListener("scroll", clear, { passive: true });
-    return () => scroller.removeEventListener("scroll", clear);
-  }, [scroller, clear]);
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: clear hovered element reference when switching files
-  useEffect(() => {
-    clear();
-    hovered.current = null;
-  }, [path, clear]);
-
-  const onLineEnter = ({ lineNumber, lineElement }: { lineNumber: number; lineElement: HTMLElement }) => {
-    if (!enabled) return;
-    if (wanted !== path) setWanted(path);
-    clear();
-    hovered.current = { el: lineElement, line: lineNumber };
-    show();
-  };
-  const onLineLeave = () => {
-    clear();
-    hovered.current = null;
-  };
-  return { onLineEnter, onLineLeave };
 }

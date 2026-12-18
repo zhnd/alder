@@ -32,12 +32,7 @@ export function GitDetailDialog() {
       >
         <DialogTitle className="sr-only">{commit ? "提交详情" : revision ? "历史版本" : "对比文件"}</DialogTitle>
         {!worktree ? null : commit && detailPath ? (
-          <CommitFileDiff
-            key={`${worktree}:${commit}:${detailPath}`}
-            worktree={worktree}
-            sha={commit}
-            path={detailPath}
-          />
+          <CommitFileDiff key={worktree} worktree={worktree} sha={commit} path={detailPath} />
         ) : commit ? (
           <CommitView key={`${worktree}:${commit}`} worktree={worktree} sha={commit} focusPath={detailPath} />
         ) : revision && detailPath ? (

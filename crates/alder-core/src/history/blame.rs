@@ -14,6 +14,8 @@ pub struct BlameCommit {
     pub author: String,
     pub time: i64,
     pub summary: String,
+    /// Path of the file at this commit (may differ from the current path after a rename).
+    pub filename: String,
     /// All zeros: not committed yet.
     pub uncommitted: bool,
 }
@@ -60,6 +62,7 @@ fn parse_blame(out: &str) -> Blame {
         author: String::new(),
         time: 0,
         summary: String::new(),
+        filename: String::new(),
         uncommitted: false,
     };
 
@@ -78,6 +81,7 @@ fn parse_blame(out: &str) -> Blame {
                                     author: String::new(),
                                     time: 0,
                                     summary: String::new(),
+                                    filename: String::new(),
                                     uncommitted: false,
                                 },
                             )
@@ -103,6 +107,8 @@ fn parse_blame(out: &str) -> Blame {
             pending.time = v.parse().unwrap_or(0);
         } else if let Some(v) = line.strip_prefix("summary ") {
             pending.summary = v.to_string();
+        } else if let Some(v) = line.strip_prefix("filename ") {
+            pending.filename = v.to_string();
         }
     }
     Blame { commits, ranges }
@@ -117,12 +123,14 @@ mod tests {
         let sha = "a".repeat(40);
         let other = "b".repeat(40);
         let out = format!(
-            "{sha} 1 1 2\nauthor Ann\nauthor-time 10\nsummary first\nfilename f\n\tline1\n{sha} 2 2\n\tline2\n{other} 3 3 1\nauthor Bob\nauthor-time 20\nsummary second\nfilename f\n\tline3\n"
+            "{sha} 1 1 2\nauthor Ann\nauthor-time 10\nsummary first\nfilename old/f\n\tline1\n{sha} 2 2\n\tline2\n{other} 3 3 1\nauthor Bob\nauthor-time 20\nsummary second\nfilename f\n\tline3\n"
         );
         let b = parse_blame(&out);
         assert_eq!(b.ranges, vec![(1, 2, sha.clone()), (3, 1, other.clone())]);
         assert_eq!(b.commits[&sha].author, "Ann");
+        assert_eq!(b.commits[&sha].filename, "old/f");
         assert_eq!(b.commits[&other].summary, "second");
+        assert_eq!(b.commits[&other].filename, "f");
     }
 
     #[test]

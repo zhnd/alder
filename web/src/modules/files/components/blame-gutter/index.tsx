@@ -39,7 +39,7 @@ export function BlameGutter(props: Props) {
               key={`${b.start}:${b.sha}`}
               type="button"
               disabled={b.c.uncommitted}
-              onClick={() => onOpen(b.sha, path)}
+              onClick={() => onOpen(b.sha, b.c.filename || path, { historyPath: path, line: b.start })}
               title={
                 b.c.uncommitted
                   ? "尚未提交的改动"

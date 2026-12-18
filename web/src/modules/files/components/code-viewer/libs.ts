@@ -1,15 +1,5 @@
-import type { Blame } from "@/api";
 import type { GutterDiffKind } from "@/components/code-surface/viewport-code";
-import { formatTime, type TimeFormat } from "@/lib/time";
-
-/** What the end of a line says about its last change: who, when and the commit's summary. */
-export function blameText(blame: Blame, line: number, format: TimeFormat): string | null {
-  const hit = blame.ranges.find(([start, count]) => line >= start && line < start + count);
-  const info = hit && blame.commits[hit[2]];
-  if (!info) return null;
-  if (info.uncommitted) return "尚未提交的改动";
-  return `${info.author}，${formatTime(info.time, format)} · ${info.summary}`;
-}
+import { computeGutterWidth } from "@/components/code-surface/viewport-code/libs";
 
 const MAX_GUTTER_LINES = 10_000;
 
@@ -90,4 +80,52 @@ export function gutterDiffMap(
 export function gutterDiffStops(blocks: readonly [number, number, number, number][] | undefined): number[] {
   if (!blocks || blocks.length === 0) return [];
   return blocks.map(([, , n0, n1]) => (n1 > n0 ? n0 + 1 : Math.max(1, n0)));
+}
+
+/**
+ * Compute the scrollTop for `EditableCodeView` so a clicked line stays at the exact
+ * same vertical offset inside the viewport as it had in `ViewportCode` (zero scroll jump).
+ * Preserves `scrollTop = 0` when the user was already at the top of the file.
+ */
+export function computeAlignedEditScrollTop(
+  currentScrollTop: number,
+  savedScrollTop: number,
+  actualLineOffsetY: number | null,
+  savedLineOffsetY: number | null,
+): number {
+  if (savedScrollTop <= 0) return 0;
+  if (actualLineOffsetY === null || savedLineOffsetY === null) return Math.max(0, savedScrollTop);
+  return Math.max(0, Math.round(currentScrollTop + (actualLineOffsetY - savedLineOffsetY)));
+}
+
+/**
+ * Align `EditableCodeView` (`@pierre/diffs` Shadow DOM) padding and gutter metrics
+ * identically to `ViewportCode` so entering edit mode causes zero horizontal or vertical shift.
+ */
+export function buildEditSurfaceCss(
+  baseCss: string,
+  lineCount: number,
+  canComment: boolean,
+  gutterCss: string,
+): string {
+  const digits = Math.max(3, String(Math.max(1, lineCount)).length);
+  const gutterWidth = computeGutterWidth(digits, canComment);
+  const alignmentCss = `
+[data-code] {
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+[data-gutter] [data-column-number],
+[data-gutter] [data-gutter-buffer] {
+  box-sizing: border-box;
+  min-width: ${gutterWidth};
+  padding-left: 8px;
+  padding-right: 12px;
+  border-right: 0;
+}
+[data-line] {
+  padding-left: 8px;
+  padding-right: 20px;
+}`;
+  return gutterCss ? `${baseCss}\n${alignmentCss}\n${gutterCss}` : `${baseCss}\n${alignmentCss}`;
 }
