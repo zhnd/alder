@@ -80,7 +80,7 @@ export function useService({ worktree, path, revision = null, lines = null, onSe
     queryKey: effectiveSource?.queryKey ?? keys.file(worktree, effectivePath),
     queryFn: (): Promise<FileContent | null> =>
       effectiveSource ? effectiveSource.load() : api.file(worktree, effectivePath),
-    gcTime: 60_000,
+    gcTime: 20_000,
   });
 
   // Git gutter diff indicators for working-tree files that have changes against HEAD;

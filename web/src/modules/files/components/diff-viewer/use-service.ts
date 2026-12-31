@@ -47,7 +47,7 @@ export function useService({ worktree, path, oldPath, source, dialog, comments, 
   const q = useQuery({
     queryKey: source?.queryKey ?? keys.diff(worktree, path),
     queryFn: () => (source ? source.load() : api.diff(worktree, path, oldPath)),
-    gcTime: 60_000,
+    gcTime: 20_000,
   });
 
   // The diff settings change the diff, so they are part of its cache keys.

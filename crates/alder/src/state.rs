@@ -22,8 +22,18 @@ use crate::error::{CommandError, CommandResult};
 
 /// How long a save waits for more saves before the files are written.
 const WRITE_DELAY: Duration = Duration::from_millis(300);
-/// Maximum revision snapshots kept per store for 3-way multi-window merges.
+/// Maximum revision snapshots kept per shared store for 3-way multi-window merges.
 const MAX_HISTORY: usize = 32;
+
+/// Only stores shared across windows need multi-revision merge history; window-local
+/// and potentially large stores (such as `drafts`) keep only their latest snapshot.
+fn max_history_for(name: &str) -> usize {
+    match name {
+        "preferences" | "projects" | "project-tabs" | "worktree-tabs" | "changes-reviewed"
+        | "changes-comments" => MAX_HISTORY,
+        _ => 1,
+    }
+}
 
 #[derive(Debug, Clone, Serialize, ts_rs::TS)]
 #[ts(export)]
@@ -208,7 +218,8 @@ impl StateFiles {
             record
                 .history
                 .push_back((record.rev, source.map(str::to_owned), final_val));
-            while record.history.len() > MAX_HISTORY {
+            let limit = max_history_for(&name);
+            while record.history.len() > limit {
                 record.history.pop_front();
             }
             StateSetResult {

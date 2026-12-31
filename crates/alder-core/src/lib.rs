@@ -581,8 +581,11 @@ impl Alder {
     }
 
     /// Start (or join) the fs watch for a root. Keep the `Arc` alive for as
-    /// long as you want events.
+    /// long as you want events. Also prunes idle `gix` repository handles whose
+    /// watches have already ended so switching across many repositories never
+    /// accumulates pack caches indefinitely.
     pub fn watch(&self, root: &Path) -> Result<Arc<Watch>> {
+        self.prune_idle_repos(Some(root));
         if let Some(w) = self.watches.get(root) {
             return Ok(w);
         }
@@ -604,6 +607,12 @@ impl Alder {
             .filter(|c| c != &git_dir);
         self.watches
             .acquire(root, Some(&git_dir), common_dir.as_deref())
+    }
+
+    fn prune_idle_repos(&self, keep: Option<&Path>) {
+        self.repos
+            .lock()
+            .retain(|path, _| keep.is_some_and(|k| k == path) || self.watches.get(path).is_some());
     }
 
     fn repo(&self, root: &Path) -> Result<gix::Repository> {

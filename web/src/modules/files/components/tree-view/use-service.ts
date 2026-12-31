@@ -104,16 +104,18 @@ export function useService({ worktree, list, changes, selected, reveal, collapse
   const lastPaths = useRef(list.paths);
   useEffect(() => {
     if (list.paths === lastPaths.current) return;
-    const prev = new Set(lastPaths.current);
-    const next = new Set(list.paths);
+    const prevPaths = lastPaths.current;
     lastPaths.current = list.paths;
-    const added: string[] = [];
+    // Build only one Set (and delete matched paths in place) to halve peak transient memory on huge trees.
+    const addedSet = new Set(list.paths);
     const removed: string[] = [];
-    for (const p of prev) if (!next.has(p)) removed.push(p);
-    for (const p of next) if (!prev.has(p)) added.push(p);
-    if (added.length === 0 && removed.length === 0) return;
+    for (let i = 0; i < prevPaths.length; i++) {
+      const p = prevPaths[i];
+      if (!addedSet.delete(p)) removed.push(p);
+    }
+    if (addedSet.size === 0 && removed.length === 0) return;
     const addedDirs = new Set<string>();
-    for (const a of added) for (const d of ancestors(a)) addedDirs.add(`${d}/`);
+    for (const a of addedSet) for (const d of ancestors(a)) addedDirs.add(`${d}/`);
     const ops: FileTreeBatchOperation[] = [];
     for (const p of removed) {
       if (!model.getItem(p)) continue;
@@ -121,7 +123,7 @@ export function useService({ worktree, list, changes, selected, reveal, collapse
       if (p.endsWith("/") && addedDirs.has(p)) continue;
       ops.push({ type: "remove", path: p, recursive: true });
     }
-    for (const p of added) if (!model.getItem(p)) ops.push({ type: "add", path: p });
+    for (const p of addedSet) if (!model.getItem(p)) ops.push({ type: "add", path: p });
     if (ops.length) model.batch(ops);
   }, [list, model]);
 

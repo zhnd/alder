@@ -15,10 +15,20 @@ import { call } from "@/api/client";
  * after it changes (crates/alder/src/state.rs).
  */
 
-// one call at start for every store, made on first use: importing this module (as the build does) calls nothing
+// one call at start for every store, made on first use: importing this module (as the build does) calls nothing.
+// Release the bulk startup snapshot shortly after hydration settles so large stores (e.g. drafts) are not retained twice.
 let saved: Promise<Record<string, StateEntry>> | null = null;
 const loadAll = () => {
-  saved ??= call<Record<string, StateEntry>>("state_load");
+  if (!saved) {
+    saved = call<Record<string, StateEntry>>("state_load").then((all) => {
+      if (typeof window !== "undefined") {
+        window.setTimeout(() => {
+          saved = null;
+        }, 10_000);
+      }
+      return all;
+    });
+  }
   return saved;
 };
 const loaded = new Set<string>();

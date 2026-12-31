@@ -16,8 +16,8 @@ const EMPTY_RUNS: readonly number[] = Object.freeze([]);
 const HEADER_ESTIMATE = 180;
 const FILE_HEADER_HEIGHT = 36;
 const SEPARATOR_HEIGHT = 28;
-const MAX_TOKENIZER_FILES = 12;
-const MULTI_DIRECT_THRESHOLD = 1_500;
+const MAX_TOKENIZER_FILES = 6;
+const MULTI_DIRECT_THRESHOLD = 500;
 
 type TokenizerEntry = {
   diff: FileDiffMetadata;

@@ -28,18 +28,18 @@ const TOKEN_ID_THEME: Theme = (() => {
 })();
 
 /** Maximum lines tokenized per streaming chunk so temporary `ThemedToken[]` arrays stay tiny. */
-const STREAM_CHUNK_LINES = 512;
+const STREAM_CHUNK_LINES = 256;
 
 /**
- * Up to this line depth (matching `CHUNKED_DIRECT_THRESHOLD`), use `@pierre/highlights`'
- * single shared `WebAssembly.Instance` (`codeToTokens`) with zero extra Wasm instantiations.
- * Beyond this depth (scrolling deep into multi-thousand-line files), stream incrementally
- * through a single globally-exclusive pooled `StreamTokenizer`.
+ * Up to this line depth, use `@pierre/highlights`' single shared `WebAssembly.Instance`
+ * (`codeToTokens`) with zero extra Wasm instantiations. Keeping this bounded prevents a single
+ * large file from permanently growing the shared Wasm linear memory (which cannot shrink).
+ * Beyond this depth, stream incrementally through a single globally-exclusive pooled `StreamTokenizer`.
  */
-const MAX_SHARED_LINES = 4_000;
+const MAX_SHARED_LINES = 800;
 
 /** Cap cached per-line `runs` arrays so huge files keep bounded JS heap while memoized rows stay stable. */
-const MAX_CACHED_LINE_RUNS = 4_200;
+const MAX_CACHED_LINE_RUNS = 900;
 
 const EMPTY_RUNS: readonly number[] = Object.freeze([]);
 

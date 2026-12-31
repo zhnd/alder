@@ -24,7 +24,7 @@ export function StickyLines({ scopes, digits, lineHeight, onJump }: Props) {
     <nav
       data-sticky-lines=""
       aria-label="当前作用域"
-      className="absolute inset-x-0 top-0 z-15 border-b border-border/70 bg-code-bg/95 font-mono text-[length:var(--diffs-font-size,13px)] shadow-[0_2px_6px_rgb(0_0_0/0.05)] backdrop-blur-[2px] select-none dark:shadow-[0_2px_8px_rgb(0_0_0/0.25)]"
+      className="absolute inset-x-0 top-0 z-15 border-b border-border/70 bg-code-bg font-mono text-[length:var(--diffs-font-size,13px)] shadow-[0_2px_6px_rgb(0_0_0/0.06)] select-none dark:shadow-[0_2px_8px_rgb(0_0_0/0.28)]"
     >
       {scopes.map((s) => (
         <button

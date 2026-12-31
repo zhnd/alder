@@ -14,6 +14,7 @@ const HEAVY_QUERY_ROOTS = new Set([
   "paths",
   "fuzzyPaths",
   "file",
+  "fileSymbols",
   "diff",
   "lineChanges",
   "patch",
@@ -32,6 +33,8 @@ const HEAVY_QUERY_ROOTS = new Set([
 
 /** Drop inactive caches after the window stays hidden or unfocused this long so idle windows shrink cleanly. */
 const IDLE_TRIM_MS = 60_000;
+/** Reclaim departed worktree caches shortly after child views detach their observers. */
+const WORKTREE_LEAVE_TRIM_MS = 5_000;
 
 /**
  * Subscribe to the worktree's change stream and invalidate exactly the
@@ -175,11 +178,11 @@ export function useWorktreeEvents(worktree: string | null) {
     };
     connect();
 
-    const trimInactive = () => {
+    const trimInactive = (onlyWorktree?: string) => {
       qc.removeQueries({
         predicate: (q) =>
           q.getObserversCount() === 0 &&
-          q.queryKey[1] === worktree &&
+          (onlyWorktree === undefined || q.queryKey[1] === onlyWorktree) &&
           typeof q.queryKey[0] === "string" &&
           HEAVY_QUERY_ROOTS.has(q.queryKey[0]),
       });
@@ -214,9 +217,11 @@ export function useWorktreeEvents(worktree: string | null) {
       clearTimeout(retry);
       unwatch?.();
       setLive(true);
-      // Drop the leaving worktree's highlight ASTs and any inactive heavy query payloads
-      // so switching across worktrees does not accumulate multiple path indexes or diffs.
+      // Parent effect cleanup runs *before* child views detach their query observers on a worktree switch,
+      // so immediate `trimInactive()` sees observers still attached. Schedule a delayed sweep for the
+      // departed worktree so multi-MB path lists, diffs, and logs are actually reclaimed once detached.
       trimInactive();
+      setTimeout(() => trimInactive(worktree), WORKTREE_LEAVE_TRIM_MS);
     };
   }, [worktree, qc]);
 }
