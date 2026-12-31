@@ -577,8 +577,8 @@ fn calc(seed: i32) -> i32 {
     #[test]
     fn real_repo_smoke_test() {
         let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let repo_root = manifest.parent().unwrap().parent().unwrap();
-        let syms = file_symbols(repo_root, "crates/alder-core/src/lib.rs", None).unwrap();
+        let repo_root = fs::canonicalize(manifest.parent().unwrap().parent().unwrap()).unwrap();
+        let syms = file_symbols(&repo_root, "crates/alder-core/src/lib.rs", None).unwrap();
         assert!(syms.iter().any(|s| s.name == "goto_definition"));
         assert!(syms.iter().any(|s| s.name == "Alder"));
     }

@@ -185,6 +185,7 @@ fn compile_token_glob(raw: &str) -> globset::Glob {
             escaped.push('*');
             GlobBuilder::new(&escaped)
                 .case_insensitive(true)
+                .backslash_escape(true)
                 .build()
                 .expect("escaped glob is always valid")
         })
