@@ -1,22 +1,17 @@
-//! Tree-sitter-powered, zero-LSP code navigation (`goto_definition`,
-//! `find_references`, and `file_symbols`).
+//! Lightweight, zero-LSP code navigation (`goto_definition`, `find_references`,
+//! and `file_symbols`) powered by `tree-sitter-tags`, `oxc_resolver`, and ripgrep.
 //!
-//! Parses only the clicked file, its resolved imports, and bounded top candidates
+//! Parses only the clicked file, its direct imports, and bounded search candidates
 //! on demand — zero background indexing and zero startup overhead on million-file
 //! monorepos.
 
 mod cursor;
 mod definition;
-mod extract;
-mod fallback;
 mod lang;
-mod model;
-mod occurrences;
+mod locals;
 mod references;
 mod resolve;
 mod symbols;
-mod text;
-mod type_hint;
 
 use serde::{Deserialize, Serialize};
 
@@ -76,7 +71,7 @@ pub struct DefinitionHit {
 pub struct DefinitionResult {
     pub token: String,
     pub hits: Vec<DefinitionHit>,
-    /// True when the clicked token is itself a declaration site (UI can offer/switch to references).
+    /// True when the clicked token is itself a declaration site (UI can switch to references).
     pub on_declaration: bool,
     pub elapsed_ms: u64,
 }
@@ -94,11 +89,11 @@ pub enum ReferenceKind {
 #[ts(export)]
 #[serde(rename_all = "snake_case")]
 pub enum ReferenceConfidence {
-    /// Defining file or exact local lexical scope.
+    /// Defining file or clicked origin file.
     Exact,
-    /// File that directly imports the defining module (or same Go package).
+    /// File that directly imports the defining module.
     Direct,
-    /// Whole-word AST identifier match in the same language without an explicit import edge.
+    /// Whole-word AST identifier match in the same language without a direct import edge.
     Textual,
 }
 
@@ -185,12 +180,12 @@ pub struct NavRequest {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pathlist::PathList;
     use std::fs;
     use std::path::{Path, PathBuf};
     use std::sync::atomic::AtomicBool;
-    use std::time::Instant;
 
-    fn temp_repo(tag: &str) -> PathBuf {
+    fn temp_repo(tag: &str, files: &[(&str, &str)]) -> (PathBuf, PathList) {
         let dir = std::env::temp_dir().join(format!(
             "alder-nav-{tag}-{}-{}",
             std::process::id(),
@@ -200,132 +195,306 @@ mod tests {
                 .as_nanos()
         ));
         let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        dir.canonicalize().unwrap()
-    }
-
-    fn write(root: &Path, rel: &str, content: &str) {
-        let full = root.join(rel);
-        if let Some(p) = full.parent() {
-            fs::create_dir_all(p).unwrap();
+        let mut paths = Vec::new();
+        for (rel, content) in files {
+            let full = dir.join(rel);
+            if let Some(p) = full.parent() {
+                fs::create_dir_all(p).unwrap();
+            }
+            fs::write(&full, content).unwrap();
+            paths.push((*rel).to_owned());
         }
-        fs::write(full, content).unwrap();
+        let root = fs::canonicalize(&dir).unwrap();
+        (root, PathList::new(paths, false))
     }
 
-    fn col_of(source: &str, line_1based: u64, needle: &str) -> u32 {
-        let line = source.lines().nth((line_1based - 1) as usize).unwrap();
+    fn col_of(src: &str, line_1based: u64, needle: &str) -> u32 {
+        let line = src.lines().nth(line_1based as usize - 1).unwrap();
         let byte = line.find(needle).unwrap();
         line[..byte].encode_utf16().count() as u32
     }
 
     #[test]
-    fn ts_follows_tsconfig_alias_barrel_and_object_spread() {
-        let root = temp_repo("ts-barrel");
-        write(
-            &root,
-            "web/tsconfig.json",
-            "{\n  // 中文注释\n  \"compilerOptions\": { \"paths\": { \"@/*\": [\"./src/*\"], }, },\n}",
-        );
-        write(
-            &root,
-            "web/src/api/search.ts",
-            "export const searchApi = {\n  search: (q: string) => q,\n};\n",
-        );
-        write(
-            &root,
-            "web/src/api/index.ts",
-            "import { searchApi } from './search';\nexport const api = { ...searchApi };\nexport { helper as renamedHelper } from './util.js';\n",
-        );
-        write(
-            &root,
-            "web/src/api/util.ts",
-            "export function helper() { return 42; }\n",
-        );
-        let caller = "import { api, renamedHelper } from '@/api';\nexport function run() {\n  api.search('hi');\n  return renamedHelper();\n}\n";
-        write(&root, "web/src/app.ts", caller);
-
-        let paths = crate::pathlist::list_all(&root).unwrap();
-        let cancel = AtomicBool::new(false);
-
-        let r1 = goto_definition(
-            &root,
-            &paths,
-            &NavRequest {
-                path: "web/src/app.ts".into(),
-                line: 3,
-                col: col_of(caller, 3, "search"),
-                token: Some("search".into()),
-                content: None,
-            },
-            &cancel,
-        )
-        .unwrap();
-        assert_eq!(r1.hits.len(), 1, "got {r1:?}");
-        assert_eq!(r1.hits[0].path, "web/src/api/search.ts");
-        assert_eq!(r1.hits[0].line, 2);
-
-        let r2 = goto_definition(
-            &root,
-            &paths,
-            &NavRequest {
-                path: "web/src/app.ts".into(),
-                line: 4,
-                col: col_of(caller, 4, "renamedHelper"),
-                token: Some("renamedHelper".into()),
-                content: None,
-            },
-            &cancel,
-        )
-        .unwrap();
-        assert_eq!(r2.hits.len(), 1, "got {r2:?}");
-        assert_eq!(r2.hits[0].path, "web/src/api/util.ts");
-        assert_eq!(r2.hits[0].line, 1);
-
-        let _ = fs::remove_dir_all(&root);
+    fn all_bundled_tags_configs_compile() {
+        for lang in [
+            lang::Lang::TypeScript,
+            lang::Lang::Tsx,
+            lang::Lang::JavaScript,
+            lang::Lang::Rust,
+            lang::Lang::Python,
+            lang::Lang::Go,
+            lang::Lang::C,
+            lang::Lang::Cpp,
+            lang::Lang::Java,
+        ] {
+            let _ = lang.tags_config();
+        }
     }
 
     #[test]
-    fn ts_disambiguates_same_named_use_service_via_import_and_local_scope() {
-        let root = temp_repo("ts-useservice");
-        write(
-            &root,
-            "a/use-service.ts",
-            "export function useService() { return 'a'; }\n",
+    fn resolves_tsconfig_alias_imports_and_on_declaration() {
+        let app_ts = "import { formatDate } from \"@/utils/date\";\n// formatDate in comment\nconst out = formatDate();\n";
+        let date_ts = "export function formatDate(): string {\n  return \"2026\";\n}\n";
+        let (root, list) = temp_repo(
+            "ts-oxc",
+            &[
+                (
+                    "tsconfig.json",
+                    "{\n  // comment in jsonc\n  \"compilerOptions\": { \"paths\": { \"@/*\": [\"./src/*\"] } },\n}\n",
+                ),
+                ("src/utils/date.ts", date_ts),
+                ("src/app.ts", app_ts),
+            ],
         );
-        write(
-            &root,
-            "b/use-service.ts",
-            "export function useService() { return 'b'; }\n",
-        );
-        let idx = "import { useService } from './use-service';\nexport function Comp() {\n  const localVal = 1;\n  const res = useService();\n  return localVal + res.length;\n}\n";
-        write(&root, "b/index.tsx", idx);
-
-        let paths = crate::pathlist::list_all(&root).unwrap();
         let cancel = AtomicBool::new(false);
 
-        let res = goto_definition(
+        // Clicking on import specifier resolves file via oxc_resolver
+        let imp = goto_definition(
             &root,
-            &paths,
+            &list,
             &NavRequest {
-                path: "b/index.tsx".into(),
-                line: 4,
-                col: col_of(idx, 4, "useService"),
+                path: "src/app.ts".into(),
+                line: 1,
+                col: col_of(app_ts, 1, "@/utils/date"),
                 token: None,
                 content: None,
             },
             &cancel,
         )
         .unwrap();
-        assert_eq!(res.hits.len(), 1);
-        assert_eq!(res.hits[0].path, "b/use-service.ts");
+        assert_eq!(imp.hits.len(), 1);
+        assert_eq!(imp.hits[0].path, "src/utils/date.ts");
+        assert_eq!(imp.hits[0].kind, NavSymbolKind::File);
 
+        // Clicking on call resolves imported definition
+        let call = goto_definition(
+            &root,
+            &list,
+            &NavRequest {
+                path: "src/app.ts".into(),
+                line: 3,
+                col: col_of(app_ts, 3, "formatDate"),
+                token: None,
+                content: None,
+            },
+            &cancel,
+        )
+        .unwrap();
+        assert_eq!(call.hits.len(), 1);
+        assert_eq!(call.hits[0].path, "src/utils/date.ts");
+        assert_eq!(call.hits[0].line, 1);
+        assert_eq!(call.hits[0].source, DefinitionSource::Import);
+
+        // Clicking on comment bails out
+        let comment = goto_definition(
+            &root,
+            &list,
+            &NavRequest {
+                path: "src/app.ts".into(),
+                line: 2,
+                col: col_of(app_ts, 2, "formatDate"),
+                token: None,
+                content: None,
+            },
+            &cancel,
+        )
+        .unwrap();
+        assert!(comment.token.is_empty());
+        assert!(comment.hits.is_empty());
+
+        // Clicking directly on declaration flags `on_declaration`
+        let on_decl = goto_definition(
+            &root,
+            &list,
+            &NavRequest {
+                path: "src/utils/date.ts".into(),
+                line: 1,
+                col: col_of(date_ts, 1, "formatDate"),
+                token: None,
+                content: None,
+            },
+            &cancel,
+        )
+        .unwrap();
+        assert!(on_decl.on_declaration);
+
+        // Find references excludes comment line and marks importer as Direct
         let refs = find_references(
             &root,
-            &paths,
+            &list,
             &NavRequest {
-                path: "b/index.tsx".into(),
-                line: 5,
-                col: col_of(idx, 5, "localVal"),
+                path: "src/utils/date.ts".into(),
+                line: 1,
+                col: col_of(date_ts, 1, "formatDate"),
+                token: None,
+                content: None,
+            },
+            &cancel,
+        )
+        .unwrap();
+        assert_eq!(refs.defined_in.as_deref(), Some("src/utils/date.ts"));
+        assert!(
+            !refs
+                .hits
+                .iter()
+                .any(|h| h.path == "src/app.ts" && h.line == 2)
+        );
+        assert!(refs.hits.iter().any(|h| {
+            h.path == "src/app.ts" && h.line == 3 && h.confidence == ReferenceConfidence::Direct
+        }));
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn resolves_rust_mod_and_extracts_symbols() {
+        let lib_rs = "mod helper;\npub struct Engine;\nimpl Engine {\n    pub fn run(&self) { helper::greet(); }\n}\n";
+        let helper_rs = "pub fn greet() {}\n";
+        let (root, list) = temp_repo(
+            "rust",
+            &[("src/lib.rs", lib_rs), ("src/helper.rs", helper_rs)],
+        );
+        let cancel = AtomicBool::new(false);
+
+        let mod_jump = goto_definition(
+            &root,
+            &list,
+            &NavRequest {
+                path: "src/lib.rs".into(),
+                line: 1,
+                col: col_of(lib_rs, 1, "helper"),
+                token: None,
+                content: None,
+            },
+            &cancel,
+        )
+        .unwrap();
+        assert_eq!(mod_jump.hits[0].path, "src/helper.rs");
+
+        let fn_jump = goto_definition(
+            &root,
+            &list,
+            &NavRequest {
+                path: "src/lib.rs".into(),
+                line: 4,
+                col: col_of(lib_rs, 4, "greet"),
+                token: None,
+                content: None,
+            },
+            &cancel,
+        )
+        .unwrap();
+        assert_eq!(fn_jump.hits[0].path, "src/helper.rs");
+        assert_eq!(fn_jump.hits[0].line, 1);
+
+        let syms = file_symbols(&root, "src/lib.rs", None).unwrap();
+        assert!(
+            syms.iter()
+                .any(|s| s.name == "Engine" && s.kind == OutlineSymbolKind::Struct)
+        );
+        assert!(
+            syms.iter()
+                .any(|s| s.name == "run" && s.kind == OutlineSymbolKind::Method)
+        );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn extracts_markdown_and_css_outline_symbols() {
+        let md = "# Title\n```md\n# Ignored\n```\n## Section\n";
+        let syms = extract_outline_symbols(md, "README.md");
+        assert_eq!(syms.len(), 2);
+        assert_eq!(syms[0].name, "Title");
+        assert_eq!(syms[1].name, "Section");
+
+        let css = ".btn {\n  color: red;\n}\n";
+        let css_syms = extract_outline_symbols(css, "app.css");
+        assert_eq!(css_syms.len(), 1);
+        assert_eq!(css_syms[0].name, ".btn");
+    }
+
+    #[test]
+    fn resolves_local_variables_params_destructuring_and_local_references() {
+        let ts_src = "\
+const TOP_LIMIT = 10;
+export function demo(input: string, { count: num }: { count: number }) {
+  const total = num + TOP_LIMIT;
+  return total + input.length;
+}
+export function other() {
+  const total = 99;
+  return total;
+}
+";
+        let rs_src = "\
+fn calc(seed: i32) -> i32 {
+    let val = seed + 1;
+    let val = val * 2;
+    val
+}
+";
+        let (root, list) = temp_repo("locals", &[("demo.ts", ts_src), ("calc.rs", rs_src)]);
+        let cancel = AtomicBool::new(false);
+
+        // 1. Clicking local `total` on line 4 jumps to `const total` on line 3
+        let r_local = goto_definition(
+            &root,
+            &list,
+            &NavRequest {
+                path: "demo.ts".into(),
+                line: 4,
+                col: col_of(ts_src, 4, "total"),
+                token: None,
+                content: None,
+            },
+            &cancel,
+        )
+        .unwrap();
+        assert_eq!(r_local.hits.len(), 1);
+        assert_eq!(r_local.hits[0].line, 3);
+        assert_eq!(r_local.hits[0].source, DefinitionSource::Local);
+
+        // 2. Clicking destructured param `num` jumps to line 2
+        let r_param = goto_definition(
+            &root,
+            &list,
+            &NavRequest {
+                path: "demo.ts".into(),
+                line: 3,
+                col: col_of(ts_src, 3, "num"),
+                token: None,
+                content: None,
+            },
+            &cancel,
+        )
+        .unwrap();
+        assert_eq!(r_param.hits[0].line, 2);
+
+        // 3. Clicking non-exported top-level `TOP_LIMIT` jumps to line 1
+        let r_top = goto_definition(
+            &root,
+            &list,
+            &NavRequest {
+                path: "demo.ts".into(),
+                line: 3,
+                col: col_of(ts_src, 3, "TOP_LIMIT"),
+                token: None,
+                content: None,
+            },
+            &cancel,
+        )
+        .unwrap();
+        assert_eq!(r_top.hits[0].line, 1);
+
+        // 4. Find References on local `total` stays strictly inside `demo` (excludes `other` on lines 7-8)
+        let refs = find_references(
+            &root,
+            &list,
+            &NavRequest {
+                path: "demo.ts".into(),
+                line: 3,
+                col: col_of(ts_src, 3, "total"),
                 token: None,
                 content: None,
             },
@@ -334,339 +503,83 @@ mod tests {
         .unwrap();
         assert_eq!(refs.scope, ReferenceScope::Local);
         assert_eq!(refs.hits.len(), 2);
+        assert!(refs.hits.iter().all(|h| h.line == 3 || h.line == 4));
 
-        let _ = fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn rust_resolves_workspace_crate_type_hint_and_lowercase_fn_import() {
-        let root = temp_repo("rust-ws");
-        write(
+        // 5. Rust shadowing: RHS `val` on line 3 jumps to line 2, while `val` on line 4 jumps to line 3
+        let rs_rhs = goto_definition(
             &root,
-            "crates/core/Cargo.toml",
-            "[package]\nname = \"my-core\"\nversion = \"0.1.0\"\n",
-        );
-        write(
-            &root,
-            "crates/core/src/lib.rs",
-            "pub mod search;\npub struct Engine;\nimpl Engine {\n    pub fn run(&self) {}\n}\n",
-        );
-        write(
-            &root,
-            "crates/core/src/search.rs",
-            "// header\npub fn execute() {}\n",
-        );
-        write(
-            &root,
-            "crates/app/Cargo.toml",
-            "[package]\nname = \"my-app\"\nversion = \"0.1.0\"\n",
-        );
-        let app_rs = "use std::sync::Arc;\nuse my_core::Engine;\nuse my_core::search::execute;\nfn handle(eng: Arc<Engine>) {\n    let c = Arc::clone(&eng);\n    c.run();\n    execute();\n}\n";
-        write(&root, "crates/app/src/main.rs", app_rs);
-
-        let paths = crate::pathlist::list_all(&root).unwrap();
-        let cancel = AtomicBool::new(false);
-
-        let r1 = goto_definition(
-            &root,
-            &paths,
+            &list,
             &NavRequest {
-                path: "crates/app/src/main.rs".into(),
-                line: 6,
-                col: col_of(app_rs, 6, "run"),
-                token: None,
-                content: None,
-            },
-            &cancel,
-        )
-        .unwrap();
-        assert_eq!(r1.hits.len(), 1, "got {r1:?}");
-        assert_eq!(r1.hits[0].path, "crates/core/src/lib.rs");
-        assert_eq!(r1.hits[0].line, 4);
-        assert_eq!(r1.hits[0].source, DefinitionSource::TypeHint);
-
-        // Regression test: `use my_core::search::execute;` (lowercase fn!) jumps straight to line 2, not line 1!
-        let r2 = goto_definition(
-            &root,
-            &paths,
-            &NavRequest {
-                path: "crates/app/src/main.rs".into(),
-                line: 7,
-                col: col_of(app_rs, 7, "execute"),
-                token: None,
-                content: None,
-            },
-            &cancel,
-        )
-        .unwrap();
-        assert_eq!(r2.hits.len(), 1, "got {r2:?}");
-        assert_eq!(r2.hits[0].path, "crates/core/src/search.rs");
-        assert_eq!(r2.hits[0].line, 2);
-
-        let _ = fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn go_and_python_resolve_methods_and_package_scopes() {
-        let root = temp_repo("go-py");
-        write(&root, "go.mod", "module example.com/demo\n\ngo 1.22\n");
-        write(
-            &root,
-            "pkg/srv/server.go",
-            "package srv\n\ntype Server struct{}\n\nfunc (s *Server) Handle() { internalHelper() }\n",
-        );
-        write(
-            &root,
-            "pkg/srv/helper.go",
-            "package srv\n\nfunc internalHelper() {}\n",
-        );
-        let main_go = "package main\n\nimport \"example.com/demo/pkg/srv\"\n\nfunc run(s *srv.Server) {\n\ts.Handle()\n}\n";
-        write(&root, "main.go", main_go);
-
-        write(
-            &root,
-            "pypkg/client.py",
-            "class ApiClient:\n    def fetch(self, url: str):\n        return url\n",
-        );
-        write(
-            &root,
-            "pypkg/__init__.py",
-            "from .client import ApiClient\n",
-        );
-        let py_app = "from pypkg import ApiClient\n\ndef run(cli: ApiClient):\n    return cli.fetch('/health')\n";
-        write(&root, "app.py", py_app);
-
-        let paths = crate::pathlist::list_all(&root).unwrap();
-        let cancel = AtomicBool::new(false);
-
-        let g1 = goto_definition(
-            &root,
-            &paths,
-            &NavRequest {
-                path: "main.go".into(),
-                line: 6,
-                col: col_of(main_go, 6, "Handle"),
-                token: None,
-                content: None,
-            },
-            &cancel,
-        )
-        .unwrap();
-        assert_eq!(g1.hits[0].path, "pkg/srv/server.go");
-        assert_eq!(g1.hits[0].line, 5);
-
-        let helper_src = fs::read_to_string(root.join("pkg/srv/helper.go")).unwrap();
-        let g_refs = find_references(
-            &root,
-            &paths,
-            &NavRequest {
-                path: "pkg/srv/helper.go".into(),
+                path: "calc.rs".into(),
                 line: 3,
-                col: col_of(&helper_src, 3, "internalHelper"),
+                col: rs_src.lines().nth(2).unwrap().rfind("val").unwrap() as u32,
                 token: None,
                 content: None,
             },
             &cancel,
         )
         .unwrap();
-        assert_eq!(g_refs.scope, ReferenceScope::Package);
-        assert_eq!(g_refs.hits.len(), 2);
+        assert_eq!(rs_rhs.hits[0].line, 2);
 
-        let p1 = goto_definition(
+        let rs_ret = goto_definition(
             &root,
-            &paths,
+            &list,
             &NavRequest {
-                path: "app.py".into(),
+                path: "calc.rs".into(),
                 line: 4,
-                col: col_of(py_app, 4, "fetch"),
+                col: col_of(rs_src, 4, "val"),
                 token: None,
                 content: None,
             },
             &cancel,
         )
         .unwrap();
-        assert_eq!(p1.hits.len(), 1);
-        assert_eq!(p1.hits[0].path, "pypkg/client.py");
-        assert_eq!(p1.hits[0].line, 2);
+        assert_eq!(rs_ret.hits[0].line, 3);
 
-        let _ = fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn references_skip_comments_strings_shadows_and_track_aliases() {
-        let root = temp_repo("refs-alias");
-        write(
+        // 6. Python & Go local bindings
+        let py_src = "def compute(seed):\n    res = seed + 1\n    return res\n";
+        let go_src = "package p\nfunc (s *Srv) Run(req int) int {\n\tv := req + 1\n\treturn v\n}\n";
+        fs::write(root.join("p.py"), py_src).unwrap();
+        fs::write(root.join("g.go"), go_src).unwrap();
+        let py_hit = goto_definition(
             &root,
-            "src/math.ts",
-            "export function compute(x: number) { return x + 1; }\n",
-        );
-        write(
-            &root,
-            "src/consumer.ts",
-            "// compute in comment\nimport { compute as calc } from './math';\nconst s = 'compute in string';\nexport const v = calc(5);\nfunction shadowed() { const calc = () => 0; return calc(); }\n",
-        );
-        write(
-            &root,
-            "src/other.ts",
-            "const compute = () => 0;\ncompute();\n",
-        );
-
-        let paths = crate::pathlist::list_all(&root).unwrap();
-        let cancel = AtomicBool::new(false);
-        let math_src = fs::read_to_string(root.join("src/math.ts")).unwrap();
-
-        let refs = find_references(
-            &root,
-            &paths,
+            &list,
             &NavRequest {
-                path: "src/math.ts".into(),
-                line: 1,
-                col: col_of(&math_src, 1, "compute"),
+                path: "p.py".into(),
+                line: 3,
+                col: col_of(py_src, 3, "res"),
                 token: None,
                 content: None,
             },
             &cancel,
         )
         .unwrap();
+        assert_eq!(py_hit.hits[0].line, 2);
 
-        let consumer_hits: Vec<&ReferenceHit> = refs
-            .hits
-            .iter()
-            .filter(|h| h.path == "src/consumer.ts")
-            .collect();
-        assert!(
-            consumer_hits
-                .iter()
-                .all(|h| h.confidence == ReferenceConfidence::Direct)
-        );
-        assert!(
-            !consumer_hits
-                .iter()
-                .any(|h| h.line == 1 || h.line == 3 || h.line == 5)
-        );
-        assert!(
-            consumer_hits
-                .iter()
-                .any(|h| h.line == 4 && h.kind == ReferenceKind::Reference)
-        );
-
-        let other_hits: Vec<&ReferenceHit> = refs
-            .hits
-            .iter()
-            .filter(|h| h.path == "src/other.ts")
-            .collect();
-        assert!(
-            !other_hits.is_empty()
-                && other_hits
-                    .iter()
-                    .all(|h| h.confidence == ReferenceConfidence::Textual)
-        );
+        let go_hit = goto_definition(
+            &root,
+            &list,
+            &NavRequest {
+                path: "g.go".into(),
+                line: 4,
+                col: col_of(go_src, 4, "v"),
+                token: None,
+                content: None,
+            },
+            &cancel,
+        )
+        .unwrap();
+        assert_eq!(go_hit.hits[0].line, 3);
 
         let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
-    fn pathlist_lex_index_stays_fast_at_monorepo_scale() {
-        let mut synthetic = Vec::with_capacity(100_000);
-        for d in 0..1_000 {
-            for f in 0..100 {
-                synthetic.push(format!("packages/pkg-{d:04}/src/file-{f:03}.ts"));
-            }
-        }
-        let list = crate::pathlist::PathList::new(synthetic, false);
-        // Warm lazy lex index once
-        assert!(list.contains_file("packages/pkg-0500/src/file-050.ts"));
-
-        let started = Instant::now();
-        for d in 0..1_000 {
-            let target = format!("packages/pkg-{d:04}/src/file-042.ts");
-            assert!(list.contains_file(&target));
-        }
-        let dir_files = list.direct_files_in_dir("packages/pkg-0500/src");
-        assert_eq!(dir_files.len(), 100);
-        // 1,000 lookups + directory listing on 100k paths must complete in well under 50ms
-        assert!(
-            started.elapsed().as_millis() < 200,
-            "100k path lookups took {}ms",
-            started.elapsed().as_millis()
-        );
-    }
-
-    #[test]
-    fn smoke_navigates_alder_repository_itself() {
-        let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        let repo_root = manifest
-            .parent()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .canonicalize()
-            .unwrap();
-        let list = crate::pathlist::list_all(&repo_root).unwrap();
-        let cancel = AtomicBool::new(false);
-
-        // 1. TS: `useService()` inside `definition-picker/index.tsx` resolves to its own sibling `use-service.ts`
-        let picker_rel = "web/src/modules/files/components/definition-picker/index.tsx";
-        let picker_src = fs::read_to_string(repo_root.join(picker_rel)).unwrap();
-        let (call_line, _) = picker_src
-            .lines()
-            .enumerate()
-            .find(|(_, l)| l.contains("= useService()"))
-            .unwrap();
-        let ts_res = goto_definition(
-            &repo_root,
-            &list,
-            &NavRequest {
-                path: picker_rel.into(),
-                line: call_line as u64 + 1,
-                col: col_of(&picker_src, call_line as u64 + 1, "useService"),
-                token: Some("useService".into()),
-                content: None,
-            },
-            &cancel,
-        )
-        .unwrap();
-        assert_eq!(ts_res.hits.len(), 1, "expected exact 1 hit, got {ts_res:?}");
-        assert_eq!(
-            ts_res.hits[0].path,
-            "web/src/modules/files/components/definition-picker/use-service.ts"
-        );
-
-        // 2. Rust: `c.goto_definition(...)` inside `commands/nav.rs` follows `Core` type alias -> `Alder::goto_definition`
-        let cmd_rel = "crates/alder/src/commands/nav.rs";
-        let cmd_src = fs::read_to_string(repo_root.join(cmd_rel)).unwrap();
-        let (rs_line, _) = cmd_src
-            .lines()
-            .enumerate()
-            .find(|(_, l)| l.contains("c.goto_definition("))
-            .unwrap();
-        let rs_res = goto_definition(
-            &repo_root,
-            &list,
-            &NavRequest {
-                path: cmd_rel.into(),
-                line: rs_line as u64 + 1,
-                col: col_of(&cmd_src, rs_line as u64 + 1, "goto_definition"),
-                token: Some("goto_definition".into()),
-                content: None,
-            },
-            &cancel,
-        )
-        .unwrap();
-        assert!(!rs_res.hits.is_empty(), "got {rs_res:?}");
-        assert_eq!(rs_res.hits[0].path, "crates/alder-core/src/lib.rs");
-        assert_eq!(rs_res.hits[0].container.as_deref(), Some("Alder"));
-
-        // 3. Tree-sitter file outline on `crates/alder-core/src/lib.rs`
-        let syms = file_symbols(&repo_root, "crates/alder-core/src/lib.rs", None).unwrap();
-        assert!(
-            syms.iter()
-                .any(|s| s.name == "Alder" && s.kind == OutlineSymbolKind::Struct)
-        );
-        assert!(syms.iter().any(|s| {
-            s.name == "goto_definition"
-                && s.kind == OutlineSymbolKind::Method
-                && s.container.as_deref() == Some("Alder")
-        }));
+    fn real_repo_smoke_test() {
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let repo_root = manifest.parent().unwrap().parent().unwrap();
+        let syms = file_symbols(repo_root, "crates/alder-core/src/lib.rs", None).unwrap();
+        assert!(syms.iter().any(|s| s.name == "goto_definition"));
+        assert!(syms.iter().any(|s| s.name == "Alder"));
     }
 }

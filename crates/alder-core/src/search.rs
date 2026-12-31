@@ -10,6 +10,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Instant;
 
+use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use grep_matcher::Matcher;
 use grep_regex::RegexMatcherBuilder;
 use grep_searcher::sinks::UTF8;
@@ -72,10 +73,10 @@ pub struct SearchResult {
     pub elapsed_ms: u64,
 }
 
-/// Parsed include/exclude path filter evaluated on normalized lowercase relative paths.
+/// Parsed include/exclude path filter backed by `globset`.
 struct PathFilter {
-    include: Vec<String>,
-    exclude: Vec<String>,
+    include: Option<GlobSet>,
+    exclude: Option<GlobSet>,
 }
 
 impl PathFilter {
@@ -84,79 +85,109 @@ impl PathFilter {
         if text.is_empty() {
             return None;
         }
-        let mut include = Vec::new();
-        let mut exclude = Vec::new();
-        for tok in text.split(|c: char| c == ',' || c.is_whitespace()) {
-            let t = tok.trim().to_ascii_lowercase();
+        let mut inc_builder = GlobSetBuilder::new();
+        let mut exc_builder = GlobSetBuilder::new();
+        let mut has_inc = false;
+        let mut has_exc = false;
+
+        for tok in split_filter_tokens(text) {
+            let t = tok.trim();
             if t.is_empty() {
                 continue;
             }
-            if let Some(rest) = t.strip_prefix('!') {
-                if !rest.is_empty() {
-                    exclude.push(rest.to_owned());
-                }
+            let (is_exc, pat) = match t.strip_prefix('!') {
+                Some(rest) if !rest.is_empty() => (true, rest),
+                Some(_) => continue,
+                None => (false, t),
+            };
+            let glob = compile_token_glob(pat);
+            if is_exc {
+                exc_builder.add(glob);
+                has_exc = true;
             } else {
-                include.push(t);
+                inc_builder.add(glob);
+                has_inc = true;
             }
         }
-        if include.is_empty() && exclude.is_empty() {
-            None
-        } else {
-            Some(Self { include, exclude })
+        if !has_inc && !has_exc {
+            return None;
         }
+        Some(Self {
+            include: has_inc.then(|| inc_builder.build().ok()).flatten(),
+            exclude: has_exc.then(|| exc_builder.build().ok()).flatten(),
+        })
     }
 
     fn matches(&self, rel_path: &str) -> bool {
-        let lower = rel_path.to_ascii_lowercase();
-        if !self.include.is_empty() && !self.include.iter().any(|p| token_match(&lower, p)) {
+        if let Some(inc) = &self.include
+            && !inc.is_match(rel_path)
+        {
             return false;
         }
-        if self.exclude.iter().any(|p| token_match(&lower, p)) {
+        if let Some(exc) = &self.exclude
+            && exc.is_match(rel_path)
+        {
             return false;
         }
         true
     }
 }
 
-/// Match a lowercase path against a lowercase filter token: plain substring
-/// when there is no `*`, or wildcard matching when `*` is present.
-fn token_match(haystack: &str, pattern: &str) -> bool {
-    if !pattern.contains('*') {
-        return haystack.contains(pattern);
-    }
-    let parts: Vec<&str> = pattern.split('*').collect();
-    let mut pos = 0;
-    for (i, part) in parts.iter().enumerate() {
-        if part.is_empty() {
-            continue;
-        }
-        let Some(found) = haystack[pos..].find(part) else {
-            return false;
-        };
-        // Leading/trailing anchor only when the pattern has no leading/trailing `*`
-        if i == 0 && !pattern.starts_with('*') && found != 0 {
-            // Allow matching either from path start or after a `/` (e.g. `*.test.ts` or `foo*.ts`)
-            let abs = pos + found;
-            let after_slash = haystack[..abs].ends_with('/');
-            if !after_slash {
-                // Retry searching for `/<part>`
-                let needle = format!("/{part}");
-                let Some(slashed) = haystack[pos..].find(&needle) else {
-                    return false;
-                };
-                pos += slashed + needle.len();
-                continue;
+/// Split filter tokens on whitespace or top-level commas (preserving commas inside `{a,b}` globs).
+fn split_filter_tokens(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut start = 0usize;
+    let mut depth = 0usize;
+    for (idx, ch) in text.char_indices() {
+        match ch {
+            '{' => depth += 1,
+            '}' => depth = depth.saturating_sub(1),
+            c if (c.is_whitespace() || (c == ',' && depth == 0)) => {
+                if idx > start {
+                    out.push(&text[start..idx]);
+                }
+                start = idx + ch.len_utf8();
             }
+            _ => {}
         }
-        pos += found + part.len();
     }
-    if !pattern.ends_with('*')
-        && let Some(last) = parts.last().filter(|p| !p.is_empty())
-        && !haystack.ends_with(last)
-    {
-        return false;
+    if start < text.len() {
+        out.push(&text[start..]);
     }
-    true
+    out
+}
+
+/// Compile one user-typed path filter token into a case-insensitive `globset::Glob`:
+/// plain tokens without glob metacharacters match as substrings (`*token*`), while
+/// glob tokens without a leading wildcard or `/` also match inside subdirectories (`**/token`).
+fn compile_token_glob(raw: &str) -> globset::Glob {
+    let has_meta = raw.contains(['*', '?', '[', '{']);
+    let expr = if !has_meta {
+        format!("*{raw}*")
+    } else if raw.starts_with('*') || raw.starts_with('/') {
+        raw.trim_start_matches('/').to_owned()
+    } else {
+        format!("**/{raw}")
+    };
+    GlobBuilder::new(&expr)
+        .case_insensitive(true)
+        .build()
+        .unwrap_or_else(|_| {
+            // Fall back to escaped substring match when the user types an incomplete glob like `[`
+            let mut escaped = String::with_capacity(raw.len() + 2);
+            escaped.push('*');
+            for ch in raw.chars() {
+                if matches!(ch, '*' | '?' | '[' | ']' | '{' | '}' | '\\') {
+                    escaped.push('\\');
+                }
+                escaped.push(ch);
+            }
+            escaped.push('*');
+            GlobBuilder::new(&escaped)
+                .case_insensitive(true)
+                .build()
+                .expect("escaped glob is always valid")
+        })
 }
 
 pub fn search(root: &Path, query: &SearchQuery, cancel: &AtomicBool) -> Result<SearchResult> {
@@ -235,7 +266,10 @@ fn search_inner(
             if !meta.is_file() || meta.len() > MAX_FILE_BYTES {
                 continue;
             }
-            let matches = search_one_file(&mut searcher, &matcher, &abs, cancel);
+            let (matches, file_truncated) = search_one_file(&mut searcher, &matcher, &abs, cancel);
+            if file_truncated {
+                truncated = true;
+            }
             if matches.is_empty() {
                 continue;
             }
@@ -304,7 +338,11 @@ fn search_inner(
                 {
                     return WalkState::Continue;
                 }
-                let matches = search_one_file(&mut searcher, &matcher, entry.path(), cancel);
+                let (matches, file_truncated) =
+                    search_one_file(&mut searcher, &matcher, entry.path(), cancel);
+                if file_truncated {
+                    truncated.store(true, Ordering::Relaxed);
+                }
                 if matches.is_empty() {
                     return WalkState::Continue;
                 }
@@ -335,13 +373,18 @@ fn search_one_file(
     matcher: &grep_regex::RegexMatcher,
     path: &Path,
     cancel: &AtomicBool,
-) -> Vec<LineMatch> {
+) -> (Vec<LineMatch>, bool) {
     let mut matches = Vec::new();
+    let mut file_truncated = false;
     let _ = searcher.search_path(
         matcher,
         path,
         UTF8(|line, text| {
-            if matches.len() >= MAX_MATCHES_PER_FILE || cancel.load(Ordering::Relaxed) {
+            if cancel.load(Ordering::Relaxed) {
+                return Ok(false);
+            }
+            if matches.len() >= MAX_MATCHES_PER_FILE {
+                file_truncated = true;
                 return Ok(false);
             }
             let text = text.trim_end_matches(['\n', '\r']);
@@ -369,7 +412,7 @@ fn search_one_file(
             Ok(true)
         }),
     );
-    matches
+    (matches, file_truncated)
 }
 
 fn exceeds_char_limit(text: &str, max_chars: usize) -> bool {
@@ -470,12 +513,17 @@ mod tests {
 
     #[test]
     fn path_filter_supports_include_exclude_and_wildcards() {
-        let pf = PathFilter::parse(Some("*.tsx, .rs !test !generated")).unwrap();
+        let pf = PathFilter::parse(Some("*.{tsx,ts}, .rs !test !generated")).unwrap();
         assert!(pf.matches("web/src/App.tsx"));
+        assert!(pf.matches("web/src/util.ts"));
         assert!(pf.matches("crates/alder/src/main.rs"));
         assert!(!pf.matches("web/src/App.test.tsx"));
         assert!(!pf.matches("web/src/generated/Type.tsx"));
         assert!(!pf.matches("web/src/app.css"));
+
+        // Invalid/incomplete glob falls back gracefully without panicking
+        let incomplete = PathFilter::parse(Some("[draft")).unwrap();
+        assert!(incomplete.matches("docs/[draft].md"));
     }
 
     #[test]

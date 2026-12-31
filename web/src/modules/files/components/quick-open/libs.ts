@@ -1,7 +1,13 @@
 import type { FuzzyFolderHit, FuzzyPathHit, FuzzyPathResult } from "@/api";
 
-import { splitLineSuffix } from "../../fuzzy";
 import type { FileSymbol, SymbolHit, SymbolKind } from "../../symbols";
+
+/** `src/app.ts:42` or `app:42:7` -> query + line. */
+export function splitLineSuffix(input: string): { query: string; line: number | null } {
+  const m = input.match(/^(.*?):(\d+)(?::\d+)?$/);
+  if (!m) return { query: input, line: null };
+  return { query: m[1], line: Number(m[2]) };
+}
 
 export type QuickOpenMode = "file" | "symbol" | "line" | "command" | "commit";
 

@@ -3,6 +3,6 @@ import type { DefinitionHit } from "./DefinitionHit";
 
 export type DefinitionResult = { token: string, hits: Array<DefinitionHit>, 
 /**
- * True when the clicked token is itself a declaration site (UI can offer/switch to references).
+ * True when the clicked token is itself a declaration site (UI can switch to references).
  */
 on_declaration: boolean, elapsed_ms: number, };

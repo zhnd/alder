@@ -14,13 +14,17 @@ tracing.workspace = true
 parking_lot.workspace = true
 tokio = { workspace = true, features = ["sync"] }
 ignore.workspace = true
+globset.workspace = true
 grep-searcher.workspace = true
 grep-regex.workspace = true
 grep-matcher.workspace = true
+nucleo-matcher.workspace = true
+oxc_resolver.workspace = true
 notify.workspace = true
 trash.workspace = true
 gix.workspace = true
 tree-sitter.workspace = true
+tree-sitter-tags.workspace = true
 tree-sitter-typescript.workspace = true
 tree-sitter-javascript.workspace = true
 tree-sitter-rust.workspace = true

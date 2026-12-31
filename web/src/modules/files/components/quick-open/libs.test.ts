@@ -9,6 +9,7 @@ import {
   isLikelyCommitSha,
   parentFolderInput,
   parseQuickOpenInput,
+  splitLineSuffix,
 } from "./libs";
 
 test("parseQuickOpenInput routes all 5 modes including @: symbol grouping and :line", () => {
@@ -140,4 +141,8 @@ test("parentFolderInput, countTextLines, nested folder_browse dedup, and isLikel
   assert.equal(isLikelyCommitSha("face"), false);
   assert.equal(isLikelyCommitSha("a1b2"), true);
   assert.equal(isLikelyCommitSha("deadbeef"), true);
+
+  assert.deepEqual(splitLineSuffix("src/app.ts:42"), { query: "src/app.ts", line: 42 });
+  assert.deepEqual(splitLineSuffix("app:42:7"), { query: "app", line: 42 });
+  assert.deepEqual(splitLineSuffix("app"), { query: "app", line: null });
 });
