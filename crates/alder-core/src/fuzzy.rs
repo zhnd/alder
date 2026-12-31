@@ -91,7 +91,7 @@ pub struct FuzzyPathResult {
 /// matched folders (with automatic direct children).
 pub fn filter_path_list(list: &PathList, query: &str, limit: usize) -> FuzzyPathResult {
     let limit = limit.min(MAX_LIMIT);
-    let total = list.paths.iter().filter(|p| !p.ends_with('/')).count();
+    let total = list.file_count();
     let normalized = query.trim().replace('\\', "/");
     let stripped = if normalized == "./" {
         "/"
@@ -148,27 +148,38 @@ pub fn filter_path_list(list: &PathList, query: &str, limit: usize) -> FuzzyPath
     let mut scratch = Scratch::default();
     let dirs = list.dirs();
 
-    // Score matching directories.
-    let mut dir_matches: Vec<(usize, f64, Vec<u32>)> = Vec::new();
+    // Score matching directories without cloning positions until Top-K winners are chosen.
+    let mut dir_matches: Vec<(usize, f64)> = Vec::new();
     for (idx, dir) in dirs.iter().enumerate() {
         if let Some(score) = score_target(&dir.path, &parsed, &mut scratch) {
-            dir_matches.push((idx, score, scratch.positions.clone()));
+            dir_matches.push((idx, score));
         }
     }
-    dir_matches.sort_by(|a, b| {
+    let cmp_dir = |a: &(usize, f64), b: &(usize, f64)| {
         b.1.partial_cmp(&a.1)
             .unwrap_or(Ordering::Equal)
             .then_with(|| dirs[a.0].path.len().cmp(&dirs[b.0].path.len()))
             .then_with(|| dirs[a.0].path.cmp(&dirs[b.0].path))
-    });
+    };
+    let dir_cap = if folder_browse {
+        MAX_BROWSE_FOLDERS
+    } else {
+        MAX_FOLDER_HITS
+    };
+    if dir_matches.len() > dir_cap {
+        dir_matches.select_nth_unstable_by(dir_cap, cmp_dir);
+        dir_matches.truncate(dir_cap);
+    }
+    dir_matches.sort_by(cmp_dir);
 
     if folder_browse {
-        dir_matches.truncate(MAX_BROWSE_FOLDERS);
         let folders = dir_matches
             .into_iter()
             .enumerate()
-            .map(|(rank, (idx, score, positions))| {
+            .map(|(rank, (idx, score))| {
                 let d: &DirSpan = &dirs[idx];
+                let _ = score_target(&d.path, &parsed, &mut scratch);
+                let positions = scratch.positions.clone();
                 let child_cap = if rank == 0 { limit } else { INLINE_CHILD_LIMIT };
                 let (children, direct_count) =
                     list.direct_children(&d.path, d.start, d.end, false, child_cap);
@@ -193,12 +204,13 @@ pub fn filter_path_list(list: &PathList, query: &str, limit: usize) -> FuzzyPath
         };
     }
 
-    dir_matches.truncate(MAX_FOLDER_HITS);
     let folders: Vec<FuzzyFolderHit> = dir_matches
         .into_iter()
         .enumerate()
-        .map(|(rank, (idx, score, positions))| {
+        .map(|(rank, (idx, score))| {
             let d: &DirSpan = &dirs[idx];
+            let _ = score_target(&d.path, &parsed, &mut scratch);
+            let positions = scratch.positions.clone();
             let child_cap = if rank < AUTO_EXPAND_FOLDERS {
                 INLINE_CHILD_LIMIT
             } else {
@@ -220,29 +232,42 @@ pub fn filter_path_list(list: &PathList, query: &str, limit: usize) -> FuzzyPath
         })
         .collect();
 
-    // Score matching files.
-    let mut hits: Vec<FuzzyPathHit> = Vec::new();
-    for path in &list.paths {
+    // Score matching files with lightweight (index, score) pairs (zero String / Vec clones across
+    // up to 300k entries), select Top-K in O(N), then extract positions only for the winners.
+    let mut file_matches: Vec<(usize, f64)> = Vec::new();
+    for (idx, path) in list.paths.iter().enumerate() {
         if path.ends_with('/') {
             continue;
         }
         if let Some(score) = score_target(path, &parsed, &mut scratch) {
-            hits.push(FuzzyPathHit {
-                path: path.clone(),
-                score,
-                positions: scratch.positions.clone(),
-            });
+            file_matches.push((idx, score));
         }
     }
 
-    hits.sort_by(|a, b| {
-        b.score
-            .partial_cmp(&a.score)
+    let cmp_file = |a: &(usize, f64), b: &(usize, f64)| {
+        b.1.partial_cmp(&a.1)
             .unwrap_or(Ordering::Equal)
-            .then_with(|| a.path.len().cmp(&b.path.len()))
-            .then_with(|| a.path.cmp(&b.path))
-    });
-    hits.truncate(limit);
+            .then_with(|| list.paths[a.0].len().cmp(&list.paths[b.0].len()))
+            .then_with(|| list.paths[a.0].cmp(&list.paths[b.0]))
+    };
+    if file_matches.len() > limit {
+        file_matches.select_nth_unstable_by(limit, cmp_file);
+        file_matches.truncate(limit);
+    }
+    file_matches.sort_by(cmp_file);
+
+    let hits: Vec<FuzzyPathHit> = file_matches
+        .into_iter()
+        .map(|(idx, score)| {
+            let path = &list.paths[idx];
+            let _ = score_target(path, &parsed, &mut scratch);
+            FuzzyPathHit {
+                path: path.clone(),
+                score,
+                positions: scratch.positions.clone(),
+            }
+        })
+        .collect();
 
     FuzzyPathResult {
         hits,

@@ -42,6 +42,10 @@ pub struct PathList {
     /// Changes when `paths` does (a hash of them, under 2^53 so the page reads
     /// it exactly): the page passes it back to get no list when nothing changed.
     pub version: u64,
+    /// Cached count of non-directory file entries in `self.paths` (O(1) for Quick Open).
+    #[serde(skip)]
+    #[ts(skip)]
+    file_count: usize,
     /// Lazy directory index built once on first Quick Open search.
     #[serde(skip)]
     #[ts(skip)]
@@ -60,10 +64,30 @@ impl PathList {
         paths.hash(&mut h);
         truncated.hash(&mut h);
         let version = h.finish() & ((1 << 53) - 1);
+        let file_count = paths.iter().filter(|p| !p.ends_with('/')).count();
         Self {
             paths,
             truncated,
             version,
+            file_count,
+            dirs: OnceLock::new(),
+            lex_index: OnceLock::new(),
+        }
+    }
+
+    /// Number of non-directory files in `self.paths` (cached at construction).
+    pub(crate) fn file_count(&self) -> usize {
+        self.file_count
+    }
+
+    #[doc(hidden)]
+    pub fn from_parts(paths: Vec<String>, truncated: bool, version: u64) -> Self {
+        let file_count = paths.iter().filter(|p| !p.ends_with('/')).count();
+        Self {
+            paths,
+            truncated,
+            version,
+            file_count,
             dirs: OnceLock::new(),
             lex_index: OnceLock::new(),
         }

@@ -38,20 +38,44 @@ pub async fn tree(
 }
 
 #[tauri::command(rename_all = "snake_case")]
-/// Every path of the worktree; `None` when it is still the list of version
-/// `known`, the one the page already has (most file events change no path,
-/// and the list of a large worktree is megabytes).
+/// Every path of the worktree encoded as raw UTF-8 bytes
+/// (`[u64 le version][u8 flags][NUL-separated paths]`), or an empty buffer when
+/// it is still version `known`. Skips JSON string escaping and `JSON.parse` on
+/// large monorepos.
 pub async fn paths(
     core: Core<'_>,
     worktree: String,
     known: Option<u64>,
-) -> CommandResult<Option<Arc<pathlist::PathList>>> {
+) -> CommandResult<tauri::ipc::Response> {
     let c = Arc::clone(&core);
-    blocking(move || {
+    let bytes = blocking(move || {
         let list = c.all_paths(&c.authorize(&worktree)?)?;
-        Ok((known != Some(list.version)).then_some(list))
+        if known == Some(list.version) {
+            return Ok(Vec::new());
+        }
+        Ok(encode_path_list(&list))
     })
-    .await
+    .await?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+fn encode_path_list(list: &pathlist::PathList) -> Vec<u8> {
+    let payload_len: usize = list
+        .paths
+        .iter()
+        .map(|p| p.len() + 1)
+        .sum::<usize>()
+        .saturating_sub(1);
+    let mut buf = Vec::with_capacity(9 + payload_len);
+    buf.extend_from_slice(&list.version.to_le_bytes());
+    buf.push(u8::from(list.truncated));
+    for (i, path) in list.paths.iter().enumerate() {
+        if i > 0 {
+            buf.push(0);
+        }
+        buf.extend_from_slice(path.as_bytes());
+    }
+    buf
 }
 
 /// Fuzzy-search worktree file paths in Rust so Quick Open avoids loading
@@ -179,5 +203,35 @@ fn expand_tilde(path: PathBuf) -> PathBuf {
     match (path.strip_prefix("~"), std::env::home_dir()) {
         (Ok(rest), Some(home)) => home.join(rest),
         _ => path,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn encodes_path_list_header_and_nul_delimited_paths() {
+        let empty = pathlist::PathList::from_parts(Vec::new(), false, 12345);
+        let bytes = encode_path_list(&empty);
+        assert_eq!(bytes.len(), 9);
+        assert_eq!(u64::from_le_bytes(bytes[0..8].try_into().unwrap()), 12345);
+        assert_eq!(bytes[8], 0);
+
+        let populated = pathlist::PathList::from_parts(
+            vec!["a.rs".into(), "src/中文.ts".into(), "empty/".into()],
+            true,
+            9_007_199_254_740_991,
+        );
+        let bytes = encode_path_list(&populated);
+        assert_eq!(
+            u64::from_le_bytes(bytes[0..8].try_into().unwrap()),
+            9_007_199_254_740_991
+        );
+        assert_eq!(bytes[8], 1);
+        assert_eq!(
+            std::str::from_utf8(&bytes[9..]).unwrap(),
+            "a.rs\0src/中文.ts\0empty/"
+        );
     }
 }

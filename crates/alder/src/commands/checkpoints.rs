@@ -25,6 +25,9 @@ use crate::state::write_atomic;
 const MAX_CHECKPOINTS_PER_WORKTREE: usize = 20;
 /// Cap files snapshotted per checkpoint so giant bulk-change states stay bounded.
 const MAX_CHECKPOINT_FILES: usize = 500;
+/// Maximum bytes hashed when fingerprinting a binary/oversized file for checkpoint equality.
+const MAX_BINARY_HASH_BYTES: u64 = 64 * 1024 * 1024;
+const INDEX_FILE: &str = "index.json";
 
 static CHECKPOINT_SEQ: AtomicU64 = AtomicU64::new(0);
 
@@ -93,6 +96,10 @@ struct CheckpointData {
     /// Working-tree text of each changed file at capture time (`None` = deleted).
     /// Unchanged files are resolved on demand from `head`, keeping capture O(changed).
     files: HashMap<String, Option<String>>,
+    /// Size + FNV-1a content fingerprint for binary/oversized files changed at capture time
+    /// so unchanged binary files are not falsely reported as modified.
+    #[serde(default)]
+    binary_hashes: HashMap<String, (u64, u64)>,
 }
 
 impl CheckpointData {
@@ -102,9 +109,41 @@ impl CheckpointData {
             label: self.label.clone(),
             created_at: self.created_at,
             head: self.head.clone(),
-            file_count: self.files.len(),
+            file_count: self.files.len() + self.binary_hashes.len(),
         }
     }
+}
+
+fn fnv1a_bytes(bytes: &[u8]) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for &b in bytes {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    h
+}
+
+fn hash_worktree_file(root: &Path, rel: &str) -> Option<(u64, u64)> {
+    use std::io::Read;
+    let abs = alder_core::paths::resolve(root, rel).ok()??;
+    let meta = std::fs::metadata(&abs).ok()?;
+    if !meta.is_file() || meta.len() > MAX_BINARY_HASH_BYTES {
+        return None;
+    }
+    let mut file = std::fs::File::open(&abs).ok()?;
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut buf = [0u8; 32 * 1024];
+    loop {
+        let n = file.read(&mut buf).ok()?;
+        if n == 0 {
+            break;
+        }
+        for &b in &buf[..n] {
+            h ^= u64::from(b);
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
+    Some((meta.len(), h))
 }
 
 fn load_checkpoint(file: &Path) -> Option<CheckpointData> {
@@ -112,28 +151,54 @@ fn load_checkpoint(file: &Path) -> Option<CheckpointData> {
     serde_json::from_str(&raw).ok()
 }
 
-fn list_checkpoints_inner(cp: &Checkpoints, worktree: &str) -> Vec<CheckpointSummary> {
-    let _guard = cp.lock.lock();
-    let dir = cp.worktree_dir(worktree);
-    let Ok(entries) = std::fs::read_dir(&dir) else {
+fn sort_summaries(list: &mut [CheckpointSummary]) {
+    list.sort_by(|a, b| {
+        b.created_at
+            .total_cmp(&a.created_at)
+            .then_with(|| b.id.cmp(&a.id))
+    });
+}
+
+fn save_index(dir: &Path, list: &[CheckpointSummary]) -> std::io::Result<()> {
+    let json = serde_json::to_string(list).map_err(std::io::Error::other)?;
+    write_atomic(&dir.join(INDEX_FILE), &json)
+}
+
+/// Read the lightweight `index.json` metadata manifest; if absent (or corrupt),
+/// rebuild it once from the existing `<id>.json` files and persist it.
+fn load_or_build_index(dir: &Path) -> Vec<CheckpointSummary> {
+    let index_path = dir.join(INDEX_FILE);
+    if let Ok(raw) = std::fs::read_to_string(&index_path)
+        && let Ok(mut list) = serde_json::from_str::<Vec<CheckpointSummary>>(&raw)
+    {
+        sort_summaries(&mut list);
+        return list;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
     };
     let mut out = Vec::new();
     for entry in entries.flatten() {
         let path = entry.path();
-        if path.extension().and_then(|e| e.to_str()) != Some("json") {
+        if path.file_name().and_then(|n| n.to_str()) == Some(INDEX_FILE)
+            || path.extension().and_then(|e| e.to_str()) != Some("json")
+        {
             continue;
         }
         if let Some(data) = load_checkpoint(&path) {
             out.push(data.summary());
         }
     }
-    out.sort_by(|a, b| {
-        b.created_at
-            .total_cmp(&a.created_at)
-            .then_with(|| b.id.cmp(&a.id))
-    });
+    sort_summaries(&mut out);
+    if !out.is_empty() {
+        let _ = save_index(dir, &out);
+    }
     out
+}
+
+fn list_checkpoints_inner(cp: &Checkpoints, canonical_worktree: &str) -> Vec<CheckpointSummary> {
+    let _guard = cp.lock.lock();
+    load_or_build_index(&cp.worktree_dir(canonical_worktree))
 }
 
 fn create_checkpoint_inner(
@@ -143,9 +208,11 @@ fn create_checkpoint_inner(
     label: Option<String>,
 ) -> alder_core::Result<CheckpointSummary> {
     let root = core.authorize(worktree)?;
+    let canonical = root.to_string_lossy().into_owned();
     let head = core.head_sha(&root)?;
     let changes = core.changes(&root)?;
     let mut files = HashMap::new();
+    let mut binary_hashes = HashMap::new();
     for ch in changes.iter().take(MAX_CHECKPOINT_FILES) {
         if ch.kind == ChangeKind::Deleted {
             files.insert(ch.path.clone(), None);
@@ -155,10 +222,16 @@ fn create_checkpoint_inner(
             Ok(Some(FileContent::Text { content, .. })) if content.len() <= MAX_BYTES => {
                 files.insert(ch.path.clone(), Some(content));
             }
+            Ok(Some(FileContent::Binary { .. } | FileContent::TooLarge { .. }))
+            | Ok(Some(FileContent::Text { .. })) => {
+                if let Some(sig) = hash_worktree_file(&root, &ch.path) {
+                    binary_hashes.insert(ch.path.clone(), sig);
+                }
+            }
             Ok(None) => {
                 files.insert(ch.path.clone(), None);
             }
-            _ => {}
+            Err(_) => {}
         }
     }
 
@@ -170,26 +243,13 @@ fn create_checkpoint_inner(
     let created_at = now_ms as f64;
 
     let _guard = cp.lock.lock();
-    let dir = cp.worktree_dir(worktree);
-    let mut existing: Vec<(f64, PathBuf)> = std::fs::read_dir(&dir)
-        .ok()
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|e| {
-            let p = e.path();
-            if p.extension().and_then(|x| x.to_str()) != Some("json") {
-                return None;
-            }
-            let d = load_checkpoint(&p)?;
-            Some((d.created_at, p))
-        })
-        .collect();
+    let dir = cp.worktree_dir(&canonical);
+    let mut index = load_or_build_index(&dir);
 
     let clean_label = label
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| format!("检查点 #{}", existing.len() + 1));
+        .unwrap_or_else(|| format!("检查点 #{}", index.len() + 1));
 
     let data = CheckpointData {
         id: id.clone(),
@@ -197,20 +257,23 @@ fn create_checkpoint_inner(
         created_at,
         head,
         files,
+        binary_hashes,
     };
     let summary = data.summary();
     let json = serde_json::to_string(&data).map_err(|e| alder_core::Error::Io(e.into()))?;
     let dest = dir.join(format!("{id}.json"));
     write_atomic(&dest, &json).map_err(alder_core::Error::Io)?;
 
-    // Keep at most MAX_CHECKPOINTS_PER_WORKTREE checkpoints per worktree.
-    existing.push((created_at, dest));
-    if existing.len() > MAX_CHECKPOINTS_PER_WORKTREE {
-        existing.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let drop_count = existing.len() - MAX_CHECKPOINTS_PER_WORKTREE;
-        for (_, old) in existing.into_iter().take(drop_count) {
-            let _ = std::fs::remove_file(old);
+    // Keep at most MAX_CHECKPOINTS_PER_WORKTREE checkpoints per worktree using the metadata index.
+    index.push(summary.clone());
+    sort_summaries(&mut index);
+    if index.len() > MAX_CHECKPOINTS_PER_WORKTREE {
+        for old in index.drain(MAX_CHECKPOINTS_PER_WORKTREE..) {
+            let _ = std::fs::remove_file(dir.join(format!("{}.json", old.id)));
         }
+    }
+    if let Err(e) = save_index(&dir, &index) {
+        tracing::warn!("saving checkpoint index {}: {e}", dir.display());
     }
     Ok(summary)
 }
@@ -229,10 +292,39 @@ fn checkpoint_old_side(
             symlink: false,
         }));
     }
+    if let Some(&(size, _)) = cp.binary_hashes.get(path) {
+        return Ok(Some(FileContent::Binary { size }));
+    }
     if let Some(head) = cp.head.as_deref() {
         return core.file_at(root, head, path);
     }
     Ok(None)
+}
+
+fn binary_sides_equal(
+    core: &alder_core::Alder,
+    root: &Path,
+    cp: &CheckpointData,
+    rel: &str,
+    old_size: u64,
+    new_size: u64,
+) -> bool {
+    if old_size != new_size {
+        return false;
+    }
+    let old_sig = if let Some(&sig) = cp.binary_hashes.get(rel) {
+        Some(sig)
+    } else if let Some(head) = cp.head.as_deref() {
+        core.read_raw_at(root, head, rel)
+            .ok()
+            .map(|raw| (raw.len() as u64, fnv1a_bytes(&raw)))
+    } else {
+        None
+    };
+    match (old_sig, hash_worktree_file(root, rel)) {
+        (Some(a), Some(b)) => a == b,
+        _ => false,
+    }
 }
 
 fn checkpoint_diff_inner(
@@ -242,8 +334,9 @@ fn checkpoint_diff_inner(
     id: &str,
 ) -> alder_core::Result<CheckpointDiff> {
     let root = core.authorize(worktree)?;
+    let canonical = root.to_string_lossy();
     let path = cp
-        .file(worktree, id)
+        .file(&canonical, id)
         .ok_or_else(|| alder_core::Error::BadRequest(format!("invalid checkpoint id: {id}")))?;
     let data = {
         let _guard = cp.lock.lock();
@@ -252,6 +345,7 @@ fn checkpoint_diff_inner(
     .ok_or_else(|| alder_core::Error::NotFound(format!("checkpoint not found: {id}")))?;
 
     let mut candidates: BTreeSet<String> = data.files.keys().cloned().collect();
+    candidates.extend(data.binary_hashes.keys().cloned());
     for ch in core.changes(&root)?.iter() {
         candidates.insert(ch.path.clone());
     }
@@ -273,6 +367,10 @@ fn checkpoint_diff_inner(
                 Some(FileContent::Text { content: a, .. }),
                 Some(FileContent::Text { content: b, .. }),
             ) if a == b => continue,
+            (
+                Some(FileContent::Binary { size: a } | FileContent::TooLarge { size: a, .. }),
+                Some(FileContent::Binary { size: b } | FileContent::TooLarge { size: b, .. }),
+            ) if binary_sides_equal(core, &root, &data, &rel, *a, *b) => continue,
             (None, Some(_)) => ChangeKind::Added,
             (Some(_), None) => ChangeKind::Deleted,
             _ => ChangeKind::Modified,
@@ -294,7 +392,7 @@ fn checkpoint_file_diff_inner(
 ) -> alder_core::Result<FileDiff> {
     let root = core.authorize(worktree)?;
     let path = cp
-        .file(worktree, id)
+        .file(&root.to_string_lossy(), id)
         .ok_or_else(|| alder_core::Error::BadRequest(format!("invalid checkpoint id: {id}")))?;
     let data = {
         let _guard = cp.lock.lock();
@@ -327,8 +425,8 @@ pub async fn checkpoint_list(
     let c = Arc::clone(&core);
     let cp = checkpoints.inner().clone();
     blocking(move || {
-        let _ = c.authorize(&worktree)?;
-        Ok(list_checkpoints_inner(&cp, &worktree))
+        let root = c.authorize(&worktree)?;
+        Ok(list_checkpoints_inner(&cp, &root.to_string_lossy()))
     })
     .await
 }
@@ -369,13 +467,21 @@ pub async fn checkpoint_drop(
     let cp = checkpoints.inner().clone();
     blocking(move || {
         let root = c.authorize(&worktree)?;
-        let Some(file) = cp.file(&root.to_string_lossy(), &id) else {
+        let canonical = root.to_string_lossy();
+        let Some(file) = cp.file(&canonical, &id) else {
             return Err(alder_core::Error::BadRequest(format!(
                 "invalid checkpoint id: {id}"
             )));
         };
         let _guard = cp.lock.lock();
         let _ = std::fs::remove_file(file);
+        let dir = cp.worktree_dir(&canonical);
+        let mut index = load_or_build_index(&dir);
+        let before = index.len();
+        index.retain(|s| s.id != id);
+        if index.len() != before {
+            let _ = save_index(&dir, &index);
+        }
         Ok(())
     })
     .await
@@ -472,6 +578,30 @@ mod tests {
         git(&["commit", "-qm", "turn 2"]);
         let after_commit = checkpoint_diff_inner(&core, &cps, wt_str, &cp.id).unwrap();
         assert_eq!(after_commit.files.len(), 3);
+
+        // Verify metadata index.json is written, rebuilt if missing, and binary equality works
+        let cp_dir = cps.worktree_dir(wt_str);
+        assert!(cp_dir.join(INDEX_FILE).exists());
+        assert_eq!(list_checkpoints_inner(&cps, wt_str).len(), 1);
+        std::fs::remove_file(cp_dir.join(INDEX_FILE)).unwrap();
+        assert_eq!(list_checkpoints_inner(&cps, wt_str).len(), 1);
+        assert!(cp_dir.join(INDEX_FILE).exists());
+
+        std::fs::write(repo.join("img.bin"), b"\x00\x01\x02\x03").unwrap();
+        let cp_bin = create_checkpoint_inner(&core, &cps, wt_str, Some("Bin".into())).unwrap();
+        // Unchanged binary file must not show up as Modified
+        let bin_same = checkpoint_diff_inner(&core, &cps, wt_str, &cp_bin.id).unwrap();
+        assert!(
+            bin_same.files.is_empty(),
+            "unchanged binary should be skipped: {:?}",
+            bin_same.files
+        );
+        // Same-size modified binary file must show up as Modified
+        std::fs::write(repo.join("img.bin"), b"\x00\x01\x02\x04").unwrap();
+        let bin_diff = checkpoint_diff_inner(&core, &cps, wt_str, &cp_bin.id).unwrap();
+        assert_eq!(bin_diff.files.len(), 1);
+        assert_eq!(bin_diff.files[0].path, "img.bin");
+        assert_eq!(bin_diff.files[0].kind, ChangeKind::Modified);
 
         let _ = std::fs::remove_dir_all(&root);
     }

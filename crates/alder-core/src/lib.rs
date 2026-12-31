@@ -46,6 +46,9 @@ pub struct Alder {
     /// Canonical worktree roots already checked to be git worktrees, so the
     /// check (one `git worktree list`) runs once per worktree, not per command.
     roots: RwLock<HashSet<PathBuf>>,
+    /// Maps raw (possibly symlinked) client paths to their canonical root so
+    /// [`Self::forget`] can evict canonical entries after a worktree is deleted.
+    raw_to_canonical: Mutex<HashMap<PathBuf, PathBuf>>,
     /// Opened repositories, one per worktree root (gix handles are cheap to
     /// clone into thread-locals, expensive to open).
     repos: Mutex<HashMap<PathBuf, gix::ThreadSafeRepository>>,
@@ -92,10 +95,16 @@ impl Alder {
     /// `stat` calls), so one that becomes a repository is checked as one.
     pub fn authorize(&self, worktree: &str) -> Result<PathBuf> {
         let missing = || Error::WorktreeMissing(format!("not a git worktree: {worktree}"));
-        let Ok(path) = Path::new(worktree).canonicalize() else {
-            self.forget(Path::new(worktree));
+        let raw = Path::new(worktree);
+        let Ok(path) = raw.canonicalize() else {
+            self.forget(raw);
             return Err(missing());
         };
+        if raw != path {
+            self.raw_to_canonical
+                .lock()
+                .insert(raw.to_path_buf(), path.clone());
+        }
         if self.roots.read().contains(&path) {
             return Ok(path);
         }
@@ -119,8 +128,18 @@ impl Alder {
     }
 
     fn forget(&self, path: &Path) {
-        self.roots.write().remove(path);
-        self.repos.lock().remove(path);
+        let canonical = self.raw_to_canonical.lock().remove(path);
+        let mut roots = self.roots.write();
+        roots.remove(path);
+        if let Some(ref c) = canonical {
+            roots.remove(c);
+        }
+        drop(roots);
+        let mut repos = self.repos.lock();
+        repos.remove(path);
+        if let Some(ref c) = canonical {
+            repos.remove(c);
+        }
     }
 
     // ---- read-only views (root must come from `authorize`) --------------
@@ -616,14 +635,14 @@ impl Alder {
     }
 
     fn repo(&self, root: &Path) -> Result<gix::Repository> {
-        let mut repos = self.repos.lock();
-        if let Some(r) = repos.get(root) {
+        if let Some(r) = self.repos.lock().get(root) {
             return Ok(r.to_thread_local());
         }
+        // Open outside `self.repos` so disk/packfile I/O on one worktree never blocks others.
         let ts = gix::ThreadSafeRepository::open(root).map_err(Error::git)?;
-        let local = ts.to_thread_local();
-        repos.insert(root.to_path_buf(), ts);
-        Ok(local)
+        let mut repos = self.repos.lock();
+        let cached = repos.entry(root.to_path_buf()).or_insert(ts);
+        Ok(cached.to_thread_local())
     }
 }
 
@@ -812,5 +831,37 @@ mod tests {
 
         assert!(core.tree_at(&canon, "HEAD", Some("README.md")).is_err());
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn forget_cleans_canonical_entries_for_deleted_symlinked_worktree() {
+        let base = std::env::temp_dir().join(format!("alder-forget-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let real = base.join("real");
+        let link = base.join("link");
+        fs::create_dir_all(&real).unwrap();
+        let st = std::process::Command::new("git")
+            .current_dir(&real)
+            .args(["init", "-q", "-b", "main"])
+            .status()
+            .unwrap();
+        assert!(st.success());
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+
+        let core = Alder::default();
+        let canon = core.authorize(link.to_str().unwrap()).unwrap();
+        let _ = core.repo(&canon).unwrap();
+        assert!(core.roots.read().contains(&canon));
+        assert!(core.repos.lock().contains_key(&canon));
+
+        // Remove the symlink + target; next authorize(link) must evict canonical caches.
+        fs::remove_file(&link).unwrap();
+        fs::remove_dir_all(&real).unwrap();
+        assert!(core.authorize(link.to_str().unwrap()).is_err());
+        assert!(!core.roots.read().contains(&canon));
+        assert!(!core.repos.lock().contains_key(&canon));
+
+        let _ = fs::remove_dir_all(&base);
     }
 }

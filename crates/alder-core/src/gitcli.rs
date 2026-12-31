@@ -99,6 +99,73 @@ pub fn run_capped(cwd: &Path, args: &[&str], max_bytes: usize) -> Result<(Vec<u8
     Ok((buf, false))
 }
 
+/// Stream stdout line-by-line (reusing one buffer), stopping early as soon as
+/// `on_line` returns `ControlFlow::Break(())` or `max_lines` lines are scanned.
+/// Terminates and reaps the child process cleanly on early stop or IO error.
+pub fn run_lines_until<F>(cwd: &Path, args: &[&str], max_lines: usize, mut on_line: F) -> Result<()>
+where
+    F: FnMut(&str) -> std::ops::ControlFlow<()>,
+{
+    use std::io::BufRead;
+    let mut child = git_command(cwd, args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let stdout = child.stdout.take().expect("stdout is piped");
+    let stderr = child.stderr.take().expect("stderr is piped");
+    let err_reader = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = stderr.take(MAX_STDERR_BYTES).read_to_end(&mut buf);
+        buf
+    });
+    let mut reader = std::io::BufReader::new(stdout);
+    let mut line_buf = Vec::new();
+    let mut stopped_early = false;
+    let mut scanned = 0usize;
+    loop {
+        line_buf.clear();
+        match reader.read_until(b'\n', &mut line_buf) {
+            Ok(0) => break,
+            Ok(_) => {}
+            Err(err) => {
+                drop(reader);
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = err_reader.join();
+                return Err(err.into());
+            }
+        }
+        while matches!(line_buf.last(), Some(b'\n' | b'\r')) {
+            line_buf.pop();
+        }
+        let line = String::from_utf8_lossy(&line_buf);
+        scanned += 1;
+        if on_line(&line).is_break() || scanned >= max_lines {
+            stopped_early = true;
+            break;
+        }
+    }
+    drop(reader);
+    if stopped_early {
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = err_reader.join();
+        return Ok(());
+    }
+    let status = child.wait()?;
+    let stderr_bytes = err_reader.join().unwrap_or_default();
+    if !status.success() {
+        let msg = String::from_utf8_lossy(&stderr_bytes).trim().to_string();
+        return Err(Error::Git(if msg.is_empty() {
+            format!("git {} failed ({})", args.join(" "), status)
+        } else {
+            msg
+        }));
+    }
+    Ok(())
+}
+
 /// `run` with `input` on stdin, written from another thread so that a large
 /// output cannot block git while it still reads.
 pub fn run_with_input(cwd: &Path, args: &[&str], input: Vec<u8>) -> Result<Vec<u8>> {

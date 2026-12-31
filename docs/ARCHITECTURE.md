@@ -88,7 +88,7 @@ The cost is that the page runs in WKWebView (Safari's engine) on macOS, not Chro
 **The whole file tree in one answer, presorted by the app.** The `paths` command lists every non-ignored path with `ignore`'s parallel walker (every `.gitignore` level respected) and sorts it like `@pierre/trees` does by default: folders first, case-insensitive, numbers in natural order. The front end passes it to `preparePresortedFileTreeInput` without sorting again.
 - 27.5k paths: about 95–160ms, about 150KB with brotli, identical to sorting in JS.
 - At most 300k paths; beyond that the response says `truncated` and the UI shows it.
-- The list carries a `version`, a hash of its paths. The page passes the version it holds (`known`), and when the list is still that one the answer is `null` and the page keeps the object it has: most file events change no path, and without this every event sent the whole list (1.8MB for 27.5k paths) and the file tree compared it again.
+- The list carries a `version`, a hash of its paths, and is sent over `tauri::ipc::Response` as a compact binary frame (`[u64 le version][u8 flags][NUL-separated UTF-8 paths]`) to skip JSON string escaping and `JSON.parse` on large monorepos. The page passes the version it holds (`known`), and when the list is still that one the app returns an empty buffer (`null`) and the page keeps the object it has: most file events change no path, and without this every event sent the whole list and the file tree compared it again.
 - When files appear or disappear, the front end diffs the old and new path sets and updates the tree with `model.batch(add/remove)` instead of rebuilding it.
 
 **Live updates.**
@@ -291,7 +291,7 @@ Commands are called with `invoke(name, args)` (`web/src/api`); arguments keep th
 |---|---|
 | `project` | the project at a path: name, canonical path of the main worktree (any subfolder works; `~` allowed) and whether it is a git repository; a folder outside any repository is a plain project of its own; fails when the folder is gone or git refuses the repository |
 | `worktrees` | the worktrees of the project at that path; a plain folder's one worktree is the folder |
-| `paths` | every path of the tree, presorted; `null` when it is still the version the page passed (`known`) |
+| `paths` | every path of the tree, presorted, encoded as a raw UTF-8 binary frame (`tauri::ipc::Response`); empty buffer (`null`) when it is still the version the page passed (`known`) |
 | `fuzzy_paths` | fuzzy-search file paths in Rust against the cached path list (top `limit` hits with UTF-16 highlight positions + total file count), so Quick Open never copies huge path lists into WebKit |
 | `tree` | one directory level (for lazy loading; unused by the UI today) |
 | `file` | file content: `text` (with `lossy` when it was not valid UTF-8), `binary` or `too_large` |
@@ -305,7 +305,7 @@ Commands are called with `invoke(name, args)` (`web/src/api`); arguments keep th
 | `snapshot_save` · `snapshot_drop` · `snapshot_drop_worktree` | keep a reviewed file's text · forget it · forget a worktree's |
 | `diff_since_review` | the kept text against the working tree's file, answered as `diff` is, with when it was reviewed and whether it reads the same again; `null` without a kept copy |
 | `snapshots_changed` | which of the given reviewed paths read otherwise than their kept copies (asked after a time nobody watched the worktree) |
-| `checkpoint_create` · `checkpoint_list` · `checkpoint_diff` · `checkpoint_file_diff` · `checkpoint_drop` | worktree-wide agent-turn checkpoints stored in app data (never in `.git`): capture current changed files · list checkpoints · list files changed since a checkpoint · diff one file against a checkpoint · delete a checkpoint |
+| `checkpoint_create` · `checkpoint_list` · `checkpoint_diff` · `checkpoint_file_diff` · `checkpoint_drop` | worktree-wide agent-turn checkpoints stored in app data with a lightweight `index.json` metadata manifest and binary content fingerprints (never in `.git`): capture current changed files · list checkpoints · list files changed since a checkpoint · diff one file against a checkpoint · delete a checkpoint |
 | `search` · `search_cancel` | content search (with Rust-side `path_filter` and `changed_only` scope), grouped by file, with match ranges · stop the search with that id |
 | `goto_definition` · `find_references` · `file_symbols` | on-demand Tree-sitter go-to-definition (local scope, config-aware imports & re-exports, receiver type hints, ranked fallback), AST-verified references (local/file/package/workspace scoped, import-affinity grouped, comment/string filtered), and in-file symbol outline (`@` Quick Open); definition and reference queries cancel via `search_cancel` |
 | `watch` · `unwatch` | send the worktree's changes to a Channel (`{scope: files|git|resync, paths}`) · stop |

@@ -2,6 +2,7 @@
 //! Every query scans ref names first without opening objects so repositories
 //! with 10k+ branches and tags stay responsive.
 
+use std::ops::ControlFlow;
 use std::path::Path;
 
 use serde::Serialize;
@@ -9,9 +10,12 @@ use serde::Serialize;
 use super::*;
 use crate::{Result, gitcli};
 
-/// Above this many matched refs, fall back to a single prefix scan rather than
-/// passing thousands of ref names on the command line.
+/// Above this many matched refs, fall back to a streaming prefix scan rather
+/// than passing thousands of ref names on the command line.
 const MAX_FILTERED_REF_ARGS: usize = 512;
+/// Hard ceiling on lines streamed during a wide-filter fallback so repos with
+/// tens of thousands of refs never buffer or stall indefinitely.
+const MAX_WIDE_REF_SCAN: usize = 20_000;
 
 /// Branches and tags matching `q` (11k refs in real repos: filtered here).
 pub fn refs(root: &Path, q: &str, limit: usize) -> Result<Vec<RefLabel>> {
@@ -105,7 +109,7 @@ pub fn refs(root: &Path, q: &str, limit: usize) -> Result<Vec<RefLabel>> {
                 }
             }
         } else {
-            let out = gitcli::run_string(
+            gitcli::run_lines_until(
                 root,
                 &[
                     "for-each-ref",
@@ -113,17 +117,19 @@ pub fn refs(root: &Path, q: &str, limit: usize) -> Result<Vec<RefLabel>> {
                     "--format=%(refname)",
                     prefix,
                 ],
+                MAX_WIDE_REF_SCAN,
+                |line| {
+                    if let Some(label) = classify_ref(line)
+                        && label.name.to_lowercase().contains(&q)
+                    {
+                        hits.push(label);
+                        if hits.len() >= limit {
+                            return ControlFlow::Break(());
+                        }
+                    }
+                    ControlFlow::Continue(())
+                },
             )?;
-            for label in out
-                .lines()
-                .filter_map(classify_ref)
-                .filter(|r| r.name.to_lowercase().contains(&q))
-            {
-                hits.push(label);
-                if hits.len() >= limit {
-                    break;
-                }
-            }
         }
     }
     Ok(hits)
@@ -168,36 +174,36 @@ pub struct BranchInfo {
 
 const BRANCH_FMT: &str = "--format=%(refname:short)%1f%(objectname)%1f%(upstream:short)%1f%(upstream:track,nobracket)%1f%(committerdate:unix)%1f%(contents:subject)%1f%(authorname)%1f%(HEAD)%1f%(worktreepath)";
 
+fn parse_branch_line(l: &str) -> Option<BranchInfo> {
+    let f: Vec<&str> = l.split('\x1f').collect();
+    if f.len() < 9 {
+        return None;
+    }
+    let (mut ahead, mut behind) = (0, 0);
+    for part in f[3].split(", ") {
+        if let Some(n) = part.strip_prefix("ahead ") {
+            ahead = n.parse().unwrap_or(0);
+        } else if let Some(n) = part.strip_prefix("behind ") {
+            behind = n.parse().unwrap_or(0);
+        }
+    }
+    Some(BranchInfo {
+        name: f[0].to_string(),
+        sha: f[1].to_string(),
+        upstream: Some(f[2].to_string()).filter(|s| !s.is_empty()),
+        ahead,
+        behind,
+        gone: f[3] == "gone",
+        time: f[4].parse().unwrap_or(0),
+        subject: f[5].to_string(),
+        author: f[6].to_string(),
+        current: f[7] == "*",
+        worktree: Some(f[8].to_string()).filter(|s| !s.is_empty()),
+    })
+}
+
 fn parse_branches(out: &str) -> Vec<BranchInfo> {
-    out.lines()
-        .filter_map(|l| {
-            let f: Vec<&str> = l.split('\x1f').collect();
-            if f.len() < 9 {
-                return None;
-            }
-            let (mut ahead, mut behind) = (0, 0);
-            for part in f[3].split(", ") {
-                if let Some(n) = part.strip_prefix("ahead ") {
-                    ahead = n.parse().unwrap_or(0);
-                } else if let Some(n) = part.strip_prefix("behind ") {
-                    behind = n.parse().unwrap_or(0);
-                }
-            }
-            Some(BranchInfo {
-                name: f[0].to_string(),
-                sha: f[1].to_string(),
-                upstream: Some(f[2].to_string()).filter(|s| !s.is_empty()),
-                ahead,
-                behind,
-                gone: f[3] == "gone",
-                time: f[4].parse().unwrap_or(0),
-                subject: f[5].to_string(),
-                author: f[6].to_string(),
-                current: f[7] == "*",
-                worktree: Some(f[8].to_string()).filter(|s| !s.is_empty()),
-            })
-        })
-        .collect()
+    out.lines().filter_map(parse_branch_line).collect()
 }
 
 /// Local branches matching `q`, most recently committed first (with ahead /
@@ -248,7 +254,8 @@ pub fn branches(root: &Path, q: &str, limit: usize) -> Result<(Vec<BranchInfo>, 
         let out = gitcli::run_string(root, &args)?;
         parse_branches(&out)
     } else {
-        let out = gitcli::run_string(
+        let mut out = Vec::with_capacity(limit);
+        gitcli::run_lines_until(
             root,
             &[
                 "for-each-ref",
@@ -256,12 +263,20 @@ pub fn branches(root: &Path, q: &str, limit: usize) -> Result<(Vec<BranchInfo>, 
                 BRANCH_FMT,
                 "refs/heads",
             ],
+            MAX_WIDE_REF_SCAN,
+            |line| {
+                if let Some(b) = parse_branch_line(line)
+                    && b.name.to_lowercase().contains(&q)
+                {
+                    out.push(b);
+                    if out.len() >= limit {
+                        return ControlFlow::Break(());
+                    }
+                }
+                ControlFlow::Continue(())
+            },
         )?;
-        parse_branches(&out)
-            .into_iter()
-            .filter(|b| b.name.to_lowercase().contains(&q))
-            .take(limit)
-            .collect()
+        out
     };
 
     // Ensure the checked-out HEAD branch is never dropped by `--count` when it matches `q`.
@@ -341,7 +356,8 @@ pub fn remote_branches(root: &Path, q: &str, limit: usize) -> Result<(Vec<Branch
         let out = gitcli::run_string(root, &args)?;
         return Ok((parse_branches(&out), total));
     }
-    let out = gitcli::run_string(
+    let mut page = Vec::with_capacity(limit);
+    gitcli::run_lines_until(
         root,
         &[
             "for-each-ref",
@@ -349,13 +365,21 @@ pub fn remote_branches(root: &Path, q: &str, limit: usize) -> Result<(Vec<Branch
             BRANCH_FMT,
             "refs/remotes",
         ],
+        MAX_WIDE_REF_SCAN,
+        |line| {
+            if let Some(b) = parse_branch_line(line)
+                && !b.name.ends_with("/HEAD")
+                && b.name.contains('/')
+                && b.name.to_lowercase().contains(&q)
+            {
+                page.push(b);
+                if page.len() >= limit {
+                    return ControlFlow::Break(());
+                }
+            }
+            ControlFlow::Continue(())
+        },
     )?;
-    let page: Vec<BranchInfo> = parse_branches(&out)
-        .into_iter()
-        .filter(|b| !b.name.ends_with("/HEAD") && b.name.contains('/'))
-        .filter(|b| b.name.to_lowercase().contains(&q))
-        .take(limit)
-        .collect();
     Ok((page, total))
 }
 
@@ -372,23 +396,23 @@ pub struct TagInfo {
 
 const TAG_FMT: &str = "--format=%(refname:short)%1f%(objectname)%1f%(*objectname)%1f%(creatordate:unix)%1f%(contents:subject)";
 
+fn parse_tag_line(l: &str) -> Option<TagInfo> {
+    let f: Vec<&str> = l.split('\x1f').collect();
+    if f.len() < 5 {
+        return None;
+    }
+    let annotated = !f[2].is_empty();
+    Some(TagInfo {
+        name: f[0].to_string(),
+        sha: if annotated { f[2] } else { f[1] }.to_string(),
+        time: f[3].parse().unwrap_or(0),
+        subject: f[4].to_string(),
+        annotated,
+    })
+}
+
 fn parse_tags(out: &str) -> Vec<TagInfo> {
-    out.lines()
-        .filter_map(|l| {
-            let f: Vec<&str> = l.split('\x1f').collect();
-            if f.len() < 5 {
-                return None;
-            }
-            let annotated = !f[2].is_empty();
-            Some(TagInfo {
-                name: f[0].to_string(),
-                sha: if annotated { f[2] } else { f[1] }.to_string(),
-                time: f[3].parse().unwrap_or(0),
-                subject: f[4].to_string(),
-                annotated,
-            })
-        })
-        .collect()
+    out.lines().filter_map(parse_tag_line).collect()
 }
 
 pub fn tags(root: &Path, q: &str, limit: usize) -> Result<(Vec<TagInfo>, usize)> {
@@ -430,15 +454,23 @@ pub fn tags(root: &Path, q: &str, limit: usize) -> Result<(Vec<TagInfo>, usize)>
         let out = gitcli::run_string(root, &args)?;
         return Ok((parse_tags(&out), total));
     }
-    let out = gitcli::run_string(
+    let mut page = Vec::with_capacity(limit);
+    gitcli::run_lines_until(
         root,
         &["for-each-ref", "--sort=-creatordate", TAG_FMT, "refs/tags"],
+        MAX_WIDE_REF_SCAN,
+        |line| {
+            if let Some(t) = parse_tag_line(line)
+                && t.name.to_lowercase().contains(&q)
+            {
+                page.push(t);
+                if page.len() >= limit {
+                    return ControlFlow::Break(());
+                }
+            }
+            ControlFlow::Continue(())
+        },
     )?;
-    let page: Vec<TagInfo> = parse_tags(&out)
-        .into_iter()
-        .filter(|t| t.name.to_lowercase().contains(&q))
-        .take(limit)
-        .collect();
     Ok((page, total))
 }
 

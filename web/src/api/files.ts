@@ -11,13 +11,17 @@ import type { PathList } from "@/generated/PathList";
 import type { SinceReview } from "@/generated/SinceReview";
 
 import { call, schemeUrl } from "./client";
+import { decodePathListResponse } from "./path-list";
 
 /** Where `rawUrl` reads a file from: the worktree, unless a revision or a blob id is given. */
 export type RawSource = { version?: number; revision?: string; oid?: string };
 
 export const filesApi = {
   /** The path list; `null` when it is still version `known`, the one the caller has. */
-  paths: (worktree: string, known: number | null = null) => call<PathList | null>("paths", { worktree, known }),
+  paths: async (worktree: string, known: number | null = null): Promise<PathList | null> => {
+    const raw = await call<ArrayBuffer>("paths", { worktree, known });
+    return decodePathListResponse(raw);
+  },
   /** Fuzzy-search file paths in Rust so Quick Open avoids loading the full path list into WebKit. */
   fuzzyPaths: (worktree: string, query: string, limit = 60) =>
     call<FuzzyPathResult>("fuzzy_paths", { worktree, query, limit }),
