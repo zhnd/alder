@@ -104,7 +104,7 @@ export function useService({
     count: virtualDynamic ? tokenizer.lineCount : 0,
     getScrollElement: () => scrollEl,
     estimateSize: () => lineHeight,
-    overscan: 100,
+    overscan: 35,
     useFlushSync: false,
     measureElement: virtualDynamic ? (el) => el.getBoundingClientRect().height : undefined,
   });

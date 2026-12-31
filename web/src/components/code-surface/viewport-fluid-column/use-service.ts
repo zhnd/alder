@@ -126,7 +126,7 @@ export function useService({
     count: virtualDynamic ? rows.length : 0,
     getScrollElement: () => scrollEl,
     estimateSize: (index) => (rows[index]?.type === "separator" ? SEPARATOR_HEIGHT : lineHeight),
-    overscan: 100,
+    overscan: 35,
     useFlushSync: false,
     measureElement: virtualDynamic ? (el) => el.getBoundingClientRect().height : undefined,
   });

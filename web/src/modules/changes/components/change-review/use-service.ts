@@ -275,7 +275,7 @@ export function useService() {
           queryKey = keys.diff(worktree, c.path);
           queryFn = () => api.diff(worktree, c.path, c.old_path);
         }
-        void queryClient.prefetchQuery({ queryKey, queryFn, staleTime: Number.POSITIVE_INFINITY, gcTime: 60_000 });
+        void queryClient.prefetchQuery({ queryKey, queryFn, staleTime: Number.POSITIVE_INFINITY, gcTime: 20_000 });
       }
     }, 120);
 

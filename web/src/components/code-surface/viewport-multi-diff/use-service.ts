@@ -199,7 +199,7 @@ export function useService({
       if (r.row.type === "separator") return SEPARATOR_HEIGHT;
       return lineHeight;
     },
-    overscan: 100,
+    overscan: 35,
     useFlushSync: false,
     measureElement: directMode ? undefined : (el) => el.getBoundingClientRect().height,
   });

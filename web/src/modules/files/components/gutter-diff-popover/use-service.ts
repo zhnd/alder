@@ -15,7 +15,7 @@ export function useService({ worktree, path, oldPath, blocks, state, host, onSte
   const q = useQuery({
     queryKey: keys.diff(worktree, path),
     queryFn: () => api.diff(worktree, path, oldPath),
-    gcTime: 60_000,
+    gcTime: 15_000,
   });
 
   useEffect(() => {

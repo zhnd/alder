@@ -2,93 +2,78 @@
 
 ## Scope
 
-- This file covers the front end under `web/`; shared rules (commands, product invariants, verification, commits) are in the root [`AGENTS.md`](../AGENTS.md).
+Rules for `web/`. Shared commands, invariants, modularity limits, verification, and commit rules live in the root [`AGENTS.md`](../AGENTS.md).
 
-## Layout And Modules
+## Layout And Module Boundaries
 
-The structure follows the Next.js App Router docs ("store project files outside of `app`") and [zhnd/lumo](https://github.com/zhnd/lumo). Everything is under `web/src`:
+Next.js App Router with all application code under `web/src/`:
 
-| Folder               | Holds                                                                                                                                                     | May import                                                                          |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `app/`               | routes (`layout.tsx` files, `page.tsx` files of a few lines) and what the root layout loads (`globals.css`)                                               | `modules/` entries; the root layout also `components/ui` and `lib/` (its providers) |
-| `modules/<feature>/` | the code of one feature (`workbench`, `files`, `changes`, `search`, `git`)                                                                                | `api/`, `generated/`, `lib/`, `components/`, other modules' public surface (below)  |
-| `components/`        | `ui/`: shadcn primitives, never edited (style them with `className` or CSS variables); a few generic pieces (`pane`, `virtual-list`, `list-context-menu`) | `lib/`                                                                              |
-| `api/`               | the app's commands (`call` over Tauri's `invoke`), one file per area; query keys (`keys.ts`); shared `queryOptions` (`queries.ts`)                        | `generated/`                                                                        |
-| `generated/`         | API types generated from Rust by ts-rs; never edited (`pnpm generate-types`)                                                                              |                                                                                     |
-| `lib/`               | small shared helpers, the location store, global preferences, the saved-state storage                                                                     |                                                                                     |
+| Folder | Responsibility | Allowed imports |
+| --- | --- | --- |
+| `app/` | Thin route entries (`page.tsx`, `layout.tsx`) and `globals.css` | `modules/` entries; root layout also `components/ui`, `lib/` |
+| `modules/<feature>/` | Feature domains: `workbench`, `files`, `changes`, `search`, `git`, `settings` | `api/`, `generated/`, `lib/`, `components/`, other modules' public surface |
+| `components/` | Shared UI: `ui/` (unmodified shadcn primitives), `code-surface/` (Light-DOM code & diff views), `pane`, `virtual-list`, `list-context-menu`, `segmented`, `show-window`, `time-label` | `lib/` |
+| `api/` | Tauri IPC wrappers (`call`), query keys (`keys.ts`), shared `queryOptions` (`queries.ts`) | `generated/` |
+| `generated/` | Rust-exported `ts-rs` types — never edit (`pnpm generate-types`) | — |
+| `lib/` | Shared helpers, `syntax/` tokenizer & palette, `diff-options.ts`, `state/` stores | `api/`, `generated/` |
 
-`api/`, `components/`, `generated/` and `lib/` never import from `modules/`.
+`api/`, `components/`, `generated/`, and `lib/` never import from `modules/`.
 
-**A route is one module.** A page is `import { Git } from "@/modules/git"; export default function Page() { return <Git />; }`. A new view is a route under `app/(workbench)` plus a module whose entry renders `Panels` (from `modules/workbench`). The workbench (title bar, activity bar, dialog, overlays) is the `(workbench)` layout and the module `modules/workbench`.
-
-**A module's files:**
-
+**Module layout:**
 ```
 modules/<feature>/
-  index.tsx          the entry component (named export, PascalCase), UI only
-  use-service.ts     the entry's hooks
-  navigation.ts      hooks other modules may call (useOpenFile, useOpenCommit, ...), and its location parameters
-  <name>-store.ts    zustand stores
-  libs.ts, constants.ts, types.ts, use-<name>.ts   code shared by several of its components
-  components/
-    index.ts         re-exports, for use inside the module
-    <kebab-name>/    one folder per component
+  index.tsx          Entry view (named PascalCase export), render only
+  use-service.ts     Entry hooks & state orchestration
+  navigation.ts      Cross-module navigation hooks and URL/location params
+  <name>-store.ts    Zustand store (one per concern)
+  libs.ts, constants.ts, types.ts, use-<name>.ts   Feature-shared helpers
+  components/<kebab-name>/                         One folder per component
 ```
 
-**A module's public surface** — all another module may import:
+**Public surface & imports:**
+- Across modules, import only: the module entry (`@/modules/files`, for routes/workbench), root hooks/stores (`navigation.ts`, `*-store.ts`), or a specific component folder (`@/modules/files/components/diff-viewer`).
+- Never import another module's `components/index.ts` barrel (breaks route splitting and lazy overlays) or another component's internals (`use-service.ts`, `libs.ts`, `types.ts`).
+- Use relative imports (`./`, `../`) inside a module and `@/` across modules or shared folders.
+- **Modules talk through hooks and stores, never prop-drilled callbacks:** call owning navigation hooks (`useOpenFile`, `useOpenCommit`, `useShowFileHistory`) or stores (`useSideBar`, `useRevealStore`, `useQuickOpenStore`). Each module exclusively reads its own location params (`useWorktree`, `useFileParams`, `useReviewedPath`, `useDetailParams`).
 
-- its entry (`@/modules/files`), for routes and the workbench only;
-- its root files: `navigation.ts`, `*-store.ts` and other root hooks (`@/modules/workbench/worktree`, `@/modules/files/viewer`, ...);
-- a component folder by path (`@/modules/files/components/diff-viewer`), never the `components` barrel: a barrel pulls every component into the importer's chunk, which breaks route splitting and the lazy overlays.
+**Component folder convention (kebab-case):**
+- `index.tsx`: render only — no React state/effect/memo/query/store/router hooks; call `useService(props)` and render. Keep `memo` row components here.
+- `use-service.ts`: hooks, queries, store selectors, handlers, effects; exports one `useService`. Never embed non-trivial pure calculations here.
+- `libs.ts` (or `<name>-libs.ts` beside a hook): pure functions only, covered by sibling `libs.test.ts` (auto-discovered by `pnpm test`).
+- `types.ts` / `constants.ts`: types (prefer `as const` objects over `enum`) and `UPPER_SNAKE_CASE` constants.
+- Purely presentational components need only `index.tsx` (plus `types.ts` if props are complex).
+- **No monolith components:** keep each file focused (**≤ 300 lines** target, **~400 lines** split trigger) by extracting sub-hooks (`use-*.ts`), pure helpers (`libs.ts`), or child components.
 
-Never import another module's component internals (`use-service.ts`, `libs.ts`, `types.ts` inside a component folder). Within a module, import with relative paths (`./`, `../`); across modules and from shared folders, with `@/`.
+## State And Caching
 
-**Modules talk through hooks and stores, never props.** A component does not take navigation callbacks or refs: it calls the owning module's hook (`useOpenFile()`, `useOpenCommit()`, `useShowFileHistory()`) or changes a store (`useSideBar`, `useRevealStore`, `useQuickOpenStore`). Each module owns its location parameters and is the only one to read them, through its hook: workbench `project`, `worktree` (`useWorktree`); files `path`, `line`, `oldPath`, `diff`, `source` (`useFileParams`); changes `change` (`useReviewedPath`); git `commit`, `detailPath`, `revision`, `compare`, `committedOnly` (`useDetailParams`). To change another module's parameters, call its navigation hook.
+- **TanStack Query (`staleTime: Infinity`):** freshness comes strictly from the change stream (`modules/workbench/events.ts`), never polling. Do not pass `signal` to Tauri commands (only `search` cancels, by ID). Components fetch their own data via `useQuery` / `api/queries.ts` rather than fetching at the top and passing props down.
+- **Memory-bounded caches:** keep default `gcTime` tight (`20s`, `15–20s` for heavy file/diff/prefetch queries) and register any new heavy query root in `HEAVY_QUERY_ROOTS` (`events.ts`) so idle windows and departed worktrees reclaim multi-MB payloads cleanly.
+- **Location store (`lib/state/location.ts`):** routes live in `app/(workbench)`; all other view state (`project`, `worktree`, `path`, `line`, `commit`, ...) lives in the per-window location store (`sessionStorage`). Navigate with `useNavigate()`, `useOpenLocation()`, or `<Link>`; never use URL query params or `useSearchParams`.
+- **Persisted Zustand stores (`lib/state/storage.ts`):** one JSON file per store (`state/<name>.json`). Use `persist` with `storage` (window-local) or `sharedStorage` (synced across all windows: `preferences`, `projects`, `project-tabs`, `worktree-tabs`, `changes-reviewed`, `changes-comments`). Every persisted store must join the hydration gate in `modules/workbench/use-service.ts` (`useHydrated`). In actions, check `get()` before calling `set()` to avoid redundant disk writes.
+- **Selectors:** subscribe with narrow selectors (`useXxx((s) => s.field)`). Read actions via selectors during render, and `useXxx.getState()` only inside event handlers.
+- **Theme:** stored in `localStorage` via `next-themes` to prevent first-paint flash. Pass resolved theme (`useCodeThemeType` in `lib/highlight.tsx`), never `"system"`, to code views.
+- **React Compiler pitfalls:**
+  - Read module-level mutable state via `useSyncExternalStore`, never directly beside a hook.
+  - Drain `useVirtualizer` (`getTotalSize()`, `getVirtualItems()`) inside `use-service.ts` and return plain values — never return the mutable `virtualizer` instance to `index.tsx`, or the compiler will memoize `getTotalSize()` forever.
 
-**A component is a folder** (kebab-case):
+## Rendering, Code Surfaces, And WebKit Performance
 
-- `index.tsx`: renders only. No `useState`, `useEffect`, `useRef`, `useMemo`, `useCallback`, queries, store selectors or router hooks; it calls `useService(props)` and renders what it returns. A `memo` row stays `memo` here.
-- `use-service.ts`: hooks, queries, store reads, handlers and effects only; exports one `useService`. Do not place non-trivial pure calculations in `use-service.ts` or custom `use-*.ts` hooks — extract them to `libs.ts`.
-- `types.ts`: props and other types; no `enum` (`as const` objects).
-- `libs.ts` (or `<name>-libs.ts` beside a standalone hook): pure functions, no hooks. All non-trivial pure calculations (layout/scroll geometry, row/tree building, search, filtering, indexing, selection/range math, neighbor/prefetch picking, formatting) must live here rather than inside `use-service.ts` or hooks, and must be covered by unit tests in a sibling `libs.test.ts` (or `<name>-libs.test.ts`, automatically run by `pnpm test`). `constants.ts`: constants (`UPPER_SNAKE_CASE` primitives, `as const` objects).
-- A presentational component without hooks is just `index.tsx` (plus `types.ts` if its props are complex).
+- **Light-DOM code surfaces (`components/code-surface/`):** all read-only code, split/unified/fluid diffs, and commit multi-diffs use `ViewportCode`, `ViewportDiff`, `ViewportFluidColumn`, and `ViewportMultiDiff` backed by the synchronous `@pierre/highlights` `ViewportTokenizer` (`lib/syntax/`) and the 75-slot CSS palette (`<style id="alder-syntax-palette">` updated by `HighlightProvider`).
+- **Lazy `@pierre/diffs` edit surface:** `@pierre/diffs` is lazy-loaded (`next/dynamic`, `ssr: false`) **only** inside `EditableCodeView` while actively editing. It requires `itemMetrics: { lineHeight: useCodeLineHeight() }`, bumps `version` (`diffVersion`) on any diff/option change, and disposes its highlighter (`disposeHighlighter()`) shortly after the last edit surface unmounts.
+- **WebKit GPU & memory guardrails:**
+  - Never put `backdrop-blur` over scrolling code surfaces (creates huge Retina `@2x` offscreen `IOSurface` layers).
+  - Do not use `content-visibility: auto` on direct-flow code chunks (`≤ 600` rows render directly in normal flow; `> 600` rows use quantized block windowing or `useVirtualizer`).
+  - Keep virtualizer `overscan` bounded (`35` for dynamic code/diff rows, `50` for fixed block windows, `8–20` for sidebar/search lists) and dispose tokenizers cleanly on unmount (`ViewportTokenizer.dispose()`).
+- **UI & tooling rules:**
+  - Workbench is client-only (`ssr: false`), but never access browser globals at module import time.
+  - Next.js 16 docs ship in `node_modules/next/dist/docs/`; check them before using unfamiliar APIs.
+  - Do not wrap Radix/shadcn primitives with manual hover/open state. Add primitives via `pnpm dlx shadcn@latest add <name>` (unset `HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY` if behind a proxy; change `"cn"` imports to `@/lib/utils` and `pnpm remove cn`).
+  - Isolate text inputs with `lib/use-debounced-input.ts` so keystrokes only re-render the input.
+  - Use Biome (`pnpm format`); any `biome-ignore` comment must state why.
 
-**Where code goes:** used by one component, in its folder; by several components of a module, at the module root; by several modules, in `lib/` or `components/` (generic UI) or the owning module's public surface.
+## Interaction, Visuals, And Verification
 
-**Stores:** one per concern, `<name>-store.ts` at the owning module's root (global preferences in `lib/state/preferences.ts`). A new persisted store must also join the hydration gate in `modules/workbench/use-service.ts` (`useHydrated`); otherwise the app renders before it has loaded and shows its defaults.
-
-## State
-
-- The app's data goes through TanStack Query with `staleTime: Infinity`, invalidated precisely by the change stream (`modules/workbench/events.ts`); no polling. Commands cannot be stopped once sent: do not pass `signal` to them (search alone cancels, by id). A component fetches what it shows itself (`useQuery`, shared definitions in `src/api/queries.ts`); never fetch at the top and pass data down.
-- The address bar shows only the view (the route, `app/(workbench)`); nothing else goes in the URL. Where the window is (project, worktree, open file, dialog, ...) is the location store (`src/lib/state/location.ts`): per window in sessionStorage, the last place saved for new windows. A component reads the parameters it needs through its module's hook (`useLocationParam` inside). Navigate with `useNavigate()` (change parameters, and switch view in the same call), or `useOpenLocation()` to restore a saved place; `<Link href={route}>` for view switches. Do not add query parameters or read `useSearchParams`.
-- The theme is the one setting outside the app's state files: next-themes keeps it in localStorage and applies it before the page draws (the state files load asynchronously, so the page would flash the other theme). Code views take the resolved theme as `themeType` (`useCodeThemeType` in `src/lib/highlight.tsx`), never `"system"`, which follows the operating system rather than the page.
-- A saved store is one JSON file the app writes, `state/<name>.json` in its data folder (see Stores above). Follow the zustand docs: `persist` with `storage` (or `sharedStorage`) from `lib/state/storage.ts`, with data and actions in the store. Do not build your own persistence layer, and do not write migrations for versions that never shipped.
-- persist's `set` writes storage on every call: actions check with `get()` first and call `set` only when something changed.
-- The component that shows a piece of state subscribes to it with a selector; do not collect state in the workbench and pass it down. During render, get actions with `useXxx((s) => s.action)`; use `useXxx.getState()` only inside event handlers.
-- With the React Compiler on, a hook that reads module-level data must return it from `useSyncExternalStore`'s snapshot; data read beside the call is memoized and never updates (a "recent change" label once never appeared). Similarly, `useVirtualizer` returns one mutable instance whose reference never changes (the compiler bails out of the hook calling `useVirtualizer`, not the component rendering it), so `use-service.ts` must call `virtual.getTotalSize()` and `virtual.getVirtualItems()` and return those values rather than returning `virtual` for `index.tsx` to call (otherwise the compiler memoizes `getTotalSize()` forever on the first render).
-- `preferences` and `worktree-tabs` are shared by every window (`sharedStorage` in `lib/state/storage.ts`: after a write the app tells the other windows, which re-read the store); the other stores are "what this window is looking at". Anything the user expects to change everywhere at once must use `sharedStorage`: persist writes the whole record, so a window holding a stale copy undoes another window's change on its next write. The review marks, comments and project list are shared the same way.
-
-## Components
-
-- Biome formats and lints (`biome.json`, `pnpm format`); the pre-commit hook runs it on staged files. Ignore a rule only with a `biome-ignore` comment that says why.
-- The workbench is client-only (loaded with `ssr: false` in the `(workbench)` layout), so no SSR workarounds; modules must still not touch browser APIs at import time, since the build imports them.
-- Next.js 16 is newer than most training data: its docs ship in `node_modules/next/dist/docs/`; read the relevant page before using an API you are unsure of.
-- Use third-party components the way their docs show; do not add your own event handling around Radix / shadcn components (a hand-made "create the hover card on hover" once left cards stuck open).
-- Add shadcn components with `pnpm dlx shadcn@latest add <name>`. Behind an HTTP proxy the CLI may fail; unset `HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY` for it. It writes `from "cn"` and installs an unrelated `cn` package: change the import to `@/lib/utils` and run `pnpm remove cn`.
-- Any list that can be long is virtual (`@tanstack/react-virtual` or `components/virtual-list`) with `memo` rows; a list's context menu is one shared `components/list-context-menu`, rows carry only `data-menu-key`.
-- Text boxes are their own components using `lib/use-debounced-input.ts`, so a keystroke re-renders only the box.
-- Other lazy components use `next/dynamic` with `ssr: false` (options an object literal): only `ssr: false` or `loading` gives one its own Suspense boundary; without it, loading it blanks the whole workbench.
-- A CodeView item is re-rendered only when its `version` changes: anything that changes an item's diff (data, diff settings) must change its version (`diffVersion` in `src/lib/diff-options.ts`). Render options the highlight worker pool owns (`lineDiffType`, theme) are ignored on a view; set them on the pool (`setRenderOptions`, see `HighlightProvider`).
-- Every `@pierre/diffs` code view needs `itemMetrics: { lineHeight }` with `lineHeight` from `useCodeLineHeight()` (`src/lib/state/preferences.ts`, the line height the settings chose) so virtual scrolling matches the CSS; otherwise long files cannot be scrolled to the end. Anything placed by line (the blame gutter) uses the same hook.
-
-## Interaction And Visuals
-
-- Interactions follow VS Code (shortcuts, preview tabs, context menus).
-- The Git and Changes views own the main area; commits, files, compared files and revisions open in the dialog, and closing it leaves the list as it was.
-- Neutral surfaces; show state with small marks (letters, dots, thin lines), never large tinted blocks. UI strings are currently Chinese; keep new strings consistent with the surrounding UI.
-
-## Verification
-
-- Check UI changes in the app's development window (see the root `AGENTS.md`); a plain browser at :3300 cannot call the app. The web inspector: right-click in the window, Inspect Element.
-- Judge performance by main-thread long tasks and frame time; render counts are only a hint.
-- For lane graph changes, compare the output with the unchanged version row by row (`rowShape` without lane positions must match the VS Code port).
+- Match VS Code idioms (shortcuts, preview tabs, context menus). `Changes` and `Git` own the main area; commits, files, comparisons, and revisions open in dialogs without losing list position.
+- Keep surfaces neutral: communicate state with small marks (letters, dots, 2–3px bars), never heavy tinted blocks. Keep UI copy in natural Chinese consistent with surrounding views.
+- Verify UI behavior inside the `pnpm dev` Tauri window (Inspect Element via right-click). Judge performance by main-thread long tasks, frame time, and live `vmmap --summary` on `WebContent` — render counts are only a hint.
+- For git lane-graph changes, verify `rowShape` output row-by-row against the VS Code port.

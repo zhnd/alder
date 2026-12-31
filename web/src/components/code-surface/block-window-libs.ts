@@ -1,17 +1,17 @@
 /** Files / diffs up to this many rows render directly in normal flow with zero scroll virtualization. */
 export const DIRECT_RENDER_THRESHOLD = 600;
 /**
- * Files / diffs using 50-row `content-visibility: auto` chunks (ViewportCode / ViewportDiff)
- * render directly in normal flow up to 600 rows; larger documents switch to the quantized block
- * window / virtualizer so WebKit never holds tens of thousands of off-screen DOM nodes and GPU tiles.
+ * Files / diffs render directly in normal flow up to 600 rows; larger documents switch
+ * to the quantized block window / virtualizer so WebKit never holds tens of thousands
+ * of off-screen DOM nodes and GPU tiles.
  */
 export const CHUNKED_DIRECT_THRESHOLD = 600;
-/** Rows per `content-visibility: auto` chunk (`50 * 22px = 1,100px` intrinsic height). */
+/** Rows per direct normal-flow chunk. */
 export const DIRECT_CHUNK_SIZE = 50;
 /** Shift the mounted slice only once every 50 rows (~1,100px) so 96%+ of scroll frames do zero React work. */
 export const BLOCK_STEP = 50;
-/** Keep 80 rows (~1,760px) pre-rendered both above and below the viewport to outpace fast macOS trackpad flings. */
-export const BLOCK_OVERSCAN = 80;
+/** Keep 50 rows (~1,100px) pre-rendered both above and below the viewport to outpace fast macOS trackpad flings. */
+export const BLOCK_OVERSCAN = 50;
 
 /** Build an O(1) prefix-sum table of row top offsets (`out[count]` = total height). */
 export function buildPrefixTops(count: number, rowHeight: number, rowHeights: readonly number[]): Float64Array {

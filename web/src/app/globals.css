@@ -567,9 +567,11 @@ html[data-platform="macos"] .title-bar {
   opacity: 0.78;
 }
 
+/* Direct normal-flow chunks (capped at 600 rows; larger documents virtualize):
+   avoid `content-visibility: auto` here because its implicit `contain: paint`
+   promotes every 50-row chunk into a separate Retina GPU tile on WebKit macOS. */
 .alder-code-chunk {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 1100px;
+  contain: style;
 }
 
 .alder-code-row {

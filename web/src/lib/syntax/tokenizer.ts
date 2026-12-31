@@ -365,10 +365,14 @@ export class ViewportTokenizer {
     if (activeStreamOwner === this) activeStreamOwner = null;
   }
 
-  /** Release any active streaming Wasm instance immediately back to the pool. */
+  /** Release active streaming Wasm and cached token buffers immediately on unmount. */
   dispose(): void {
     this.#attached = false;
     this.#runsCache.clear();
+    if (this.#hasEol) this.#cleanLines = null;
+    this.#packed = new Uint32Array(0);
+    this.#packedLen = 0;
+    this.#tokenizedThrough = 0;
     this.#releaseStream();
   }
 }

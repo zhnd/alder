@@ -7,8 +7,8 @@ Window: a Tauri webview (WKWebView on macOS) showing the static Next.js export
          (App Router + shadcn/ui + Tailwind v4), bundled in the app
   ├─ routes          one per view: / files, /changes, /search, /git; the workbench is their layout
   ├─ @pierre/trees    file tree: virtual scrolling, search, git status marks
-  ├─ code-surface     Light-DOM code, split/unified/fluid & commit diffs (direct normal flow up to 600 rows with
-  │                   50-row `content-visibility: auto` chunks; quantized block window / virtualized fallback past that)
+  ├─ code-surface     Light-DOM code, split/unified/fluid & commit diffs (direct normal flow up to 600 rows;
+  │                   quantized block window / virtualized fallback past that)
   │    └─ syntax      synchronous `@pierre/highlights` Wasm tokenizer (single shared instance + pooled stream),
   │                   75-slot CSS theme palette
   ├─ @pierre/diffs    lazy-loaded edit surface (mounted only while actively editing a file or diff) + patch parser

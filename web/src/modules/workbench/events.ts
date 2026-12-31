@@ -32,7 +32,7 @@ const HEAVY_QUERY_ROOTS = new Set([
 ]);
 
 /** Drop inactive caches after the window stays hidden or unfocused this long so idle windows shrink cleanly. */
-const IDLE_TRIM_MS = 60_000;
+const IDLE_TRIM_MS = 30_000;
 /** Reclaim departed worktree caches shortly after child views detach their observers. */
 const WORKTREE_LEAVE_TRIM_MS = 5_000;
 
