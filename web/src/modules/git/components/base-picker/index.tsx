@@ -21,7 +21,7 @@ const icon = (r: RefLabel) =>
 /** Searchable ref picker: repos carry thousands of branches, so the app filters. */
 export function BasePicker(props: Props) {
   const { value, suggestions, placeholder = "选择分支", ariaLabel } = props;
-  const { open, setOpen, q, setQ, refs, pick, isSha, querySha } = useService(props);
+  const { open, setOpen, q, setQ, refs, filteredRefs, pick, isSha, queryRef } = useService(props);
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -38,18 +38,20 @@ export function BasePicker(props: Props) {
       </PopoverTrigger>
       <PopoverContent align="start" className="w-80 p-0">
         <Command shouldFilter={false}>
-          <CommandInput value={q} onValueChange={setQ} placeholder="搜索分支、标签或输入提交号" />
+          <CommandInput value={q} onValueChange={setQ} placeholder="搜索分支、标签，或输入提交号 / HEAD~3" />
           <CommandList>
-            {querySha && (
-              <CommandGroup heading="提交号">
+            {queryRef && (
+              <CommandGroup heading="指定引用">
                 <CommandItem
-                  value={`sha:${querySha}`}
-                  onSelect={() => pick(querySha)}
+                  value={`ref:${queryRef}`}
+                  onSelect={() => pick(queryRef)}
                   className="font-mono text-[13px]"
                 >
                   <GitCommitHorizontal className="size-3.5 shrink-0" />
-                  <span className="min-w-0 truncate">使用提交 {querySha.slice(0, 10)}</span>
-                  {querySha === value && <Check className="ml-auto size-3.5 shrink-0" />}
+                  <span className="min-w-0 truncate">
+                    使用 {queryRef.length > 16 ? queryRef.slice(0, 10) : queryRef}
+                  </span>
+                  {queryRef === value && <Check className="ml-auto size-3.5 shrink-0" />}
                 </CommandItem>
               </CommandGroup>
             )}
@@ -57,17 +59,23 @@ export function BasePicker(props: Props) {
               <CommandGroup heading="常用">
                 {suggestions.map((s) => (
                   <CommandItem key={s} value={`s:${s}`} onSelect={() => pick(s)} className="font-mono text-[13px]">
-                    <Cloud className="size-3.5 shrink-0" />
+                    {s.includes("/") ? (
+                      <Cloud className="size-3.5 shrink-0" />
+                    ) : (
+                      <GitBranch className="size-3.5 shrink-0" />
+                    )}
                     <span className="min-w-0 truncate">{s}</span>
                     {s === value && <Check className="ml-auto size-3.5 shrink-0" />}
                   </CommandItem>
                 ))}
               </CommandGroup>
             )}
-            <CommandEmpty>{refs.isLoading ? "搜索中…" : "没有匹配的分支"}</CommandEmpty>
-            {refs.data && refs.data.length > 0 && (
+            <CommandEmpty>
+              {refs.error ? `加载分支失败：${refs.error.message}` : refs.isLoading ? "搜索中…" : "没有匹配的分支"}
+            </CommandEmpty>
+            {filteredRefs.length > 0 && (
               <CommandGroup heading={q ? "匹配" : "最近更新的分支"}>
-                {refs.data.map((r) => (
+                {filteredRefs.map((r) => (
                   <CommandItem
                     key={`${r.kind}:${r.name}`}
                     value={`${r.kind}:${r.name}`}

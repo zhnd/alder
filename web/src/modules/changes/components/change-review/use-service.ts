@@ -89,12 +89,12 @@ export function useService() {
       if (r?.unchanged) useReviewedStore.getState().mark(worktree, currentPath, true);
       return r;
     },
-    // only where the diff's new side is the working tree: not the staged part of a file changed since
-    enabled: !!current && isStale && part !== "staged",
+    // only where the diff's new side is the working tree: not staged part or checkpoint comparison
+    enabled: !!current && isStale && !checkpointId && part !== "staged",
     staleTime: 0,
-    gcTime: 0,
+    gcTime: 20_000,
   });
-  const reviewedAt = isStale && part !== "staged" ? (since.data?.at ?? null) : null;
+  const reviewedAt = isStale && !checkpointId && part !== "staged" ? (since.data?.at ?? null) : null;
   const sinceReview = reviewedAt !== null && !wholeChange;
   const sinceDiff = since.data?.diff;
   // the diff view reads it through its own query: a new key for each answer
@@ -172,14 +172,40 @@ export function useService() {
       toast.error("无法写入剪贴板", { description: e instanceof Error ? e.message : String(e) });
       return;
     }
-    const prev = pending.map((c) => ({ id: c.id, status: c.status, sentAt: c.sentAt }));
+    const prev = pending.map((c) => ({
+      id: c.id,
+      status: c.status,
+      sentAt: c.sentAt,
+      round: c.round,
+      addressed: c.addressed,
+    }));
+    const nextRound = (store.byWorktree[worktree]?.comments ?? []).reduce((m, c) => Math.max(m, c.round ?? 0), 0) + 1;
     store.markSent(
       worktree,
       pending.map((c) => c.id),
     );
+    let createdCheckpointId: string | null = null;
+    void api
+      .checkpointCreate(worktree, `第 ${nextRound} 轮发送`)
+      .then((cp) => {
+        createdCheckpointId = cp.id;
+        queryClient.invalidateQueries({ queryKey: keys.checkpoints(worktree) });
+      })
+      .catch(() => {});
     toast.success(`已复制 ${pending.length} 条评论，粘贴给 agent 即可`, {
       description: "已移入「待验证」，agent 改完后可逐条核验",
-      action: { label: "撤销", onClick: () => store.restoreStatuses(worktree, prev) },
+      action: {
+        label: "撤销",
+        onClick: () => {
+          store.restoreStatuses(worktree, prev);
+          if (createdCheckpointId) {
+            void api
+              .checkpointDrop(worktree, createdCheckpointId)
+              .then(() => queryClient.invalidateQueries({ queryKey: keys.checkpoints(worktree) }))
+              .catch(() => {});
+          }
+        },
+      },
     });
   };
 
@@ -224,6 +250,9 @@ export function useService() {
   const onReviewKey = useEffectEvent((e: KeyboardEvent) => {
     if (hasModalDialog()) return;
     if (isTyping(e)) return;
+    // Never fire single-key review shortcuts behind open Popovers/Menus or inside CommentEditor buttons
+    if (document.querySelector('[data-slot="popover-content"], [data-slot="dropdown-menu-content"]')) return;
+    if (e.target instanceof Element && e.target.closest("[data-comment-editor]")) return;
     if (e.altKey && !e.metaKey && !e.ctrlKey && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
       e.preventDefault();
       go(e.key === "ArrowDown" ? 1 : -1);
@@ -285,8 +314,9 @@ export function useService() {
   const outdated = useCommentAnchors(worktree, currentPath, currentOldPath);
   const review = useReviewComments(worktree, currentPath, outdated);
   // Comments sit on HEAD's lines (the old side) and the working tree's (the new side). When a side of this diff
-  // is neither (the reviewed text, the index), comments keep to the other side.
-  const commentSide = sinceReview || part === "unstaged" ? "additions" : part === "staged" ? "deletions" : null;
+  // is neither (the reviewed text, a checkpoint, the index), comments keep to the valid side.
+  const commentSide =
+    checkpointId || sinceReview || part === "unstaged" ? "additions" : part === "staged" ? "deletions" : null;
   const comments = useMemo(
     (): Omit<DiffComments, "render"> =>
       commentSide
@@ -294,7 +324,15 @@ export function useService() {
             annotations: review.annotations.filter((a) => a.side === commentSide),
             signature: `${commentSide}:${review.signature}`,
             onAdd: (range, fileDiff) => {
-              if ((range.side ?? "additions") === commentSide) review.onAdd(range, fileDiff);
+              if ((range.side ?? "additions") === commentSide) {
+                review.onAdd(range, fileDiff);
+              } else {
+                toast.info(
+                  commentSide === "additions"
+                    ? "当前视图仅支持在新侧代码行添加评论，切回完整差异可评论旧侧"
+                    : "暂存视图仅支持在旧侧代码行添加评论，切回「全部」或「未暂存」可评论新侧",
+                );
+              }
             },
           }
         : review,

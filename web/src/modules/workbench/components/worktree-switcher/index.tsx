@@ -46,6 +46,11 @@ export function WorktreeSwitcher(props: WorktreeSwitcherProps) {
             </span>
             {w.is_main && <span className={TAG}>主</span>}
             {w.detached && !w.branch && <span className={TAG}>分离</span>}
+            {w.prunable && (
+              <span className={cn(TAG, "text-caution")} title="目录已从磁盘删除，可运行 git worktree prune 清理">
+                已删除
+              </span>
+            )}
             {w.locked && <Lock className="size-3 text-muted-foreground" aria-label="已锁定" />}
           </span>
           {/* cut from the left: the end of a path tells worktrees apart */}
@@ -90,10 +95,13 @@ export function WorktreeSwitcher(props: WorktreeSwitcherProps) {
       <PopoverTrigger asChild>
         <button
           type="button"
-          className={cn(WIDGET, "h-7 shrink-0 rounded-[7px] px-1.5")}
-          aria-label="打开工作区"
-          title="打开工作区"
+          className={cn(WIDGET, "h-7 shrink-0 gap-1 rounded-[7px] px-1.5")}
+          aria-label={`打开工作区（共 ${count} 个）`}
+          title={`切换或打开其他工作区（共 ${count} 个，⌃⌘W）`}
         >
+          {others.length > 0 && (
+            <span className="text-[11px] font-medium text-muted-foreground tabular-nums">+{others.length}</span>
+          )}
           <ChevronDown className="size-3.5 text-muted-foreground" />
         </button>
       </PopoverTrigger>

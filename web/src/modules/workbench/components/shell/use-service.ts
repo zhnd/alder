@@ -63,7 +63,8 @@ export function useService() {
   const settings = useSettingsStore((s) => s.open);
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   if (settings && !settingsLoaded) setSettingsLoaded(true);
-  const definition = useDefinitionStore((s) => s.name !== null);
+  const definitionsOpen = useDefinitionStore((s) => s.definitions !== null);
+  const referencesOpen = useDefinitionStore((s) => s.references !== null);
 
   // the saved projects, checked: names, paths, and which are missing
   const ready = projects.isSuccess && !restoring;
@@ -81,7 +82,8 @@ export function useService() {
     onProject,
     quickOpenLoaded,
     settingsLoaded,
-    definition,
+    definitionsOpen,
+    referencesOpen,
     ready,
     missing,
     missingWorktree,

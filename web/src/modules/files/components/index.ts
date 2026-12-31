@@ -16,6 +16,7 @@ export { MenuItem } from "./menu-item";
 export { MenuSep } from "./menu-sep";
 export { MermaidDiagram } from "./mermaid-diagram";
 export { QuickOpen } from "./quick-open";
+export { ReferencesPanel } from "./references-panel";
 export { TreeView } from "./tree-view";
 export { ViewerHeader } from "./viewer-header";
 export { Loading, Unviewable } from "./viewer-states";

@@ -2,7 +2,7 @@
 
 import type { DiffLineAnnotation, FileDiffMetadata } from "@pierre/diffs";
 import type { CodeViewAnnotationArgs } from "@pierre/diffs/react";
-import { ArrowDown, ArrowUp, Copy, FoldVertical, Info, Pencil, Undo2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Copy, FoldVertical, Info, Pencil, RotateCcw, Undo2 } from "lucide-react";
 
 import { ViewportDiff } from "@/components/code-surface/viewport-diff";
 import { Button } from "@/components/ui/button";
@@ -48,6 +48,10 @@ export function DiffViewer(props: Props) {
     canRevertHunk,
     reverting,
     revertCurrentHunk,
+    undoCount,
+    lastUndoLabel,
+    undoing,
+    undoLastRevert,
     hasExpandedHunks,
     setHasExpandedHunks,
     collapseExpandedHunks,
@@ -178,7 +182,6 @@ export function DiffViewer(props: Props) {
 
   return (
     <>
-      {banner}
       <ViewerHeader
         worktree={worktree}
         path={path}
@@ -221,6 +224,18 @@ export function DiffViewer(props: Props) {
               </IconAction>
             )}
           </span>
+        )}
+        {undoCount > 0 && (
+          <button
+            type="button"
+            disabled={undoing}
+            onClick={undoLastRevert}
+            title={`撤销最近一次改动块还原（${lastUndoLabel ?? "上次还原"}）；若文件已被并发修改会自动中止保护`}
+            className="flex h-6 items-center gap-1 rounded-md bg-chrome-active px-1.5 text-[12px] text-foreground transition-colors hover:bg-chrome-hover disabled:opacity-45"
+          >
+            <RotateCcw className="size-3" />
+            <span>撤销还原{undoCount > 1 ? ` (${undoCount})` : ""}</span>
+          </button>
         )}
         {changedOnDisk ? (
           <span className="flex items-center gap-0.5 text-[12.5px]">
@@ -278,6 +293,7 @@ export function DiffViewer(props: Props) {
           </>
         )}
       </ViewerHeader>
+      {banner}
       {fluidCommentBanner}
       {(() => {
         const activeFluidSnapshot = fluid

@@ -15,7 +15,7 @@ import { useService } from "./use-service";
  */
 export function Welcome(props: Props) {
   const { changes, recent, onOpen, onOpenChange } = props;
-  const { projectName, current, branch, git, shownChanges } = useService(props);
+  const { projectName, current, branch, git, shownChanges, openChanges } = useService(props);
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <article className="mx-auto max-w-[36rem] px-10 pt-[12vh] pb-20">
@@ -61,9 +61,13 @@ export function Welcome(props: Props) {
               );
             })}
             {changes && changes.length > shownChanges.length && (
-              <p className="py-1 text-[13px] text-muted-foreground">
-                还有 {changes.length - shownChanges.length} 个，在左侧「改动」里查看
-              </p>
+              <button
+                type="button"
+                onClick={openChanges}
+                className="py-1 text-left text-[13px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+              >
+                还有 {changes.length - shownChanges.length} 个，前往「改动」查看 →
+              </button>
             )}
           </WelcomeSection>
         )}

@@ -83,14 +83,15 @@ export function useService({ worktree, sha, focusPath, initialTree }: Props) {
   }, [worktree, sha, selectedFile]);
 
   const stepFile = (d: 1 | -1) => {
-    if (selectedIndex < 0) return;
-    const next = files[selectedIndex + d];
-    if (next) setActiveFile(next.path);
+    if (files.length === 0) return;
+    const base = selectedIndex >= 0 ? selectedIndex : d === 1 ? -1 : files.length;
+    const next = files[(base + d + files.length) % files.length];
+    if (next) selectFile(next.path);
   };
 
-  // In fluid mode (single-file view), allow `[` / `]` and `⌥↑` / `⌥↓` to step across files in the commit.
+  // Allow `[` / `]` and `⌥↑` / `⌥↓` to step across files in both Split/Unified and Fluid modes.
   const onKey = useEffectEvent((e: KeyboardEvent) => {
-    if (!isFluid || files.length <= 1) return;
+    if (files.length <= 1) return;
     const target = e.composedPath()[0] ?? e.target;
     const typing =
       target instanceof HTMLElement &&
@@ -166,7 +167,12 @@ export function useService({ worktree, sha, focusPath, initialTree }: Props) {
   const selectFile = (path: string) => {
     setActiveFile(path);
     if (!isFluid) {
-      handle.current?.scrollToFile(path);
+      if (parsedFiles.some((f) => f.name === path)) {
+        handle.current?.scrollToFile(path);
+      } else {
+        // File omitted from truncated multi-file patch or binary/image: open single-file diff directly
+        openCommit(sha, path);
+      }
     }
   };
 

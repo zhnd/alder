@@ -36,10 +36,12 @@ export function groupKey(group: ChangeGroup, path: string) {
   return `${group}:${path}`;
 }
 
-/** Changes whose path holds the filter text (any case); all of them without one. */
+/** Changes whose path (or pre-rename path) holds the filter text (any case); all of them without one. */
 export function filterChanges(list: Change[], filter: string) {
   const q = filter.trim().toLowerCase();
-  return q ? list.filter((c) => c.path.toLowerCase().includes(q)) : list;
+  return q
+    ? list.filter((c) => c.path.toLowerCase().includes(q) || (c.old_path?.toLowerCase().includes(q) ?? false))
+    : list;
 }
 
 /** Nested folders with single-child chains compacted ("web/src/modules"). Optionally sorted by a recency timestamp desc. */

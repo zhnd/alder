@@ -17,6 +17,7 @@ export function useService() {
   const tabs = useProjectTabs((s) => s.open);
   const addTab = useProjectTabs((s) => s.add);
   const closeTabs = useProjectTabs((s) => s.close);
+  const addProject = useProjects((s) => s.add);
   const removeProject = useProjects((s) => s.remove);
   const select = (id: string) => {
     if (id !== project) goTo({ project: id });
@@ -36,13 +37,24 @@ export function useService() {
   const others = list.filter((p) => !opened.includes(p));
 
   const remove = (p: ProjectEntry) => {
+    const wasActive = p.id === project;
     removeProject(p.path);
     closeTabs([p.id]);
-    if (p.id === project) {
+    if (wasActive) {
       const next = opened.find((x) => x.id !== p.id) ?? others.find((x) => x.id !== p.id);
       goTo(next ? { project: next.id } : null);
     }
-    toast(`已移除 ${p.name}`, { description: "只是从 Alder 移除，磁盘上的文件不受影响" });
+    toast(`已移除 ${p.name}`, {
+      description: "只是从 Alder 移除，磁盘上的文件不受影响",
+      action: {
+        label: "撤销",
+        onClick: () => {
+          addProject(p.path);
+          addTab(p.id);
+          if (wasActive) goTo({ project: p.id });
+        },
+      },
+    });
   };
 
   // while typing a path, Escape gives up the path, not the whole menu

@@ -4,10 +4,11 @@ import { useCallback, useRef } from "react";
 import { create } from "zustand";
 import { api, type DefinitionHit, type ReferencesResult } from "@/api";
 import { useNavigate } from "@/lib/state/location";
-import { updateSearch } from "@/modules/search/search-store";
+import { focusSearch, updateSearch, useSearchStore } from "@/modules/search/search-store";
 import { useSideBar } from "@/modules/workbench/side-bar-store";
 
-import { useOpenFile } from "./navigation";
+import type { AnchorPoint } from "./nav-libs";
+import { CLOSE_DETAIL, useOpenFile } from "./navigation";
 
 export type NavLocation = {
   path: string;
@@ -19,36 +20,84 @@ export type NavLocation = {
   token: string;
   /** Optional unsaved or historical file content; omit for on-disk files. */
   content?: string | null;
+  /** Viewport pointer coordinates of the triggering click, for cursor-anchored popovers. */
+  anchor?: AnchorPoint;
 };
 
-export type DefinitionPickerMode = "definitions" | "references";
-
-type DefinitionStore = {
-  mode: DefinitionPickerMode;
-  /** The symbol being looked up; null when the picker is closed. */
-  name: string | null;
-  /** Click origin, used to switch between definitions and references inside the picker. */
-  origin: NavLocation | null;
+export type DefinitionPopupState = {
+  worktree: string;
+  name: string;
+  origin: NavLocation;
   /** Candidate definitions; null while loading. */
   candidates: DefinitionHit[] | null;
-  /** Reference results; null while loading. */
-  references: ReferencesResult | null;
-  showDefinitions: (name: string, origin: NavLocation, candidates: DefinitionHit[] | null) => void;
-  showReferences: (name: string, origin: NavLocation, references: ReferencesResult | null) => void;
-  close: () => void;
 };
 
-/** The symbol navigation picker's state (definitions & references). */
-export const useDefinitionStore = create<DefinitionStore>()((set) => ({
-  mode: "definitions",
-  name: null,
-  origin: null,
-  candidates: null,
+export type ReferencesPanelState = {
+  worktree: string;
+  name: string;
+  origin: NavLocation;
+  /** Reference results; null while loading. */
+  result: ReferencesResult | null;
+  /** Monotonic counter so re-triggering references on the same symbol resets panel view state cleanly. */
+  requestId: number;
+};
+
+export type F4Owner = "references" | "search";
+
+type DefinitionStore = {
+  /** Transient cursor-anchored popover for disambiguating 0 or multiple definitions. */
+  definitions: DefinitionPopupState | null;
+  /** Persistent right-side inspector drawer for browsing references across files. */
+  references: ReferencesPanelState | null;
+  /** Session-preserved drawer width & import filter preference. */
+  panelWidth: number;
+  hideImports: boolean;
+  /** Which result list currently owns global F4 / Shift+F4 stepping when both `/search` and `ReferencesPanel` exist. */
+  f4Owner: F4Owner;
+  showDefinitions: (worktree: string, name: string, origin: NavLocation, candidates: DefinitionHit[] | null) => void;
+  closeDefinitions: () => void;
+  showReferences: (worktree: string, name: string, origin: NavLocation, result: ReferencesResult | null) => void;
+  updateReferences: (requestId: number, name: string, result: ReferencesResult) => void;
+  closeReferences: () => void;
+  setPanelWidth: (width: number) => void;
+  toggleHideImports: () => void;
+  claimF4: (owner: F4Owner) => void;
+};
+
+let nextRequestId = 1;
+
+/** Symbol navigation UI state: transient definition popover + persistent references drawer. */
+export const useDefinitionStore = create<DefinitionStore>()((set, get) => ({
+  definitions: null,
   references: null,
-  showDefinitions: (name, origin, candidates) =>
-    set({ mode: "definitions", name, origin, candidates, references: null }),
-  showReferences: (name, origin, references) => set({ mode: "references", name, origin, references, candidates: null }),
-  close: () => set({ name: null, origin: null, candidates: null, references: null }),
+  panelWidth: 360,
+  hideImports: false,
+  f4Owner: "search",
+  showDefinitions: (worktree, name, origin, candidates) => set({ definitions: { worktree, name, origin, candidates } }),
+  closeDefinitions: () => {
+    if (get().definitions !== null) set({ definitions: null });
+  },
+  showReferences: (worktree, name, origin, result) =>
+    set({
+      definitions: null,
+      f4Owner: "references",
+      references: { worktree, name, origin, result, requestId: nextRequestId++ },
+    }),
+  updateReferences: (requestId, name, result) => {
+    const cur = get().references;
+    if (!cur || cur.requestId !== requestId) return;
+    set({ references: { ...cur, name, result } });
+  },
+  closeReferences: () => {
+    if (get().references !== null) set({ references: null, f4Owner: "search" });
+  },
+  setPanelWidth: (panelWidth) => {
+    if (get().panelWidth !== panelWidth) set({ panelWidth });
+  },
+  toggleHideImports: () => set((s) => ({ hideImports: !s.hideImports })),
+  claimF4: (f4Owner) => {
+    if (get().f4Owner !== f4Owner) set({ f4Owner });
+  },
 }));
 
 /** Clean display label for a raw clicked token before the backend refines it. */
@@ -57,13 +106,16 @@ function cleanToken(raw: string): string {
 }
 
 /**
- * Alt/Option+click on a token (or Cmd+click on a declaration, or switching to
- * "引用" in the picker): runs Tree-sitter-powered `find_references` and opens
- * the in-place References Picker.
+ * Alt/Option+click on a token (or Cmd+click on a declaration, or "查引用" from
+ * the definition popover): runs Tree-sitter-powered `find_references` and opens
+ * the persistent right-side References Panel (dismissing any open Git detail modal
+ * so the drawer is never hidden behind a backdrop).
  */
 export function useFindReferences(worktree: string) {
+  const navigate = useNavigate();
   const showReferences = useDefinitionStore((s) => s.showReferences);
-  const close = useDefinitionStore((s) => s.close);
+  const updateReferences = useDefinitionStore((s) => s.updateReferences);
+  const closeReferences = useDefinitionStore((s) => s.closeReferences);
   const active = useRef<AbortController | null>(null);
 
   return useCallback(
@@ -74,7 +126,11 @@ export function useFindReferences(worktree: string) {
       const ac = new AbortController();
       active.current = ac;
 
-      showReferences(label || "…", loc, null);
+      // Ensure no GitDetailDialog modal backdrop covers the right-side drawer
+      navigate({ ...CLOSE_DETAIL });
+      showReferences(worktree, label || "…", loc, null);
+      const reqId = useDefinitionStore.getState().references?.requestId ?? 0;
+
       try {
         const res = await api.findReferences(
           worktree,
@@ -83,13 +139,13 @@ export function useFindReferences(worktree: string) {
         );
         if (ac.signal.aborted) return;
         if (!res.token && res.hits.length === 0) {
-          close();
+          closeReferences();
           return;
         }
-        showReferences(res.token || label, loc, res);
+        updateReferences(reqId, res.token || label, res);
       } catch {
         if (!ac.signal.aborted) {
-          showReferences(label, loc, {
+          updateReferences(reqId, label, {
             token: label,
             scope: "workspace",
             defined_in: null,
@@ -101,7 +157,7 @@ export function useFindReferences(worktree: string) {
         }
       }
     },
-    [worktree, showReferences, close],
+    [worktree, navigate, showReferences, updateReferences, closeReferences],
   );
 }
 
@@ -109,12 +165,13 @@ export function useFindReferences(worktree: string) {
  * Cmd/Ctrl+click on a token: runs Tree-sitter-powered `goto_definition` in Rust
  * (local scope -> config-aware import & barrel chains -> receiver type hints ->
  * ranked language-scoped fallback). Jumps straight on a single hit; when clicking
- * directly on a declaration, switches automatically to Find References.
+ * directly on a declaration, switches automatically to Find References; on 0 or
+ * multiple hits, opens the compact cursor-anchored Definition Picker.
  */
 export function useGoToDefinition(worktree: string) {
   const open = useOpenFile();
   const showDefinitions = useDefinitionStore((s) => s.showDefinitions);
-  const close = useDefinitionStore((s) => s.close);
+  const closeDefinitions = useDefinitionStore((s) => s.closeDefinitions);
   const findReferences = useFindReferences(worktree);
   const active = useRef<AbortController | null>(null);
 
@@ -126,12 +183,12 @@ export function useGoToDefinition(worktree: string) {
       const ac = new AbortController();
       active.current = ac;
 
-      // Delay showing the loading modal briefly so sub-50ms local/import jumps never flash a dialog
+      // Delay showing the loading popover briefly so sub-50ms local/import jumps never flash
       let shown = false;
       const timer = window.setTimeout(() => {
         if (!ac.signal.aborted) {
           shown = true;
-          showDefinitions(label || "…", loc, null);
+          showDefinitions(worktree, label || "…", loc, null);
         }
       }, 90);
 
@@ -146,30 +203,31 @@ export function useGoToDefinition(worktree: string) {
 
         // Clicked a comment or non-navigable keyword
         if (!res.token && res.hits.length === 0) {
-          if (shown) close();
+          if (shown) closeDefinitions();
           return;
         }
 
-        // VS Code behavior: Cmd+click directly on a declaration switches to Find References
+        // VS Code behavior: Cmd+click directly on a declaration opens Find References
         if (res.on_declaration) {
+          if (shown) closeDefinitions();
           void findReferences({ ...loc, token: res.token || label });
           return;
         }
 
         if (res.hits.length === 1) {
-          if (shown) close();
+          if (shown) closeDefinitions();
           const hit = res.hits[0];
           open(hit.path, hit.line);
           return;
         }
 
-        showDefinitions(res.token || label, loc, res.hits);
+        showDefinitions(worktree, res.token || label, loc, res.hits);
       } catch {
         window.clearTimeout(timer);
-        if (!ac.signal.aborted) showDefinitions(label, loc, []);
+        if (!ac.signal.aborted) showDefinitions(worktree, label, loc, []);
       }
     },
-    [worktree, open, showDefinitions, close, findReferences],
+    [worktree, open, showDefinitions, closeDefinitions, findReferences],
   );
 }
 
@@ -177,12 +235,19 @@ export function useGoToDefinition(worktree: string) {
 export function useOpenGlobalReferences(worktree: string) {
   const navigate = useNavigate();
   const showSideBar = useSideBar((s) => s.show);
-  const close = useDefinitionStore((s) => s.close);
+  const closeDefinitions = useDefinitionStore((s) => s.closeDefinitions);
+  const closeReferences = useDefinitionStore((s) => s.closeReferences);
   return useCallback(
     (raw: string) => {
       const token = cleanToken(raw);
       if (!token) return;
-      close();
+      // Preserve previous query in Search history before overwriting
+      const store = useSearchStore.getState();
+      const prevQ = store.byWorktree[worktree]?.q?.trim();
+      if (prevQ && prevQ !== token) store.pushHistory(prevQ);
+      store.pushHistory(token);
+      closeDefinitions();
+      closeReferences();
       updateSearch(worktree, {
         q: token,
         regex: false,
@@ -192,9 +257,10 @@ export function useOpenGlobalReferences(worktree: string) {
         path_filter: "",
         changed_only: false,
       });
+      focusSearch();
       showSideBar();
-      navigate({}, "/search");
+      navigate({ ...CLOSE_DETAIL }, "/search");
     },
-    [worktree, close, showSideBar, navigate],
+    [worktree, closeDefinitions, closeReferences, showSideBar, navigate],
   );
 }

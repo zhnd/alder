@@ -115,17 +115,18 @@ export function useVisibleChanges(worktree: string) {
     [groups],
   );
 
-  // the entry under review: the one in the location (even if the filter hides it), else the side bar's first
+  // The entry under review always belongs to the active filtered `files` list:
+  // when a filter hides the previous file, snap to the first match (or null when empty).
   const current = useMemo((): ChangeEntry | null => {
-    // one path can be two changes (`git rm --cached`: a staged deletion and an untracked file): match the group too
-    const change = path
-      ? (all.find((c) => c.path === path && group !== null && groupsOf(c).includes(group)) ??
-        all.find((c) => c.path === path))
-      : undefined;
-    if (!change) return files[0] ?? null;
-    const shownIn = groupsOf(change);
-    return { change, group: group && shownIn.includes(group) ? group : shownIn[0] };
-  }, [all, path, group, files]);
+    if (files.length === 0) return null;
+    if (path) {
+      const exact =
+        (group !== null ? files.find((e) => e.change.path === path && e.group === group) : undefined) ??
+        files.find((e) => e.change.path === path);
+      if (exact) return exact;
+    }
+    return files[0] ?? null;
+  }, [path, group, files]);
 
   return {
     changes,

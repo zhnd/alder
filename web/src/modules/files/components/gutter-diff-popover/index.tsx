@@ -30,6 +30,7 @@ export function GutterDiffPopover(props: Props) {
 
   return (
     <div
+      data-gutter-diff-popover=""
       role="dialog"
       aria-label="改动详情"
       style={{ top }}

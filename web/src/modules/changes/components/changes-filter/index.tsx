@@ -21,6 +21,14 @@ export function ChangesFilter(props: ChangesFilterProps) {
         <InputGroupInput
           value={text}
           onChange={(e) => onTextChange(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return;
+            if (e.key === "Escape") {
+              e.preventDefault();
+              if (text) clear();
+              else e.currentTarget.blur();
+            }
+          }}
           placeholder="筛选改动文件"
           aria-label="筛选改动文件"
           className="text-[13px]"

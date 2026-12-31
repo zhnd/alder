@@ -63,6 +63,11 @@ export function useService() {
   const onModeChange = (m: CompareMode) => onCompare({ ...compare, base, mode: m });
   const onSwap = () => {
     if (!base) return;
+    if (base === "HEAD" && target) {
+      // Swapping `HEAD -> ref` restores `ref -> 工作区 / HEAD` symmetrically
+      onCompare({ ...compare, base: target, target: null, committedOnly: false });
+      return;
+    }
     onCompare({ ...compare, base: target ?? "HEAD", target: base, committedOnly: true });
   };
   const onWithUncommittedChange = (on: boolean) => onCompare({ ...compare, base, committedOnly: !on });

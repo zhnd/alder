@@ -41,6 +41,8 @@ export function CommentsPanel({ variant = "header" }: CommentsPanelProps) {
     activeTab,
     setTab,
     chosen,
+    allSelected,
+    toggleSelectAll,
     skipped,
     toggle,
     groups,
@@ -50,8 +52,14 @@ export function CommentsPanel({ variant = "header" }: CommentsPanelProps) {
     onOpenChange,
     writingGeneral,
     setWritingGeneral,
+    editingId,
+    startEdit,
+    cancelEdit,
+    saveEdit,
+    isEditingAny,
     saveGeneral,
     dockInSidebar,
+    copyPendingOnly,
     copyPending,
     copySent,
     copyRound,
@@ -92,6 +100,10 @@ export function CommentsPanel({ variant = "header" }: CommentsPanelProps) {
   const groupProps = {
     activeTab,
     skipped,
+    editingId,
+    onStartEdit: startEdit,
+    onCancelEdit: cancelEdit,
+    onSaveEdit: saveEdit,
     onToggle: toggle,
     onShowFile: showFile,
     onShowComment: showComment,
@@ -197,7 +209,7 @@ export function CommentsPanel({ variant = "header" }: CommentsPanelProps) {
             {activeTab === "pending"
               ? "没有待发评论。悬停代码行点击 + 或添加全局意见。"
               : activeTab === "sent"
-                ? "没有待验证的评论。复制提示词发给 agent 后会记录在这里。"
+                ? "没有待验证的评论。点击「复制并转入待验」后，粘贴给 agent 改完即可在此核验。"
                 : "还没有已解决的评论。"}
           </div>
         ) : activeTab === "pending" ? (
@@ -207,7 +219,7 @@ export function CommentsPanel({ variant = "header" }: CommentsPanelProps) {
             <div key={rg.round} className={cn(idx > 0 && "mt-1 border-t border-border/60 pt-1")}>
               <div className="flex items-center gap-1.5 px-3 py-1 text-[11.5px] text-muted-foreground">
                 <span className="font-medium text-foreground/85">
-                  {rg.round > 0 ? `第 ${rg.round} 轮` : "较早发送"}
+                  {rg.round > 0 ? `第 ${rg.round} 轮` : "较早批次"}
                 </span>
                 {rg.sentAt && <TimeLabel sec={Math.floor(rg.sentAt / 1000)} />}
                 <span className="tabular-nums">· {rg.comments.length} 条</span>
@@ -248,10 +260,39 @@ export function CommentsPanel({ variant = "header" }: CommentsPanelProps) {
       </div>
 
       {activeTab === "pending" && pendingCount > 0 && (
-        <div className="shrink-0 border-t border-border/70 p-2">
-          <Button className="h-8 w-full gap-1.5 text-[13px]" onClick={() => void copyPending()} disabled={chosen === 0}>
+        <div className="flex shrink-0 items-center gap-1.5 border-t border-border/70 p-2">
+          {pendingCount > 1 && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-8 shrink-0 px-2 text-[12px] text-muted-foreground"
+              onClick={toggleSelectAll}
+            >
+              {allSelected ? "全不选" : "全选"}
+            </Button>
+          )}
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-8 shrink-0 gap-1 px-2.5 text-[12.5px]"
+                onClick={() => void copyPendingOnly()}
+                disabled={chosen === 0}
+              >
+                <Copy className="size-3.5" />
+                仅复制
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>只复制到剪贴板，评论留在「待发」不变更状态</TooltipContent>
+          </Tooltip>
+          <Button
+            className="h-8 flex-1 gap-1.5 text-[12.5px]"
+            onClick={() => void copyPending()}
+            disabled={chosen === 0}
+          >
             <ClipboardCopy className="size-3.5" />
-            {chosen === pendingCount ? "复制为提示词，发给 agent" : `复制勾选的 ${chosen} 条为提示词`}
+            {chosen === pendingCount ? `复制并转入待验 (${chosen})` : `复制勾选并转入待验 (${chosen}/${pendingCount})`}
           </Button>
         </div>
       )}
@@ -321,7 +362,14 @@ export function CommentsPanel({ variant = "header" }: CommentsPanelProps) {
         </TooltipTrigger>
         <TooltipContent>管理评论、添加全局备注或复制提示词发给 agent</TooltipContent>
       </Tooltip>
-      <PopoverContent align="end" className="w-[27rem] p-0">
+      <PopoverContent
+        align="end"
+        className="w-[27rem] p-0"
+        onEscapeKeyDown={(e) => {
+          // Esc inside an open CommentEditor only cancels that editor instead of dismissing the whole Popover
+          if (isEditingAny) e.preventDefault();
+        }}
+      >
         {body}
       </PopoverContent>
     </Popover>

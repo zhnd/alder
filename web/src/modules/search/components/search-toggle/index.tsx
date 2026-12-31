@@ -16,7 +16,10 @@ export function SearchToggle({ flag, icon: Icon, label, pressed, onToggle }: Sea
           aria-label={label}
           aria-pressed={pressed}
           onClick={() => onToggle(flag)}
-          className={cn("text-muted-foreground", pressed && "bg-signal-soft text-foreground hover:bg-signal-soft")}
+          className={cn(
+            "text-muted-foreground",
+            pressed && "bg-signal-soft text-signal hover:bg-signal/20 hover:text-signal",
+          )}
         >
           <Icon className="size-4" />
         </InputGroupButton>

@@ -59,6 +59,10 @@ export function parseLogQuery(q: string): LogFilter {
   const words: string[] = [];
   const tokens = q.trim().match(/(?:[^\s"]+|"[^"]*")+/g) ?? [];
   for (const raw of tokens) {
+    // Ignore bare dangling syntax prefixes while the user is still typing after clicking a chip
+    if (/^(?:@|#|(?:author|file|path|commit|branch|diff~|diff|after|since|before|until):)$/i.test(raw)) {
+      continue;
+    }
     const m = raw.match(/^(author|file|path|commit|branch|diff~|diff|after|since|before|until):(.+)$/i);
     if (raw.startsWith("@") && raw.length > 1) {
       f.author = stripQuotes(raw.slice(1));

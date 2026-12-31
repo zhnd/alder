@@ -240,7 +240,7 @@ export function ChangesPane() {
                     >
                       全部 {count}
                     </button>
-                    {unreviewedCount > 0 && unreviewedCount < count && (
+                    {(statusFilter === "unreviewed" || (unreviewedCount > 0 && unreviewedCount < count)) && (
                       <button
                         type="button"
                         onClick={() => toggleStatus("unreviewed")}
@@ -253,7 +253,7 @@ export function ChangesPane() {
                         未阅 {unreviewedCount}
                       </button>
                     )}
-                    {staleCount > 0 && (
+                    {(statusFilter === "stale" || staleCount > 0) && (
                       <button
                         type="button"
                         onClick={() => toggleStatus("stale")}
@@ -267,7 +267,7 @@ export function ChangesPane() {
                         待复审 {staleCount}
                       </button>
                     )}
-                    {commentedFileCount > 0 && (
+                    {(statusFilter === "commented" || commentedFileCount > 0) && (
                       <button
                         type="button"
                         onClick={() => toggleStatus("commented")}

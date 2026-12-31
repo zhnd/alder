@@ -213,7 +213,14 @@ export function useService({ worktree, path, oldPath, source, dialog, comments, 
               ? q.data.new.content
               : undefined
             : undefined;
-      const loc = { path: sidePath, line: lineNumber, col: charOffset, token: tokenText, content: sideContent };
+      const loc = {
+        path: sidePath,
+        line: lineNumber,
+        col: charOffset,
+        token: tokenText,
+        content: sideContent,
+        anchor: { x: ev.clientX, y: ev.clientY },
+      };
       if (ev.altKey && !ev.metaKey && !ev.ctrlKey) {
         ev.preventDefault();
         void findReferences(loc);
@@ -302,6 +309,10 @@ export function useService({ worktree, path, oldPath, source, dialog, comments, 
     canRevertHunk: nav.canRevertHunk,
     reverting: nav.reverting,
     revertCurrentHunk: nav.revertCurrentHunk,
+    undoCount: nav.undoCount,
+    lastUndoLabel: nav.lastUndoLabel,
+    undoing: nav.undoing,
+    undoLastRevert: nav.undoLastRevert,
     hasExpandedHunks,
     setHasExpandedHunks,
     collapseExpandedHunks,

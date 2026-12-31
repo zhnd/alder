@@ -1,8 +1,11 @@
 import type { SearchResult } from "@/api";
 
 export type ResultsProps = {
+  snapshotKey: string;
   data: SearchResult;
   stale: boolean;
+  hasFilters: boolean;
+  onClearFilters: () => void;
   onOpen: (path: string, line: number) => void;
 };
 

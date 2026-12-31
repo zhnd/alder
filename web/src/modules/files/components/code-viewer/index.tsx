@@ -94,6 +94,10 @@ export function CodeViewer(props: Props) {
     outdatedComments,
     onGutterUtilityClick,
     onAddFileComment,
+    hunkUndoCount,
+    lastHunkUndoLabel,
+    undoingHunk,
+    undoLastHunk,
   } = useService(props);
 
   return (
@@ -149,6 +153,18 @@ export function CodeViewer(props: Props) {
               未保存
             </button>
           )
+        )}
+        {!isReadOnly && hunkUndoCount > 0 && (
+          <button
+            type="button"
+            disabled={undoingHunk}
+            onClick={undoLastHunk}
+            title={`撤销最近一次改动块还原（${lastHunkUndoLabel ?? "上次还原"}）；若文件已被并发修改会自动中止保护`}
+            className="flex h-6 items-center gap-1 rounded-md bg-chrome-active px-1.5 text-[12px] text-foreground transition-colors hover:bg-chrome-hover disabled:opacity-45"
+          >
+            <RotateCcw className="size-3" />
+            <span>撤销还原{hunkUndoCount > 1 ? ` (${hunkUndoCount})` : ""}</span>
+          </button>
         )}
         {(canComment || (loading && renderedContent?.canComment)) && (
           <IconAction label="添加文件整体意见" onClick={onAddFileComment}>

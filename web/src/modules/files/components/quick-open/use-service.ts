@@ -250,7 +250,7 @@ export function useService() {
   }, [mode, fileQuery, fileView.firstValue, recent, recentChanged, commandHits, symbolHits, commitItems, commitId]);
 
   const [selectedValue, setSelectedValue] = useState("");
-  const resetKey = `${mode}|${fileQuery}|${firstItemValue ?? ""}`;
+  const resetKey = `${mode}|${parsedDeferred.query}|${firstItemValue ?? ""}`;
   const [selectedFor, setSelectedFor] = useState(resetKey);
   if (selectedFor !== resetKey) {
     setSelectedFor(resetKey);
@@ -296,17 +296,24 @@ export function useService() {
       return;
     }
 
-    // Tab or ArrowRight (when caret at end): drill into the highlighted folder (VS Code / WebStorm style)
+    // Tab or ArrowRight (when caret at end): drill into the highlighted folder (VS Code / WebStorm style);
+    // always prevent Tab from escaping the Quick Open input.
+    if (e.key === "Tab") {
+      e.preventDefault();
+      if (mode === "file" && activeAction && (activeAction.kind === "folder" || activeAction.kind === "more")) {
+        enterFolder(activeAction.path);
+      }
+      return;
+    }
     if (
       mode === "file" &&
-      (e.key === "Tab" ||
-        (e.key === "ArrowRight" &&
-          !e.metaKey &&
-          !e.ctrlKey &&
-          !e.altKey &&
-          !e.shiftKey &&
-          inputRef.current?.selectionStart === input.length &&
-          inputRef.current?.selectionEnd === input.length))
+      e.key === "ArrowRight" &&
+      !e.metaKey &&
+      !e.ctrlKey &&
+      !e.altKey &&
+      !e.shiftKey &&
+      inputRef.current?.selectionStart === input.length &&
+      inputRef.current?.selectionEnd === input.length
     ) {
       if (activeAction && (activeAction.kind === "folder" || activeAction.kind === "more")) {
         e.preventDefault();

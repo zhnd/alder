@@ -35,8 +35,8 @@ export function Panels({ side, main, mainLabel }: PanelsProps) {
           {side}
         </section>
       </ResizablePanel>
-      {/* shadcn's handle without its line: the gap between the islands is enough */}
-      <ResizableHandle className="bg-transparent" />
+      {/* subtle hairline affordance on hover/drag so sidebar resizing is discoverable */}
+      <ResizableHandle className="bg-transparent transition-colors after:w-2 hover:bg-border/70 data-[separator=active]:bg-signal/60" />
       <ResizablePanel id="editor" minSize="360px">
         <section className={cn(ISLAND, "ml-1")} aria-label={mainLabel}>
           {main}

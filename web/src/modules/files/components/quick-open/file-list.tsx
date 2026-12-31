@@ -202,7 +202,7 @@ export function QuickOpenFileList({
   onReveal: (targetPath: string) => void;
   enterFolder: (dirPath: string) => void;
 }) {
-  if (totalFiles === null) {
+  if (totalFiles === null && (fileQuery || (recent.length === 0 && recentChanged.length === 0))) {
     return <div className="py-6 text-center text-sm text-muted-foreground">正在读取文件列表…</div>;
   }
 

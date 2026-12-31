@@ -10,6 +10,8 @@ import { clean } from "../explorer-menu/libs";
 import { ancestors, parentDir, toGitStatus } from "./libs";
 import type { Props } from "./types";
 
+const expandedByWorktree = new Map<string, string[]>();
+
 export function useService({ worktree, list, changes, selected, reveal, collapse, create, actions }: Props) {
   const actionsRef = useRef(actions);
   const ops = useFileOps(worktree);
@@ -35,11 +37,13 @@ export function useService({ worktree, list, changes, selected, reveal, collapse
   } | null>(null);
   const mountedRef = useRef(false);
   if (!mountedRef.current && initialRef.current === null) {
+    const saved = expandedByWorktree.get(worktree) ?? [];
+    const mergedExpanded = Array.from(new Set([...saved, ...ancestors(selected)]));
     initialRef.current = {
       // the app already sorted in trees' order: skip the client-side sort
       preparedInput: preparePresortedFileTreeInput(list.paths),
       initialSelectedPaths: selected ? [selected] : [],
-      initialExpandedPaths: ancestors(selected),
+      initialExpandedPaths: mergedExpanded,
       gitStatus: toGitStatus(changes),
     };
   }
@@ -201,10 +205,35 @@ export function useService({ worktree, list, changes, selected, reveal, collapse
     model.scrollToPath(reveal.dir, { offset: "center", focus: true });
   }, [reveal, model]);
 
+  // Preserve expanded directories across `/` <-> `/changes` / `/search` / `/git` route switches (O(N), bounded)
+  useEffect(() => {
+    return () => {
+      const m = modelRef.current;
+      if (!m) return;
+      const expanded: string[] = [];
+      const seen = new Set<string>();
+      const checkDir = (dir: string) => {
+        if (!dir || seen.has(dir) || expanded.length >= 500) return;
+        seen.add(dir);
+        const item = m.getItem(dir);
+        if (item && "isExpanded" in item && typeof item.isExpanded === "function" && item.isExpanded()) {
+          expanded.push(dir);
+        }
+      };
+      for (const p of listRef.current.paths) {
+        if (p.endsWith("/")) checkDir(clean(p));
+        else for (const dir of ancestors(p)) checkDir(dir);
+        if (expanded.length >= 500) break;
+      }
+      expandedByWorktree.set(worktree, expanded);
+    };
+  }, [worktree]);
+
   // "Collapse All" (VS Code explorer title action): rebuild with nothing expanded.
   // biome-ignore lint/correctness/useExhaustiveDependencies: only on the click (the counter), not when the changes update
   useEffect(() => {
     if (!collapse) return;
+    expandedByWorktree.delete(worktree);
     syncing.current = true;
     model.resetPaths({ preparedInput: preparePresortedFileTreeInput(listRef.current.paths), initialExpandedPaths: [] });
     model.setGitStatus(toGitStatus(changes));
@@ -276,9 +305,11 @@ export function useService({ worktree, list, changes, selected, reveal, collapse
     trash: (path: string) => void opsRef.current.trash(withSelection(path)),
   };
 
-  // ⌘⌫ moves the selection to the trash (not while typing a name or a filter)
+  // ⌘⌫ (macOS) or Delete (non-macOS) moves the selection to the trash (not while typing a name or filter)
   const onKeyDown = (e: KeyboardEvent) => {
-    if (!(e.metaKey && e.key === "Backspace")) return;
+    const isMac = typeof document === "undefined" || document.documentElement.dataset.platform === "macos";
+    const isTrash = isMac ? e.metaKey && e.key === "Backspace" : e.key === "Delete";
+    if (!isTrash) return;
     if (e.nativeEvent.composedPath()[0] instanceof HTMLInputElement) return;
     const paths = model.getSelectedPaths().map(clean);
     if (!paths.length) return;

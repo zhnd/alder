@@ -34,7 +34,7 @@ export function useService() {
           id: "diff-style",
           kind: "segmented",
           label: "差异布局",
-          description: "改动前后左右并排，或合并成一栏上下显示",
+          description: "改动前后左右并排、两栏自由滚动加连线（流式），或合并成一栏上下显示",
           value: diffStyle,
           options: DIFF_STYLE_OPTIONS,
           onChange: (v) => set("diffStyle", v as Preferences["diffStyle"]),
@@ -125,5 +125,5 @@ export function useService() {
     },
   ];
 
-  return { groups };
+  return { groups, indicators, inline };
 }

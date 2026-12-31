@@ -5,6 +5,7 @@ import { persist } from "zustand/middleware";
 import { storage } from "@/lib/state/storage";
 import { type ByWorktree, migrateByWorktree, patchWorktree } from "@/lib/state/worktrees";
 
+import { useDraftStore } from "./draft-store";
 import { isUnder, movedPath } from "./libs";
 
 /** An editor tab; the one preview tab is replaced by the next file opened (VS Code). */
@@ -71,7 +72,13 @@ export const useEditorStore = create<EditorStore>()(
                 previewAt >= 0
                   ? e.tabs.map((t, i) => (i === previewAt ? { path, preview: true } : t))
                   : [...e.tabs, { path, preview: true }];
-              while (tabs.length > MAX_TABS) tabs.splice(tabs[0].path === path ? 1 : 0, 1);
+              while (tabs.length > MAX_TABS) {
+                const drafts = useDraftStore.getState().drafts;
+                // Never evict the active file or a tab with unsaved edits
+                const victim = tabs.findIndex((t) => t.path !== path && !(`${worktree}\n${t.path}` in drafts));
+                if (victim < 0) break;
+                tabs.splice(victim, 1);
+              }
               patch.tabs = tabs;
             }
             if (e.recent[0] !== path) patch.recent = [path, ...e.recent.filter((p) => p !== path)].slice(0, MAX_RECENT);

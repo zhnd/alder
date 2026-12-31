@@ -6,8 +6,8 @@ export function ReadingPreview() {
       <div className="md-preview rounded-md border border-border/70 bg-background px-4 py-3.5">
         <h3>阅读预览 Reading</h3>
         <p>
-          Alder 只读不写：改代码是 agent 的事，你在这里读它改了什么。The quick brown fox jumps over the lazy dog,
-          <code>git diff</code> 里的代码用代码字体。
+          Alder 专注快速阅读与精准审阅：随时追踪 agent 的改动，必要时直接就地微调。The quick brown fox jumps over the
+          lazy dog，<code>git diff</code> 里的代码使用代码字体。
         </p>
       </div>
     </div>

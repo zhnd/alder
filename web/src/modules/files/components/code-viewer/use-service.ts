@@ -1,6 +1,7 @@
 import type { SelectedLineRange } from "@pierre/diffs/react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
 
 import { api, type FileContent, keys, queries } from "@/api";
 import type { ViewportCodeHandle } from "@/components/code-surface/viewport-code";
@@ -11,8 +12,10 @@ import { useOpenFileComment, useSourceComments } from "@/modules/changes/use-rev
 import { useIsGit } from "@/modules/workbench/worktree";
 
 import { useFindReferences, useGoToDefinition } from "../../definition";
+import { applyHunkUndo, useFileHunkUndos } from "../../hunk-undo-store";
 import { unrenderable } from "../../libs";
-import { useOpenDiff } from "../../navigation";
+import { useJumpSeqStore, useOpenDiff } from "../../navigation";
+import { readScrollPos, saveScrollPos, scrollKey } from "../../scroll-memory";
 import { useFindShortcut, type ViewerHandle } from "../../viewer";
 import type { GutterDiffPopupState } from "../gutter-diff-popover/types";
 import type { LineBlameHandle, LineBlameTarget } from "../line-blame-overlay";
@@ -248,6 +251,7 @@ export function useService({ worktree, path, revision = null, lines = null, onSe
         col: info.charOffset,
         token: info.tokenText,
         content: effectiveSource || dirty ? fileContent : undefined,
+        anchor: { x: event.clientX, y: event.clientY },
       };
       if (event.altKey && !event.metaKey && !event.ctrlKey) {
         event.preventDefault();
@@ -274,25 +278,36 @@ export function useService({ worktree, path, revision = null, lines = null, onSe
     [onSelectLines],
   );
 
-  // Reset scroll synchronously BEFORE paint on the exact commit when the newly rendered file replaces the old one
-  // (never prematurely while the old file is still visible during loading).
+  // Record & restore per-file scroll offsets so switching tabs doesn't snap back to line 1.
   const renderedPath = renderedContent?.path ?? "";
   const lastRenderedTarget = useRef(`${worktree}\0${renderedPath}`);
+  useEffect(() => {
+    if (!viewportScroller || !renderedPath) return;
+    const key = scrollKey(worktree, "code", renderedPath);
+    const onScroll = () => {
+      saveScrollPos(key, { scrollTop: viewportScroller.scrollTop, scrollLeft: viewportScroller.scrollLeft });
+    };
+    viewportScroller.addEventListener("scroll", onScroll, { passive: true });
+    return () => viewportScroller.removeEventListener("scroll", onScroll);
+  }, [worktree, renderedPath, viewportScroller]);
+
   useLayoutEffect(() => {
     const target = `${worktree}\0${renderedPath}`;
     if (lastRenderedTarget.current === target) return;
     lastRenderedTarget.current = target;
     userPick.current = null;
     if (!lines && viewportScroller) {
-      viewportScroller.scrollTop = 0;
-      viewportScroller.scrollLeft = 0;
+      const saved = renderedPath ? readScrollPos(scrollKey(worktree, "code", renderedPath)) : null;
+      viewportScroller.scrollTop = saved?.scrollTop ?? 0;
+      viewportScroller.scrollLeft = saved?.scrollLeft ?? 0;
     }
   }, [worktree, renderedPath, viewportScroller, lines]);
 
+  const jumpSeq = useJumpSeqStore((s) => s.seq);
   const lastScrolledLines = useRef<string | null>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the range's numbers, not the object the URL parse makes each render
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the range's numbers and explicit jumpSeq trigger re-scroll
   useEffect(() => {
-    const linesKey = lines ? `${path}:${lines.start}-${lines.end}` : null;
+    const linesKey = lines ? `${path}:${lines.start}-${lines.end}:${jumpSeq}` : null;
     if (editActive && editorReady) {
       const h = handle.current;
       if (!h || !items.length) return;
@@ -326,7 +341,7 @@ export function useService({ worktree, path, revision = null, lines = null, onSe
       vh.scrollToLine(lines.start, "center");
     }, 0);
     return () => window.clearTimeout(t);
-  }, [path, lines?.start, lines?.end, items, editActive, editorReady, fileContent]);
+  }, [path, lines?.start, lines?.end, jumpSeq, items, editActive, editorReady, fileContent]);
 
   const reason = q.data ? unrenderable(q.data) : null;
   const textContent = q.data?.kind === "text" ? q.data.content : null;
@@ -342,6 +357,28 @@ export function useService({ worktree, path, revision = null, lines = null, onSe
     () => buildEditSurfaceCss(codeOptions.unsafeCSS, lineCount ?? 1, canComment, gutterCss),
     [lineCount, canComment, gutterCss],
   );
+
+  const qc = useQueryClient();
+  const hunkUndos = useFileHunkUndos(worktree, path);
+  const lastHunkUndo = !effectiveSource ? (hunkUndos.at(-1) ?? null) : null;
+  const [undoingHunk, setUndoingHunk] = useState(false);
+  const undoLastHunk = useCallback(async () => {
+    if (!lastHunkUndo || undoingHunk) return;
+    setUndoingHunk(true);
+    try {
+      const res = await applyHunkUndo(worktree, path, lastHunkUndo);
+      qc.invalidateQueries({ queryKey: keys.file(worktree, path) });
+      qc.invalidateQueries({ queryKey: keys.diff(worktree, path) });
+      qc.invalidateQueries({ queryKey: keys.lineChanges(worktree, path) });
+      qc.invalidateQueries({ queryKey: keys.changes(worktree) });
+      qc.invalidateQueries({ queryKey: ["blame", worktree, path] });
+      if (res.status === "ok") toast.success(`已撤销「${lastHunkUndo.label}」的还原`);
+      else if (res.status === "conflict") toast.error("文件在还原后已被修改（如 Agent 并行编辑），无法安全撤销");
+      else toast.error("无法撤销还原", { description: res.message });
+    } finally {
+      setUndoingHunk(false);
+    }
+  }, [lastHunkUndo, undoingHunk, worktree, path, qc]);
 
   const lineHeight = useCodeLineHeight();
   const themeType = useCodeThemeType();
@@ -409,5 +446,9 @@ export function useService({ worktree, path, revision = null, lines = null, onSe
     outdatedComments: canComment ? sourceComments.outdated : [],
     onGutterUtilityClick,
     onAddFileComment: () => openFileComment(path),
+    hunkUndoCount: effectiveSource ? 0 : hunkUndos.length,
+    lastHunkUndoLabel: lastHunkUndo?.label ?? null,
+    undoingHunk,
+    undoLastHunk: () => void undoLastHunk(),
   };
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { useCommentDraft } from "../../comment-draft-store";
 import { CommentCard } from "../comment-card";
 import { CommentEditor } from "../comment-editor";
 import type { CommentThreadProps } from "./types";
@@ -9,6 +10,7 @@ import { useService } from "./use-service";
 export function CommentThread(props: CommentThreadProps) {
   const { worktree, side } = props;
   const { here, writing, draftLines, saveDraft, closeDraft } = useService(props);
+  const setDraftText = useCommentDraft((s) => s.setText);
   if (here.length === 0 && !writing) return null;
   return (
     <div className="flex flex-col gap-2 px-3 py-2">
@@ -21,7 +23,14 @@ export function CommentThread(props: CommentThreadProps) {
             评论{side === "deletions" ? "旧代码" : ""}
             {draftLines}
           </p>
-          <CommentEditor submitLabel="评论" code={writing.code} onSave={saveDraft} onCancel={closeDraft} />
+          <CommentEditor
+            initial={writing.text ?? ""}
+            onChange={setDraftText}
+            submitLabel="评论"
+            code={writing.code}
+            onSave={saveDraft}
+            onCancel={closeDraft}
+          />
         </div>
       )}
     </div>

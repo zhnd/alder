@@ -61,6 +61,7 @@ pub fn open<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWindow<R>> {
         .title("Alder")
         .inner_size(1440.0, 900.0)
         .min_inner_size(720.0, 480.0)
+        .zoom_hotkeys_enabled(true)
         // Always start hidden; in headless E2E mode the window stays hidden
         // forever with Accessory policy so it never appears or steals focus/cursor.
         .visible(false)

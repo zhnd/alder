@@ -18,6 +18,7 @@ import { useSettingsStore } from "@/modules/settings/settings-store";
 import { useAddProject } from "./hooks/use-add-project";
 import { useLivePause } from "./live-pause-store";
 import { useGoTo } from "./navigation";
+import { usePickerStore } from "./picker-store";
 import { useCloseWorktreeTabs } from "./use-close-worktree-tabs";
 import { useWorktree } from "./worktree";
 import { useWorktreeTabs } from "./worktree-tabs-store";
@@ -46,8 +47,17 @@ export function useMenu() {
       useQuickOpenStore.getState().setOpen(false);
       return;
     }
-    if (useDefinitionStore.getState().name !== null) {
-      useDefinitionStore.getState().close();
+    const picker = usePickerStore.getState();
+    if (picker.projectOpen) {
+      picker.setProjectOpen(false);
+      return;
+    }
+    if (picker.worktreeOpen) {
+      picker.setWorktreeOpen(false);
+      return;
+    }
+    if (useDefinitionStore.getState().definitions !== null) {
+      useDefinitionStore.getState().closeDefinitions();
       return;
     }
     const params = useLocationStore.getState().params;
@@ -58,6 +68,10 @@ export function useMenu() {
     if (dialogOpen) {
       useCommitHistoryContext.getState().set(null);
       navigate({ commit: null, commitTree: null, detailPath: null, revision: null });
+      return;
+    }
+    if (useDefinitionStore.getState().references !== null) {
+      useDefinitionStore.getState().closeReferences();
       return;
     }
     if (worktree && (pathname === "/" || pathname === "/search") && params.path) {
@@ -105,13 +119,17 @@ export function useMenu() {
 
   const run = useEffectEvent((id: string) => {
     if (id === "quit") void quitApp();
-    else if (id === "settings") useSettingsStore.getState().show();
-    else if (id === "open-project") adder.actions.find((a) => a.key === "pick" && !a.disabled)?.run();
+    else if (id === "settings") {
+      useQuickOpenStore.getState().setOpen(false);
+      useSettingsStore.getState().show();
+    } else if (id === "open-project") adder.actions.find((a) => a.key === "pick" && !a.disabled)?.run();
     else if (id === "close-tab") void closeCurrent();
     else if (id === "save") useDraftStore.getState().active?.save();
     else if (!worktree) return;
-    else if (id === "quick-open") useQuickOpenStore.getState().show();
-    else if (id === "toggle-live") {
+    else if (id === "quick-open") {
+      useSettingsStore.getState().setOpen(false);
+      useQuickOpenStore.getState().show();
+    } else if (id === "toggle-live") {
       const live = useLivePause.getState();
       if (live.paused) live.resume();
       else live.pause();

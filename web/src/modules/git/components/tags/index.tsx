@@ -24,6 +24,8 @@ export function Tags(props: Props) {
         <PaneMessage tone="error">{r.error.message}</PaneMessage>
       ) : !r.data ? (
         <PaneSkeleton rows={6} />
+      ) : r.data.items.length === 0 ? (
+        <PaneMessage>{filter ? "没有匹配的标签" : "没有标签"}</PaneMessage>
       ) : (
         <ListContextMenu
           items={(name) => {

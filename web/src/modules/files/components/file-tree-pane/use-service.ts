@@ -5,7 +5,8 @@ import { type Change, queries } from "@/api";
 import { useNavigate } from "@/lib/state/location";
 import { usePreferences } from "@/lib/state/preferences";
 import { useShowFileHistory, useShowFolderHistory } from "@/modules/git/navigation";
-import { updateSearch } from "@/modules/search/search-store";
+import { focusSearch, updateSearch } from "@/modules/search/search-store";
+import { useSideBar } from "@/modules/workbench/side-bar-store";
 import { useOpenWorktree } from "@/modules/workbench/worktree";
 
 import { useEditorStore } from "../../editor-store";
@@ -17,6 +18,7 @@ function useExplorerActions(worktree: string, changes: Change[] | undefined): Ex
   const open = useOpenFile();
   const openDiff = useOpenDiff();
   const pin = useEditorStore((s) => s.pin);
+  const showSideBar = useSideBar((s) => s.show);
   const showFileHistory = useShowFileHistory();
   const showFolderHistory = useShowFolderHistory();
   return {
@@ -24,7 +26,9 @@ function useExplorerActions(worktree: string, changes: Change[] | undefined): Ex
     pin: (path) => pin(worktree, path),
     openDiff: (path) => openDiff(path, changes?.find((c) => c.path === path)?.old_path ?? null),
     findInFolder: (dir) => {
-      updateSearch(worktree, { dir: dir || null });
+      updateSearch(worktree, { dir: dir || null, changed_only: false, path_filter: "" });
+      showSideBar();
+      focusSearch();
       navigate({}, "/search");
     },
     showFileHistory: (path) => showFileHistory(path),

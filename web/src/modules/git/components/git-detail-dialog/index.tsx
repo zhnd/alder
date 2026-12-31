@@ -26,6 +26,7 @@ export function GitDetailDialog() {
     committedOnly,
     open,
     onOpenChange,
+    restoreFocus,
   } = useService();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -39,6 +40,16 @@ export function GitDetailDialog() {
         onOpenAutoFocus={(e) => {
           e.preventDefault();
           (e.currentTarget as HTMLElement).focus();
+        }}
+        onCloseAutoFocus={(e) => {
+          e.preventDefault();
+          restoreFocus();
+        }}
+        onPointerDownOutside={(e) => {
+          if (e.target instanceof Element && e.target.closest("[data-definition-picker]")) e.preventDefault();
+        }}
+        onInteractOutside={(e) => {
+          if (e.target instanceof Element && e.target.closest("[data-definition-picker]")) e.preventDefault();
         }}
       >
         <DialogTitle className="sr-only">{commit ? "提交详情" : revision ? "历史版本" : "对比文件"}</DialogTitle>

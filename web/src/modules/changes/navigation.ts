@@ -20,7 +20,11 @@ export function useReviewedGroup() {
 export function useReview() {
   const navigate = useNavigate();
   return useCallback(
-    (path: string, group: ChangeGroup | null = null) => navigate({ change: path, changeGroup: group }, "/changes"),
+    (path: string, group: ChangeGroup | null = null) =>
+      navigate(
+        { change: path, changeGroup: group, commit: null, commitTree: null, detailPath: null, revision: null },
+        "/changes",
+      ),
     [navigate],
   );
 }

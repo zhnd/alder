@@ -1,1 +1,4 @@
-export type QueryInputProps = { worktree: string };
+export type QueryInputProps = {
+  worktree: string;
+  invalid?: boolean;
+};

@@ -26,6 +26,7 @@ export function CommentCard(props: CommentCardProps) {
     remove,
     copySingle,
     toggleResolved,
+    reopenPending,
     applyCode,
     lines,
     parts,
@@ -59,7 +60,7 @@ export function CommentCard(props: CommentCardProps) {
         ) : status === "sent" ? (
           <span
             className="rounded bg-caution-soft px-1.5 py-0.5 text-[10.5px] font-medium text-caution"
-            title="已复制发给 agent，待核验修改结果"
+            title="已复制到剪贴板，粘贴给 agent 修改后可在此核验"
           >
             待验证
           </span>
@@ -98,6 +99,17 @@ export function CommentCard(props: CommentCardProps) {
             >
               <Copy className="size-3.5" />
             </button>
+            {status === "sent" && (
+              <button
+                type="button"
+                aria-label="退回待发"
+                title="退回待发（下次可重新发给 agent）"
+                onClick={reopenPending}
+                className={ACTION}
+              >
+                <RotateCcw className="size-3.5" />
+              </button>
+            )}
             <button
               type="button"
               aria-label={status === "resolved" ? "重新打开评论" : "标记为已解决"}

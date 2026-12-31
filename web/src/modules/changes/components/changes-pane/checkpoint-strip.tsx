@@ -1,12 +1,20 @@
 "use client";
 
-import { Flag, X } from "lucide-react";
+import { ChevronDown, Flag, Trash2, X } from "lucide-react";
 
 import type { CheckpointSummary } from "@/api";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 
 const CHIP_BTN =
   "flex h-5 shrink-0 items-center gap-1 rounded px-1.5 text-[11.5px] tabular-nums transition-colors hover:bg-chrome-hover";
+
+const MAX_VISIBLE = 6;
 
 type Props = {
   checkpoints: CheckpointSummary[];
@@ -18,6 +26,20 @@ type Props = {
 /** Horizontal strip for switching Changes between HEAD and captured agent-turn checkpoints. */
 export function CheckpointStrip({ checkpoints, checkpointId, onSelect, onDrop }: Props) {
   if (checkpoints.length === 0) return null;
+
+  // Keep the active checkpoint always visible even if it falls beyond MAX_VISIBLE
+  const visible = checkpoints.slice(0, MAX_VISIBLE);
+  const overflow = checkpoints.slice(MAX_VISIBLE);
+  if (checkpointId && !visible.some((c) => c.id === checkpointId)) {
+    const activeIdx = overflow.findIndex((c) => c.id === checkpointId);
+    if (activeIdx >= 0) {
+      const [activeCp] = overflow.splice(activeIdx, 1);
+      const displaced = visible.pop();
+      visible.push(activeCp);
+      if (displaced) overflow.unshift(displaced);
+    }
+  }
+
   return (
     <div className="flex items-center gap-1 overflow-x-auto border-b border-border/60 px-2.5 py-1.5 [scrollbar-width:none]">
       <button
@@ -33,7 +55,7 @@ export function CheckpointStrip({ checkpoints, checkpointId, onSelect, onDrop }:
       >
         相对 HEAD
       </button>
-      {checkpoints.slice(0, 6).map((cp) => {
+      {visible.map((cp) => {
         const active = checkpointId === cp.id;
         return (
           <span
@@ -65,6 +87,41 @@ export function CheckpointStrip({ checkpoints, checkpointId, onSelect, onDrop }:
           </span>
         );
       })}
+      {overflow.length > 0 && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button type="button" className={cn(CHIP_BTN, "text-muted-foreground hover:text-foreground")}>
+              +{overflow.length}
+              <ChevronDown className="size-3" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-56">
+            {overflow.map((cp) => (
+              <DropdownMenuItem
+                key={cp.id}
+                onSelect={() => onSelect(cp.id)}
+                className="flex items-center justify-between gap-2"
+              >
+                <span className="flex min-w-0 items-center gap-1.5 truncate">
+                  <Flag className="size-3 shrink-0 text-muted-foreground" />
+                  <span className="truncate">{cp.label}</span>
+                </span>
+                <button
+                  type="button"
+                  aria-label={`删除 ${cp.label}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onDrop(cp.id);
+                  }}
+                  className="rounded p-0.5 text-muted-foreground hover:bg-chrome-active hover:text-foreground"
+                >
+                  <Trash2 className="size-3" />
+                </button>
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
     </div>
   );
 }

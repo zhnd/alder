@@ -84,6 +84,7 @@ export function tokenClickOption(
       col: props.lineCharStart,
       token: props.tokenText,
       content,
+      anchor: { x: event.clientX, y: event.clientY },
     };
     if (event.altKey && !event.metaKey && !event.ctrlKey && onReferences) {
       event.preventDefault();

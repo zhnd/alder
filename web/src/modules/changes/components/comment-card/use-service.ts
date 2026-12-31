@@ -4,6 +4,7 @@ import { toast } from "sonner";
 
 import { ApiError, api, keys } from "@/api";
 import { usePreferences } from "@/lib/state/preferences";
+import { useDraftStore } from "@/modules/files/draft-store";
 
 import { commentsPrompt } from "../../comment-prompt";
 import { commentStatus, isFileComment, isGeneralComment, useCommentsStore } from "../../comments-store";
@@ -16,12 +17,15 @@ export function useService({ worktree, comment, outdated }: CommentCardProps) {
   const [applying, setApplying] = useState(false);
   const edit = useCommentsStore((s) => s.edit);
   const remove = useCommentsStore((s) => s.remove);
+  const restore = useCommentsStore((s) => s.restore);
   const setStatus = useCommentsStore((s) => s.setStatus);
   const promptFormat = usePreferences((s) => s.promptFormat);
   const status = commentStatus(comment);
   const hasCode = comment.start > 0;
   const canApplySuggestion =
     hasCode && !outdated && !!comment.path && comment.side === "additions" && status !== "resolved";
+  const parts = splitSuggestions(comment.text);
+  const suggestionCount = parts.filter((p) => p.kind === "suggestion").length;
 
   const lines = isGeneralComment(comment)
     ? "全局意见"
@@ -44,8 +48,24 @@ export function useService({ worktree, comment, outdated }: CommentCardProps) {
     setStatus(worktree, comment.id, status === "resolved" ? "pending" : "resolved");
   };
 
+  const reopenPending = () => {
+    setStatus(worktree, comment.id, "pending");
+  };
+
+  const removeWithUndo = () => {
+    const snapshot = comment;
+    remove(worktree, comment.id);
+    toast("已删除评论", {
+      action: { label: "撤销", onClick: () => restore(worktree, [snapshot]) },
+    });
+  };
+
   const applyCode = async (replacement: string) => {
     if (!canApplySuggestion || applying) return;
+    if (`${worktree}\n${comment.path}` in useDraftStore.getState().drafts) {
+      toast.error("该文件有未保存的编辑草稿，请先保存或放弃后再应用修改");
+      return;
+    }
     setApplying(true);
     const refresh = () => {
       qc.invalidateQueries({ queryKey: keys.file(worktree, comment.path) });
@@ -66,22 +86,23 @@ export function useService({ worktree, comment, outdated }: CommentCardProps) {
         return;
       }
       if (after === before) {
-        setStatus(worktree, comment.id, "resolved");
-        toast.success("代码已是目标内容，已标为已解决");
+        if (suggestionCount <= 1) setStatus(worktree, comment.id, "resolved");
+        toast.success(suggestionCount <= 1 ? "代码已是目标内容，已标为已解决" : "代码已是目标内容");
         return;
       }
       await api.writeFile(worktree, comment.path, after, before);
       const prevStatus = status;
-      setStatus(worktree, comment.id, "resolved");
+      const autoResolve = suggestionCount <= 1;
+      if (autoResolve) setStatus(worktree, comment.id, "resolved");
       refresh();
-      toast.success("已应用修改建议并标为已解决", {
+      toast.success(autoResolve ? "已应用修改建议并标为已解决" : "已应用该段修改建议", {
         action: {
           label: "撤销",
           onClick: () => {
             void api
               .writeFile(worktree, comment.path, before, after)
               .then(() => {
-                setStatus(worktree, comment.id, prevStatus);
+                if (autoResolve) setStatus(worktree, comment.id, prevStatus);
                 refresh();
               })
               .catch((err) => {
@@ -117,11 +138,12 @@ export function useService({ worktree, comment, outdated }: CommentCardProps) {
       edit(worktree, comment.id, text);
       setEditing(false);
     },
-    remove: () => remove(worktree, comment.id),
+    remove: removeWithUndo,
     copySingle,
     toggleResolved,
+    reopenPending,
     applyCode: (code: string) => void applyCode(code),
-    parts: splitSuggestions(comment.text),
+    parts,
     lines,
     hasCode,
   };

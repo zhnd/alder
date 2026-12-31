@@ -1,185 +1,168 @@
 "use client";
 
-import { Braces, Eye, EyeOff, Search } from "lucide-react";
+import { Braces, ListTree, Search, X } from "lucide-react";
+import { createPortal } from "react-dom";
 
 import { Button } from "@/components/ui/button";
-import { Command, CommandDialog, CommandEmpty, CommandGroup, CommandItem, CommandList } from "@/components/ui/command";
+import { Skeleton } from "@/components/ui/skeleton";
 import { CHIP } from "@/lib/styles";
 import { cn } from "@/lib/utils";
 
-import { basename, NAV_KIND_BADGE, SCOPE_LABEL, SOURCE_LABEL } from "./libs";
+import { basename, dirname, NAV_KIND_BADGE, SOURCE_LABEL, snippetParts } from "../../nav-libs";
 import { useService } from "./use-service";
 
 /**
- * Shown when Cmd/Ctrl+click finds zero or several candidate definitions, or
- * when Alt/Option+click (or Cmd+click on a declaration) lists AST-verified references.
+ * Compact cursor-anchored popover shown when Cmd/Ctrl+click finds 0 or several
+ * candidate definitions. Portaled to `document.body` above modals (`z-[60]`)
+ * with `pointer-events-auto` so disambiguation also works cleanly inside GitDetailDialog.
  */
 export function DefinitionPicker() {
   const {
-    mode,
-    name,
-    canSwitchMode,
+    popup,
     candidates,
-    references,
-    refGroups,
-    importCount,
-    visibleRefCount,
-    hideImports,
-    toggleHideImports,
+    loading,
+    activeIndex,
+    setActiveIndex,
+    position,
+    popoverWidth,
+    popoverRef,
+    listRef,
     close,
-    onOpen,
-    onSwitchMode,
-    onOpenGlobalSearch,
+    onSelect,
+    onFindReferences,
+    onGlobalSearch,
   } = useService();
 
-  const isRefs = mode === "references";
-  const loading = isRefs ? references === null : candidates === null;
+  if (!popup || typeof document === "undefined") return null;
 
-  return (
-    <CommandDialog
-      open={name !== null}
-      onOpenChange={(o) => !o && close()}
-      title={isRefs ? `${name ?? ""} 的引用` : `${name ?? ""} 的定义`}
-      description={isRefs ? "选择要跳转的引用" : "选择要跳转的定义"}
-      className="sm:max-w-2xl"
+  const isEmpty = !loading && (!candidates || candidates.length === 0);
+
+  return createPortal(
+    <div
+      ref={popoverRef}
+      data-definition-picker=""
+      role="dialog"
+      aria-label={`${popup.name} 的定义`}
+      style={{
+        left: position.left,
+        top: position.top,
+        bottom: position.bottom,
+        width: popoverWidth,
+      }}
+      className="pointer-events-auto fixed z-[60] flex flex-col overflow-hidden rounded-xl border border-border/90 bg-popover shadow-lg ring-1 ring-foreground/[0.04]"
     >
-      <Command shouldFilter={false} loop>
-        <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2.5">
-          <Braces className="size-4 shrink-0 text-muted-foreground" />
-          <span className="max-w-44 truncate font-mono text-[13px] font-medium">{name}</span>
-
-          {canSwitchMode && (
-            <div className="flex items-center rounded-md bg-muted/60 p-0.5 text-[11.5px]">
-              <button
-                type="button"
-                onClick={() => onSwitchMode("definitions")}
-                className={cn(
-                  "rounded px-2 py-0.5 transition-colors",
-                  !isRefs ? "bg-background text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                定义
-              </button>
-              <button
-                type="button"
-                onClick={() => onSwitchMode("references")}
-                className={cn(
-                  "rounded px-2 py-0.5 transition-colors",
-                  isRefs ? "bg-background text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                引用
-              </button>
-            </div>
-          )}
-
-          <span className="text-[11.5px] text-muted-foreground">
-            {loading
-              ? isRefs
-                ? "查找引用中…"
-                : "查找定义中…"
-              : isRefs && references
-                ? `${SCOPE_LABEL[references.scope]} · ${visibleRefCount}${references.truncated ? "+" : ""} 处`
-                : `${candidates?.length ?? 0} 个可能的定义`}
-          </span>
-
-          <div className="ml-auto flex items-center gap-1">
-            {isRefs && importCount > 0 && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={toggleHideImports}
-                className="h-6 gap-1 px-2 text-[11.5px] text-muted-foreground hover:text-foreground"
-                title={hideImports ? "显示 import / use 语句" : "隐藏 import / use 语句"}
-              >
-                {hideImports ? <Eye className="size-3" /> : <EyeOff className="size-3" />}
-                {hideImports ? `显示导入 (${importCount})` : "隐藏导入"}
-              </Button>
-            )}
+      <div className="flex h-9 shrink-0 items-center gap-1.5 border-b border-border/70 bg-chrome/50 px-2.5">
+        <Braces className="size-3.5 shrink-0 text-muted-foreground" />
+        <span className="max-w-44 truncate font-mono text-[12.5px] font-medium">{popup.name}</span>
+        <span className="text-[11.5px] text-muted-foreground">
+          {loading ? "查找定义中…" : `${candidates?.length ?? 0} 个定义`}
+        </span>
+        <div className="ml-auto flex items-center gap-0.5">
+          {!isEmpty && (
             <Button
               variant="ghost"
               size="sm"
-              onClick={onOpenGlobalSearch}
-              className="h-6 gap-1 px-2 text-[11.5px] text-muted-foreground hover:text-foreground"
-              title="在全局搜索面板中查找此符号"
+              onClick={onFindReferences}
+              className="h-6 gap-1 px-1.5 text-[11.5px] text-muted-foreground hover:text-foreground"
+              title="在右侧引用面板中查看所有引用"
             >
-              <Search className="size-3" />
-              全局搜索
+              <ListTree className="size-3" />
+              查引用
             </Button>
-          </div>
+          )}
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="关闭"
+            onClick={close}
+            className="size-6 text-muted-foreground hover:text-foreground"
+          >
+            <X className="size-3.5" />
+          </Button>
         </div>
+      </div>
 
-        <CommandList className="max-h-[min(60vh,30rem)]">
-          {!loading && !isRefs && candidates && candidates.length === 0 && <CommandEmpty>没有找到定义</CommandEmpty>}
-          {!loading && isRefs && refGroups.length === 0 && <CommandEmpty>没有找到引用</CommandEmpty>}
-
-          {!isRefs && candidates && candidates.length > 0 && (
-            <CommandGroup>
-              {candidates.map((c) => {
-                const badge = NAV_KIND_BADGE[c.kind];
-                return (
-                  <CommandItem
-                    key={`${c.path}:${c.line}:${c.col}`}
-                    value={`${c.path}:${c.line}:${c.col}`}
-                    onSelect={() => onOpen(c.path, c.line)}
-                    className="flex-col items-stretch gap-0.5"
+      <div ref={listRef} style={{ maxHeight: Math.max(120, position.maxHeight - 36) }} className="overflow-y-auto p-1">
+        {loading ? (
+          <div className="space-y-2 px-2.5 py-2.5">
+            <Skeleton className="h-3 w-3/5" />
+            <Skeleton className="h-3 w-4/5" />
+          </div>
+        ) : isEmpty ? (
+          <div className="flex items-center justify-between gap-2 px-2.5 py-2.5 text-[12.5px] text-muted-foreground">
+            <span>未找到明确定义</span>
+            <div className="flex items-center gap-1">
+              <Button variant="secondary" size="sm" onClick={onFindReferences} className="h-6 gap-1 px-2 text-[11.5px]">
+                <ListTree className="size-3" />
+                查找引用
+                <kbd className="ml-0.5 font-sans text-[10px] opacity-65">↵</kbd>
+              </Button>
+              <Button variant="ghost" size="sm" onClick={onGlobalSearch} className="h-6 gap-1 px-2 text-[11.5px]">
+                <Search className="size-3" />
+                全局搜索
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <ul className="space-y-0.5">
+            {candidates?.map((c, idx) => {
+              const badge = NAV_KIND_BADGE[c.kind];
+              const dir = dirname(c.path);
+              const parts = snippetParts(c.text, [[c.col, c.end_col]]);
+              const active = idx === activeIndex;
+              return (
+                <li key={`${c.path}:${c.line}:${c.col}`}>
+                  <button
+                    type="button"
+                    data-idx={idx}
+                    onMouseEnter={() => setActiveIndex(idx)}
+                    onClick={() => onSelect(c.path, c.line)}
+                    className={cn(
+                      "flex w-full flex-col gap-0.5 rounded-lg px-2 py-1.5 text-left transition-colors",
+                      active ? "bg-chrome-active" : "hover:bg-chrome-hover",
+                    )}
                   >
-                    <span className="flex items-center gap-1.5">
+                    <span className="flex items-center gap-1.5 text-[12.5px]">
                       <span
                         className={cn(
                           CHIP,
-                          "w-7 justify-center bg-muted/80 font-mono text-[10.5px] text-muted-foreground",
+                          "w-6 justify-center bg-muted/80 font-mono text-[10px] text-muted-foreground",
                         )}
                         title={badge.label}
                       >
                         {badge.short}
                       </span>
-                      <span className="shrink-0 font-medium">{basename(c.path)}</span>
+                      <span className="shrink-0 font-medium text-foreground">{basename(c.path)}</span>
                       {c.container && (
                         <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{c.container}</span>
                       )}
-                      <span className="min-w-0 truncate font-mono text-[11.5px] text-muted-foreground">
-                        {c.path}:{c.line}
+                      <span className="min-w-0 truncate font-mono text-[11px] text-muted-foreground">
+                        {dir ? `${dir}:${c.line}` : `:${c.line}`}
                       </span>
-                      <span className={cn(CHIP, "ml-auto shrink-0 bg-muted/60 text-[10.5px] text-muted-foreground")}>
+                      <span className={cn(CHIP, "ml-auto shrink-0 bg-muted/60 text-[10px] text-muted-foreground")}>
                         {SOURCE_LABEL[c.source]}
                       </span>
                     </span>
-                    <code className="truncate pl-8.5 font-mono text-[12px] text-foreground/75">{c.text.trim()}</code>
-                  </CommandItem>
-                );
-              })}
-            </CommandGroup>
-          )}
-
-          {isRefs &&
-            refGroups.map((group) => (
-              <CommandGroup key={group.id} heading={`${group.label} (${group.hits.length})`}>
-                {group.hits.map((h) => (
-                  <CommandItem
-                    key={`${group.id}:${h.path}:${h.line}:${h.col}`}
-                    value={`${group.id}:${h.path}:${h.line}:${h.col}`}
-                    onSelect={() => onOpen(h.path, h.line)}
-                    className="flex-col items-stretch gap-0.5"
-                  >
-                    <span className="flex items-center gap-1.5">
-                      <span className="shrink-0 font-medium">{basename(h.path)}</span>
-                      <span className="min-w-0 truncate font-mono text-[11.5px] text-muted-foreground">
-                        {h.path}:{h.line}
-                      </span>
-                      {h.kind === "import" && (
-                        <span className={cn(CHIP, "ml-auto shrink-0 bg-muted/60 text-[10.5px] text-muted-foreground")}>
-                          导入
-                        </span>
+                    <code className="truncate pl-7.5 font-mono text-[12px] text-foreground/80">
+                      {parts.map((p, i) =>
+                        typeof p === "string" ? (
+                          // biome-ignore lint/suspicious/noArrayIndexKey: static snippet parts
+                          <span key={i}>{p}</span>
+                        ) : (
+                          <mark key={p.key} className="rounded-[2px] bg-git-mod/20 text-foreground">
+                            {p.text}
+                          </mark>
+                        ),
                       )}
-                    </span>
-                    <code className="truncate font-mono text-[12px] text-foreground/75">{h.text.trim()}</code>
-                  </CommandItem>
-                ))}
-              </CommandGroup>
-            ))}
-        </CommandList>
-      </Command>
-    </CommandDialog>
+                    </code>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+    </div>,
+    document.body,
   );
 }

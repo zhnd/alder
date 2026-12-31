@@ -19,6 +19,8 @@ export function RemoteBranches(props: Props) {
         <PaneMessage tone="error">{r.error.message}</PaneMessage>
       ) : !r.data ? (
         <PaneSkeleton rows={6} />
+      ) : r.data.items.length === 0 ? (
+        <PaneMessage>{filter ? "没有匹配的远程分支" : "没有远程分支"}</PaneMessage>
       ) : (
         <ListContextMenu
           items={(name) => {

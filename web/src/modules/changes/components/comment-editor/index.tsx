@@ -12,7 +12,7 @@ export function CommentEditor(props: CommentEditorProps) {
   const { submitLabel, onCancel } = props;
   const { text, setText, empty, save, onKeyDown, box, suggest, canSuggest } = useService(props);
   return (
-    <div className="flex flex-col gap-2">
+    <div data-comment-editor="" className="flex flex-col gap-2">
       <textarea
         // biome-ignore lint/a11y/noAutofocus: the box opens because the user asked to write
         autoFocus
@@ -31,7 +31,7 @@ export function CommentEditor(props: CommentEditorProps) {
             variant="ghost"
             size="sm"
             className="mr-auto h-7 gap-1 px-2 text-[13px] text-muted-foreground"
-            title="插入修改建议：直接写出这几行应改成什么"
+            title="插入修改建议 (⌘G)：直接写出这几行应改成什么"
             onClick={suggest}
           >
             <FilePenLine className="size-3.5" />
@@ -41,8 +41,9 @@ export function CommentEditor(props: CommentEditorProps) {
         <Button variant="ghost" size="sm" className="h-7 px-2.5 text-[13px]" onClick={onCancel}>
           取消
         </Button>
-        <Button size="sm" className="h-7 px-3 text-[13px]" disabled={empty} onClick={save}>
-          {submitLabel}
+        <Button size="sm" className="h-7 gap-1 px-3 text-[13px]" disabled={empty} onClick={save} title="保存 (⌘↵)">
+          <span>{submitLabel}</span>
+          <kbd className="font-sans text-[10.5px] opacity-70">⌘↵</kbd>
         </Button>
       </div>
     </div>

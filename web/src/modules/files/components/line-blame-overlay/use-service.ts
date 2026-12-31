@@ -331,10 +331,6 @@ export function useService({
     [scheduleOverlayDismiss, syncCardOffset],
   );
 
-  const onLabelClick = useCallback((e: ReactMouseEvent<HTMLSpanElement>) => {
-    e.stopPropagation();
-  }, []);
-
   const onOpenFileHistory = useCallback(() => {
     const commit = active?.commit;
     if (!commit) return;
@@ -342,6 +338,14 @@ export function useService({
     hideAll();
     openCommit(commit.sha, commit.targetPath, { historyPath: path, line: lineNumber });
   }, [active, hideAll, openCommit, path]);
+
+  const onLabelClick = useCallback(
+    (e: ReactMouseEvent<HTMLSpanElement>) => {
+      e.stopPropagation();
+      if (active?.commit) onOpenFileHistory();
+    },
+    [active?.commit, onOpenFileHistory],
+  );
 
   const onOpenFullCommit = useCallback(() => {
     const commit = active?.commit;

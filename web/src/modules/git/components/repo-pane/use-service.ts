@@ -12,6 +12,12 @@ export function useService() {
   const { section } = useRepoSection();
   const filtered = REPO_SECTIONS.find((s) => s.value === section)?.filter ?? false;
   const [filterText, setFilterText] = useState("");
+  const scopeKey = `${worktree}\0${section}`;
+  const [filterFor, setFilterFor] = useState(scopeKey);
+  if (filterFor !== scopeKey) {
+    setFilterFor(scopeKey);
+    if (filterText) setFilterText("");
+  }
   const q = useDeferredValue(filterText.trim());
   return { worktree, actions, section, filtered, filterText, setFilterText, q: filtered ? q : "" };
 }

@@ -1,12 +1,13 @@
 "use client";
 
-import { Check, Copy, RotateCcw, Trash2 } from "lucide-react";
+import { Check, Copy, Pencil, RotateCcw, Trash2 } from "lucide-react";
 
 import { TimeLabel } from "@/components/time-label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { cn } from "@/lib/utils";
 
 import type { CommentFileGroup, CommentStatus, ReviewComment } from "../../comments-store";
+import { CommentEditor } from "../comment-editor";
 
 export const ROW_ACT =
   "flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-chrome-active hover:text-foreground";
@@ -15,13 +16,17 @@ type Props = {
   group: CommentFileGroup;
   activeTab: CommentStatus;
   skipped: ReadonlySet<string>;
+  editingId: string | null;
+  onStartEdit: (id: string) => void;
+  onCancelEdit: () => void;
+  onSaveEdit: (id: string, text: string) => void;
   onToggle: (id: string) => void;
   onShowFile: (path: string) => void;
   onShowComment: (comment: ReviewComment) => void;
   onCopySingle: (comment: ReviewComment) => void;
   onMarkResolved: (id: string) => void;
   onReopenPending: (id: string) => void;
-  onRemoveOne: (id: string) => void;
+  onRemoveOne: (comment: ReviewComment) => void;
 };
 
 /** One file's (or general) comments group inside CommentsPanel. */
@@ -29,6 +34,10 @@ export function CommentGroup({
   group,
   activeTab,
   skipped,
+  editingId,
+  onStartEdit,
+  onCancelEdit,
+  onSaveEdit,
   onToggle,
   onShowFile,
   onShowComment,
@@ -52,6 +61,19 @@ export function CommentGroup({
         <div className="px-2 py-0.5 text-[11.5px] font-medium text-muted-foreground">全局意见</div>
       )}
       {group.comments.map((c) => {
+        if (editingId === c.id) {
+          return (
+            <div key={c.id} className="my-1 rounded-md border bg-chrome/40 px-2.5 py-2">
+              <CommentEditor
+                initial={c.text}
+                code={c.start > 0 ? c.code : undefined}
+                submitLabel="保存"
+                onSave={(text) => onSaveEdit(c.id, text)}
+                onCancel={onCancelEdit}
+              />
+            </div>
+          );
+        }
         const snippet = c.code.trim().split("\n")[0] ?? "";
         const loc = !c.path
           ? "全局"
@@ -82,7 +104,7 @@ export function CommentGroup({
             >
               <span className="flex items-baseline gap-2 text-[13px]">
                 <span className="w-12 shrink-0 text-[11.5px] text-muted-foreground tabular-nums">{loc}</span>
-                <span className="line-clamp-2 min-w-0 flex-1 whitespace-pre-wrap text-foreground">{c.text}</span>
+                <span className="line-clamp-3 min-w-0 flex-1 whitespace-pre-wrap text-foreground">{c.text}</span>
               </span>
               {snippet && (
                 <span className="ml-14 truncate font-mono text-[11px] text-muted-foreground/80">{snippet}</span>
@@ -97,7 +119,7 @@ export function CommentGroup({
                   )}
                   {c.sentAt && (
                     <span className="text-muted-foreground">
-                      已发于 <TimeLabel sec={Math.floor(c.sentAt / 1000)} />
+                      已复制于 <TimeLabel sec={Math.floor(c.sentAt / 1000)} />
                     </span>
                   )}
                 </span>
@@ -109,6 +131,15 @@ export function CommentGroup({
                 linesAddressed ? "opacity-100" : "opacity-0 group-hover/row:opacity-100 focus-within:opacity-100",
               )}
             >
+              <button
+                type="button"
+                title="编辑此条"
+                aria-label="编辑此条"
+                onClick={() => onStartEdit(c.id)}
+                className={ROW_ACT}
+              >
+                <Pencil className="size-3" />
+              </button>
               <button
                 type="button"
                 title="复制此条"
@@ -152,9 +183,9 @@ export function CommentGroup({
               )}
               <button
                 type="button"
-                title="删除"
+                title="删除（可撤销）"
                 aria-label="删除"
-                onClick={() => onRemoveOne(c.id)}
+                onClick={() => onRemoveOne(c)}
                 className={ROW_ACT}
               >
                 <Trash2 className="size-3" />

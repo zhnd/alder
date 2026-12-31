@@ -26,10 +26,19 @@ export function useTabStrip(activeKey: string | null | undefined) {
     const mo = new MutationObserver(measure);
     mo.observe(el, { childList: true });
     el.addEventListener("scroll", measure, { passive: true });
+    // Convert vertical mouse wheel to horizontal panning when overflowing
+    const onWheel = (e: WheelEvent) => {
+      if (el.scrollWidth <= el.clientWidth + 2) return;
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      e.preventDefault();
+      el.scrollLeft += e.deltaY;
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
     return () => {
       ro.disconnect();
       mo.disconnect();
       el.removeEventListener("scroll", measure);
+      el.removeEventListener("wheel", onWheel);
     };
   }, [el]);
 

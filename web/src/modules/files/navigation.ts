@@ -7,6 +7,8 @@ import { create } from "zustand";
 import { useLocationParam, useNavigate } from "@/lib/state/location";
 import { useSideBar } from "@/modules/workbench/side-bar-store";
 
+import { hasSource, previewKind } from "./libs";
+
 /**
  * The files view's location: `path` (the open file), `line` (`10` or `10-20`),
  * `diff=1` (its change against HEAD), `oldPath` (its name before a rename),
@@ -30,8 +32,19 @@ export function useFileParams() {
 export const lineParam = (r: { start: number; end: number } | null) =>
   r ? (r.end > r.start ? `${r.start}-${r.end}` : String(r.start)) : null;
 
-/** What a file opening clears: the dialog and the other side of a diff. */
-const CLOSE_DETAIL = { commit: null, detailPath: null, revision: null };
+/** What opening a file or revealing in explorer clears: any open Git detail modal. */
+export const CLOSE_DETAIL = { commit: null, commitTree: null, detailPath: null, revision: null } as const;
+
+type JumpSeqStore = {
+  /** Monotonic counter bumped on explicit line jumps so re-clicking the same `path:line` always re-scrolls. */
+  seq: number;
+  bump: () => void;
+};
+
+export const useJumpSeqStore = create<JumpSeqStore>()((set) => ({
+  seq: 0,
+  bump: () => set((s) => ({ seq: s.seq + 1 })),
+}));
 
 /** Where a file opens: the search view keeps its results beside the editor; anywhere else, the explorer. */
 function useEditorRoute() {
@@ -39,16 +52,20 @@ function useEditorRoute() {
   return pathname === "/search" ? "/search" : "/";
 }
 
-/** Open a file's source (at a line). */
+/** Open a file's source (at a line). Automatically switches Markdown/SVG to source mode when jumping to a line. */
 export function useOpenFile() {
   const navigate = useNavigate();
   const route = useEditorRoute();
   return useCallback(
-    (path: string, line: number | null = null) =>
+    (path: string, line: number | null = null) => {
+      if (line) useJumpSeqStore.getState().bump();
+      const kind = previewKind(path);
+      const forceSource = line !== null && kind !== null && hasSource(kind) ? "1" : null;
       navigate(
-        { path, line: line ? String(line) : null, oldPath: null, diff: null, source: null, ...CLOSE_DETAIL },
+        { path, line: line ? String(line) : null, oldPath: null, diff: null, source: forceSource, ...CLOSE_DETAIL },
         route,
-      ),
+      );
+    },
     [navigate, route],
   );
 }
@@ -85,7 +102,7 @@ export function useRevealInExplorer() {
     (dir: string) => {
       showSideBar();
       reveal(dir);
-      navigate({}, "/");
+      navigate({ ...CLOSE_DETAIL }, "/");
     },
     [navigate, reveal, showSideBar],
   );

@@ -8,7 +8,7 @@ import { useService } from "./use-service";
 /** The worktree this tab shows is gone (`git worktree remove`, or its folder deleted): shown in place of the view. */
 export function WorktreeMissing(props: WorktreeMissingProps) {
   const { worktree } = props;
-  const { close } = useService(props);
+  const { close, retry } = useService(props);
   const name = worktree.split("/").filter(Boolean).pop() ?? worktree;
   return (
     <div className="m-auto max-w-136 px-10 py-16">
@@ -17,9 +17,14 @@ export function WorktreeMissing(props: WorktreeMissingProps) {
       <p className="mt-4 text-[14px] leading-[1.75] text-muted-foreground">
         这个工作区已经被删除（比如 agent 运行了 git worktree remove），或者不再是 git 工作区。
       </p>
-      <Button variant="outline" size="sm" className="mt-6" onClick={close}>
-        关闭这个标签
-      </Button>
+      <div className="mt-6 flex items-center gap-2">
+        <Button variant="default" size="sm" onClick={retry}>
+          重试检查
+        </Button>
+        <Button variant="outline" size="sm" onClick={close}>
+          关闭这个标签
+        </Button>
+      </div>
     </div>
   );
 }

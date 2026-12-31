@@ -14,11 +14,12 @@ import { useService } from "./use-service";
 /**
  * Virtualized lazy historical repository tree at a commit (`git_tree_entries`
  * via gix): loads one directory level on expand so even million-file monorepos
- * stay fast. Clicking a file opens it read-only at that revision.
+ * stay fast. Clicking a file opens it read-only at that revision and remembers
+ * tree selection + scroll offset for returning back.
  */
 export function CommitTree(props: Props) {
-  const { sha, onOpenFile } = props;
-  const { root, rows, toggleDir, scroller, totalSize, visible } = useService(props);
+  const { sha } = props;
+  const { root, rows, selectedPath, toggleDir, openFile, scroller, totalSize, visible } = useService(props);
 
   if (root.error) return <PaneMessage tone="error">{root.error.message}</PaneMessage>;
   if (!root.data) return <PaneSkeleton rows={8} className="px-3 py-2" />;
@@ -35,8 +36,9 @@ export function CommitTree(props: Props) {
               row={row}
               top={v.start}
               sha={sha}
+              selected={row.kind === "entry" && row.entry.kind !== "dir" && row.entry.path === selectedPath}
               onToggleDir={toggleDir}
-              onOpenFile={onOpenFile}
+              onOpenFile={openFile}
             />
           );
         })}
@@ -49,12 +51,14 @@ const CommitTreeRow = memo(function CommitTreeRow({
   row,
   top,
   sha,
+  selected,
   onToggleDir,
   onOpenFile,
 }: {
   row: FlatTreeRow;
   top: number;
   sha: string;
+  selected: boolean;
   onToggleDir: (dir: string) => void;
   onOpenFile: (path: string) => void;
 }) {
@@ -85,10 +89,14 @@ const CommitTreeRow = memo(function CommitTreeRow({
       <button
         type="button"
         aria-expanded={isDir ? open : undefined}
+        aria-current={selected ? "page" : undefined}
         onClick={() => (isDir ? onToggleDir(entry.path) : onOpenFile(entry.path))}
         style={{ paddingLeft: `${8 + depth * 14}px` }}
         title={isDir ? entry.path : `查看 ${entry.path} 在 ${sha.slice(0, 7)} 时的内容`}
-        className="flex h-7 w-full items-center gap-1.5 rounded-md pr-2 text-left text-[12.5px] text-foreground/90 hover:bg-chrome-hover"
+        className={cn(
+          "flex h-7 w-full items-center gap-1.5 rounded-md pr-2 text-left text-[12.5px] text-foreground/90 hover:bg-chrome-hover",
+          selected && "bg-signal-soft font-medium text-foreground hover:bg-signal-soft",
+        )}
       >
         {isDir ? (
           <>

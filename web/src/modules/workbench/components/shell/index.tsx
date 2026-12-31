@@ -28,6 +28,10 @@ const DefinitionPicker = dynamic(
   () => import("@/modules/files/components/definition-picker").then((m) => m.DefinitionPicker),
   { ssr: false },
 );
+const ReferencesPanel = dynamic(
+  () => import("@/modules/files/components/references-panel").then((m) => m.ReferencesPanel),
+  { ssr: false },
+);
 const SettingsDialog = dynamic(() => import("@/modules/settings").then((m) => m.SettingsDialog), { ssr: false });
 
 /**
@@ -43,7 +47,8 @@ export function Shell({ children }: ShellProps) {
     onProject,
     quickOpenLoaded,
     settingsLoaded,
-    definition,
+    definitionsOpen,
+    referencesOpen,
     ready,
     missing,
     missingWorktree,
@@ -77,7 +82,10 @@ export function Shell({ children }: ShellProps) {
                 <NotGit />
               </section>
             ) : (
-              children
+              <>
+                {children}
+                {referencesOpen && <ReferencesPanel />}
+              </>
             )}
           </>
         ) : resolvingWorktree ? (
@@ -96,7 +104,7 @@ export function Shell({ children }: ShellProps) {
       </div>
       <GitDetailDialog />
       {worktree && !missing && !missingWorktree && quickOpenLoaded && <QuickOpen />}
-      {definition && <DefinitionPicker />}
+      {worktree && !missing && !missingWorktree && definitionsOpen && <DefinitionPicker />}
       {settingsLoaded && <SettingsDialog />}
     </div>
   );

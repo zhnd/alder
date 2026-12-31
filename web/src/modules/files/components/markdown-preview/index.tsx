@@ -15,10 +15,11 @@ import { cn } from "@/lib/utils";
 import { CodeBlock } from "../code-block";
 import { MermaidDiagram } from "../mermaid-diagram";
 import { ALERTS, type AlertKind, fencedCode, remarkAlerts } from "./libs";
+import { remarkSafeHtml } from "./safe-html";
 import type { Props } from "./types";
 import { useService } from "./use-service";
 
-const REMARK = [remarkGfm, remarkMath, remarkAlerts];
+const REMARK = [remarkGfm, remarkMath, remarkAlerts, remarkSafeHtml];
 // heading ids get a prefix, so they never collide with the workbench's own ids
 const REHYPE = [[rehypeSlug, { prefix: "md-" }], rehypeKatex] as const;
 
@@ -44,8 +45,16 @@ const MarkdownBody = memo(function MarkdownBody({ frontMatter, body, imageSrc, l
               {children}
             </a>
           ),
-          // biome-ignore lint/performance/noImgElement: plain files of the worktree, not optimizable assets
-          img: ({ src, alt }) => <img src={imageSrc(typeof src === "string" ? src : undefined)} alt={alt ?? ""} />,
+          img: ({ src, alt, width, height, title }) => (
+            // biome-ignore lint/performance/noImgElement: plain files of the worktree, not optimizable assets
+            <img
+              src={imageSrc(typeof src === "string" ? src : undefined)}
+              alt={alt ?? ""}
+              width={width}
+              height={height}
+              title={title}
+            />
+          ),
           pre: ({ node }) => {
             const { lang, code } = fencedCode(node as never);
             return lang === "mermaid" ? <MermaidDiagram code={code} /> : <CodeBlock code={code} lang={lang} />;

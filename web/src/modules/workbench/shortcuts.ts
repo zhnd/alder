@@ -56,7 +56,8 @@ export function useGlobalShortcuts() {
         );
     };
     const onKey = (e: KeyboardEvent) => {
-      const mod = e.metaKey || e.ctrlKey;
+      const isMac = typeof document === "undefined" || document.documentElement.dataset.platform === "macos";
+      const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
       const key = e.key.toLowerCase();
       const pathNodes = e.composedPath();
       const inFormField = pathNodes.some(
@@ -68,9 +69,17 @@ export function useGlobalShortcuts() {
             node.isContentEditable),
       );
       const hasDialog = hasModalDialog();
+      const quickOpenActive = useQuickOpenStore.getState().open;
 
-      // Always allow Quick Open mode switching (⌘⇧P / ⌘⇧O) even when Quick Open is open
-      if (mod && !e.altKey && worktree && e.shiftKey && (key === "p" || key === "o")) {
+      // Allow Quick Open mode switching (⌘⇧P / ⌘⇧O) when no other modal is open
+      if (
+        mod &&
+        !e.altKey &&
+        worktree &&
+        e.shiftKey &&
+        (key === "p" || key === "o") &&
+        (!hasDialog || quickOpenActive)
+      ) {
         e.preventDefault();
         showQuickOpen(key === "p" ? ">" : "@");
         return;
@@ -131,6 +140,15 @@ export function useGlobalShortcuts() {
         showQuickOpen(":");
         return;
       }
+      // ⌃⇧G (macOS): jump to Changes view (skip when FindBar is open on non-macOS to avoid Find Previous clash)
+      if (!inFormField && key === "g" && e.shiftKey && e.ctrlKey && !e.metaKey && !e.altKey && worktree && git) {
+        if (isMac || !document.querySelector("[data-search-panel]")) {
+          e.preventDefault();
+          e.stopPropagation();
+          showView("/changes");
+          return;
+        }
+      }
       if (!mod || e.altKey || !worktree) return;
       if (key === "t" && e.shiftKey) {
         // ⌘⇧T: reopen the most recently closed editor tab (VS Code)
@@ -148,9 +166,6 @@ export function useGlobalShortcuts() {
       } else if (key === "e" && e.shiftKey) {
         e.preventDefault();
         showView("/");
-      } else if (!inFormField && key === "g" && e.shiftKey && e.ctrlKey && git) {
-        e.preventDefault();
-        showView("/changes");
       } else if (key === "h" && e.shiftKey && git) {
         e.preventDefault();
         showView("/git");

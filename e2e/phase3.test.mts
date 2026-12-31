@@ -430,10 +430,12 @@ test("Phase 3A & 3B: graph pickaxe/date search, two-commit compare, direct compa
   await tree.$("button*=core.ts").waitForDisplayed({ timeoutMsg: "lazy child src/core.ts did not load on expand" });
   await tree.$("button*=core.ts").click();
 
-  // RevisionView opens the file read-only at that commit
+  // RevisionView opens the file read-only at that commit; Esc steps back to CommitTree with selection preserved, then closes the dialog
   await browser.waitUntil(async () => (await lineText(browser, 1)).includes("export const v = 3;"), {
     timeoutMsg: "clicking file in historical tree did not open RevisionView",
   });
+  await browser.keys([Key.Escape]);
+  await tree.waitForDisplayed({ timeoutMsg: "Esc from RevisionView did not return to CommitTree" });
   await browser.keys([Key.Escape]);
 
   // 3B-3: Settings -> Editor exposes External Terminal and Sticky Lines controls

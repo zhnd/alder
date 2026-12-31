@@ -121,7 +121,7 @@ export function ChangeReview() {
             <ChevronLeft className="size-3.5" />
           </Button>
         </TooltipTrigger>
-        <TooltipContent>上一个改动文件</TooltipContent>
+        <TooltipContent>上一个改动文件 ([)</TooltipContent>
       </Tooltip>
       <span className="px-1 tabular-nums">
         <span className="text-foreground">{index >= 0 ? index + 1 : "–"}</span> / {count}
@@ -139,7 +139,7 @@ export function ChangeReview() {
             <ChevronRight className="size-3.5" />
           </Button>
         </TooltipTrigger>
-        <TooltipContent>下一个改动文件</TooltipContent>
+        <TooltipContent>下一个改动文件 (])</TooltipContent>
       </Tooltip>
     </div>
   );
@@ -162,7 +162,7 @@ export function ChangeReview() {
             {isReviewed ? "已审阅" : "标为已阅"}
           </Button>
         </TooltipTrigger>
-        <TooltipContent>{isReviewed ? "取消已审阅标记" : "标记为已审阅并跳到下一个未阅文件"}</TooltipContent>
+        <TooltipContent>{isReviewed ? "取消已审阅标记 (R)" : "标记为已审阅并跳到下一个未阅文件 (R)"}</TooltipContent>
       </Tooltip>
       <Tooltip>
         <TooltipTrigger asChild>

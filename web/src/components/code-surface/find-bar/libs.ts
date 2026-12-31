@@ -1,3 +1,4 @@
+import { localizeRegexError } from "@/lib/regex-error";
 import type { SpanRange } from "@/lib/syntax";
 
 export type FindOptions = {
@@ -92,10 +93,10 @@ export function buildFindRegex(opts: FindOptions): { regex: RegExp | null; error
         if (opts.wholeWord) fallback = `\\b(?:${fallback})\\b`;
         return { regex: new RegExp(fallback, opts.matchCase ? "g" : "gi"), error: null };
       } catch (err2) {
-        return { regex: null, error: err2 instanceof Error ? err2.message : String(err2) };
+        return { regex: null, error: localizeRegexError(err2 instanceof Error ? err2.message : String(err2)) };
       }
     }
-    return { regex: null, error: err instanceof Error ? err.message : String(err) };
+    return { regex: null, error: localizeRegexError(err instanceof Error ? err.message : String(err)) };
   }
 }
 

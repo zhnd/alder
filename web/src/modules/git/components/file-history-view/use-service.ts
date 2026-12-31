@@ -1,6 +1,7 @@
 import { useCallback, useMemo } from "react";
 
 import { resolveSelectedHistoryEntry } from "../../file-history-libs";
+import { updateGitView } from "../../git-view-store";
 import { useFileHistorySelection, useLineRange } from "../../navigation";
 import { useFileHistoryEntries } from "../../use-file-history";
 import type { Props } from "./types";
@@ -20,5 +21,9 @@ export function useService({ worktree, path }: Props) {
     [worktree, path],
   );
 
-  return { entries, loaded, error, range, selected, onSelectCommit };
+  const backToGraph = useCallback(() => {
+    updateGitView(worktree, { sideTab: "repo", main: "graph" });
+  }, [worktree]);
+
+  return { entries, loaded, error, range, selected, onSelectCommit, backToGraph };
 }

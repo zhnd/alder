@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { ApiError, api, keys } from "@/api";
 import { hasModalDialog } from "@/lib/dialog";
 
+import { applyHunkUndo, useHunkUndoStore } from "../../hunk-undo-store";
 import { extractBlockSide, revertBlock } from "../diff-viewer/libs";
 import type { Props } from "./types";
 
@@ -25,8 +26,18 @@ export function useService({ worktree, path, oldPath, blocks, state, host, onSte
         onClose();
       }
     };
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target;
+      if (!(target instanceof Element)) return;
+      if (target.closest("[data-gutter-diff-popover]") || target.closest("[data-gutter-diff-line]")) return;
+      onClose();
+    };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("pointerdown", onPointerDown, true);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("pointerdown", onPointerDown, true);
+    };
   }, [onClose]);
 
   const idx = Math.max(0, Math.min(state.blockIndex, blocks.length - 1));
@@ -75,22 +86,22 @@ export function useService({ worktree, path, oldPath, blocks, state, host, onSte
     };
     try {
       await api.writeFile(worktree, path, after, newText);
+      const label = `第 ${idx + 1} 处改动`;
+      const entry = useHunkUndoStore.getState().push(worktree, path, { label, before: newText, after });
       refresh();
       onClose();
-      toast.success(`已还原第 ${idx + 1} 处改动`, {
+      toast.success(`已还原${label}`, {
+        description: "通知消失后仍可在顶栏点「撤销还原」",
         action: {
           label: "撤销",
           onClick: () => {
-            void api
-              .writeFile(worktree, path, newText, after)
-              .then(refresh)
-              .catch((err) => {
-                toast.error(
-                  err instanceof ApiError && err.code === "file_changed"
-                    ? "文件已在磁盘上变更，无法撤销"
-                    : "无法撤销还原",
-                );
-              });
+            void applyHunkUndo(worktree, path, entry).then((res) => {
+              refresh();
+              if (res.status === "ok") toast.success(`已撤销「${entry.label}」的还原`);
+              else if (res.status === "conflict")
+                toast.error("文件在还原后已被修改（如 Agent 并行编辑），无法安全撤销");
+              else toast.error("无法撤销还原", { description: res.message });
+            });
           },
         },
       });
@@ -115,10 +126,16 @@ export function useService({ worktree, path, oldPath, blocks, state, host, onSte
   const [top, setTop] = useState(24);
   useLayoutEffect(() => {
     const hostRect = host?.getBoundingClientRect();
-    const relTop = hostRect ? state.anchorTop - hostRect.top + 24 : 24;
+    let anchorY = state.anchorTop;
+    if (block && host) {
+      const targetLine = block[2] + 1;
+      const gutterEl = host.querySelector<HTMLElement>(`[data-gutter-diff-line="${targetLine}"]`);
+      if (gutterEl) anchorY = gutterEl.getBoundingClientRect().top;
+    }
+    const relTop = hostRect ? anchorY - hostRect.top + 24 : 24;
     const maxTop = hostRect ? Math.max(12, hostRect.height - 240) : relTop;
     setTop(Math.max(8, Math.min(maxTop, Math.round(relTop))));
-  }, [host, state.anchorTop]);
+  }, [host, state.anchorTop, block]);
 
   return {
     loading: !q.data && !q.error,

@@ -58,7 +58,13 @@ export function useService({ worktree, path, oldName, diff, only, at, target, li
       { tokenText, lineNumber, charOffset }: { tokenText: string; lineNumber: number; charOffset: number },
       ev: MouseEvent,
     ) => {
-      const loc = { path, line: lineNumber, col: charOffset, token: tokenText };
+      const loc = {
+        path,
+        line: lineNumber,
+        col: charOffset,
+        token: tokenText,
+        anchor: { x: ev.clientX, y: ev.clientY },
+      };
       if (ev.altKey && !ev.metaKey && !ev.ctrlKey) {
         ev.preventDefault();
         void findReferences(loc);

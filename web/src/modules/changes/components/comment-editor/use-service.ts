@@ -4,9 +4,14 @@ import { suggestionBlock } from "../../libs";
 
 import type { CommentEditorProps } from "./types";
 
-export function useService({ initial = "", onSave, onCancel, code }: CommentEditorProps) {
-  const [text, setText] = useState(initial);
+export function useService({ initial = "", onChange, onSave, onCancel, code }: CommentEditorProps) {
+  const [text, setRawText] = useState(initial);
   const box = useRef<HTMLTextAreaElement>(null);
+
+  const setText = (next: string) => {
+    setRawText(next);
+    onChange?.(next);
+  };
 
   /** Put a suggestion block holding the commented lines at the caret, and select its code to rewrite. */
   const suggest = () => {
@@ -30,6 +35,7 @@ export function useService({ initial = "", onSave, onCancel, code }: CommentEdit
     if (!empty) onSave(text.trim());
   };
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.nativeEvent.isComposing) return;
     // typing is the box's: keep ⌥↓, F7, ⌥Z and the like from reaching the workbench's shortcuts
     e.stopPropagation();
     if (e.key.toLowerCase() === "g" && (e.metaKey || e.ctrlKey) && !e.shiftKey && code !== undefined) {

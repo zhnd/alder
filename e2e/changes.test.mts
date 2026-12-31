@@ -253,7 +253,7 @@ test("comments lifecycle: file comment, general note, copy to sent, and resolve"
     });
   });
 
-  await browser.$("button=复制为提示词，发给 agent").click();
+  await browser.$("button*=复制并转入待验").click();
 
   // Comments move from Pending -> Sent (awaiting verification), not deleted
   const sentTrigger = browser.$('button[aria-label="2 条待验"]');

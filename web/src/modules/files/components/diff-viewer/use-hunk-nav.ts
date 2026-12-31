@@ -8,6 +8,7 @@ import type { ViewportDiffHandle } from "@/components/code-surface/viewport-diff
 import { hasModalDialog } from "@/lib/dialog";
 
 import { useDiffNav } from "../../diff-nav-store";
+import { applyHunkUndo, useFileHunkUndos, useHunkUndoStore } from "../../hunk-undo-store";
 import type { ViewerHandle } from "../../viewer";
 import { extractBlockSide, formatBlockPatch, revertBlock } from "./libs";
 import type { ChangeStop } from "./types";
@@ -189,6 +190,44 @@ export function useHunkNav({
     activeBlocks.length > 0 &&
     activeBlocks.length === stops.length;
   const [reverting, setReverting] = useState(false);
+  const [undoing, setUndoing] = useState(false);
+  const undoStack = useFileHunkUndos(worktree, path);
+  const lastUndo = undoStack.at(-1) ?? null;
+
+  const refreshFile = useCallback(() => {
+    qc.invalidateQueries({ queryKey: keys.file(worktree, path) });
+    qc.invalidateQueries({ queryKey: keys.diff(worktree, path) });
+    qc.invalidateQueries({ queryKey: keys.lineChanges(worktree, path) });
+    qc.invalidateQueries({ queryKey: keys.changes(worktree) });
+    qc.invalidateQueries({ queryKey: ["diff", worktree, path] });
+    qc.invalidateQueries({ queryKey: ["blame", worktree, path] });
+  }, [qc, worktree, path]);
+
+  const undoEntry = useCallback(
+    async (entry: NonNullable<typeof lastUndo>) => {
+      if (undoing) return;
+      setUndoing(true);
+      try {
+        const res = await applyHunkUndo(worktree, path, entry);
+        refreshFile();
+        if (res.status === "ok") {
+          toast.success(`已撤销「${entry.label}」的还原`);
+        } else if (res.status === "conflict") {
+          toast.error("文件在还原后已被修改（如 Agent 并行编辑），无法安全撤销");
+        } else {
+          toast.error("无法撤销还原", { description: res.message });
+        }
+      } finally {
+        setUndoing(false);
+      }
+    },
+    [undoing, worktree, path, refreshFile],
+  );
+
+  const undoLastRevert = useCallback(async () => {
+    if (!lastUndo) return;
+    await undoEntry(lastUndo);
+  }, [lastUndo, undoEntry]);
 
   const revertCurrentHunk = useCallback(async () => {
     if (!canRevertHunk || reverting || oldText === null || newDiskText === null) return;
@@ -199,30 +238,16 @@ export function useHunkNav({
     const after = revertBlock(oldText, before, block);
     if (after === before) return;
     setReverting(true);
-    const refresh = () => {
-      qc.invalidateQueries({ queryKey: keys.file(worktree, path) });
-      qc.invalidateQueries({ queryKey: keys.diff(worktree, path) });
-      qc.invalidateQueries({ queryKey: keys.changes(worktree) });
-      qc.invalidateQueries({ queryKey: ["diff", worktree, path] });
-    };
     try {
       await api.writeFile(worktree, path, after, before);
-      refresh();
-      toast.success(`已还原第 ${idx + 1} 处改动`, {
+      const label = `第 ${idx + 1} 处改动`;
+      const entry = useHunkUndoStore.getState().push(worktree, path, { label, before, after });
+      refreshFile();
+      toast.success(`已还原${label}`, {
+        description: "通知消失后仍可在顶栏点「撤销还原」",
         action: {
           label: "撤销",
-          onClick: () => {
-            void api
-              .writeFile(worktree, path, before, after)
-              .then(refresh)
-              .catch((err) => {
-                toast.error(
-                  err instanceof ApiError && err.code === "file_changed"
-                    ? "文件已在磁盘上变更，无法撤销"
-                    : "无法撤销还原",
-                );
-              });
-          },
+          onClick: () => void undoEntry(entry),
         },
       });
     } catch (err) {
@@ -235,7 +260,7 @@ export function useHunkNav({
     } finally {
       setReverting(false);
     }
-  }, [canRevertHunk, reverting, oldText, newDiskText, at, activeBlocks, worktree, path, qc]);
+  }, [canRevertHunk, reverting, oldText, newDiskText, at, activeBlocks, worktree, path, qc, refreshFile, undoEntry]);
 
   return {
     at,
@@ -247,5 +272,9 @@ export function useHunkNav({
     canRevertHunk,
     reverting,
     revertCurrentHunk: () => void revertCurrentHunk(),
+    undoCount: undoStack.length,
+    lastUndoLabel: lastUndo?.label ?? null,
+    undoing,
+    undoLastRevert: () => void undoLastRevert(),
   };
 }

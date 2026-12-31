@@ -21,24 +21,33 @@ export function SearchPane() {
     git,
     onOpen,
     state,
-    opts,
     q,
     result,
+    headerHint,
+    errorMessage,
+    isRegexError,
+    isMissingDirError,
+    hasScopeFilters,
     changedOnly,
     onToggleChangedOnly,
     pathFilterOpen,
+    pathFilterInputRef,
     pathFilter,
+    committedPathFilter,
     setPathFilter,
     clearPathFilter,
     flushPathFilter,
     togglePathFilter,
+    clearAllFilters,
     onToggle,
     onClearDir,
+    onPaneKeyDown,
+    resultKey,
   } = useService();
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <PaneHeader title="搜索" hint={changedOnly ? "仅改动文件" : "所有文件内容"}>
+    <section aria-label="全局搜索" className="flex min-h-0 flex-1 flex-col" onKeyDown={onPaneKeyDown}>
+      <PaneHeader title="搜索" hint={headerHint}>
         {git && (
           <Tooltip>
             <TooltipTrigger asChild>
@@ -65,41 +74,49 @@ export function SearchPane() {
               variant="ghost"
               size="icon"
               aria-label="按路径筛选文件"
-              aria-pressed={pathFilterOpen || !!pathFilter}
+              aria-pressed={pathFilterOpen || !!committedPathFilter}
               onClick={togglePathFilter}
               className={cn(
                 "size-6 text-muted-foreground",
-                (pathFilterOpen || pathFilter) && "bg-chrome-active text-foreground",
+                (pathFilterOpen || committedPathFilter) && "bg-chrome-active text-foreground",
               )}
             >
               <Filter className="size-3.5" />
             </Button>
           </TooltipTrigger>
-          <TooltipContent>按文件路径包含/排除（在搜索前过滤，支持 * 通配与 ! 排除）</TooltipContent>
+          <TooltipContent>
+            {pathFilterOpen ? "收起路径筛选框" : "按路径包含/排除（支持 * 通配与 ! 排除）"}
+          </TooltipContent>
         </Tooltip>
       </PaneHeader>
       <div className="space-y-1.5 px-2.5 pb-2">
-        <InputGroup className={cn(SEARCH_FIELD, "h-8")}>
+        <InputGroup className={cn(SEARCH_FIELD, "h-8", isRegexError && "border-destructive ring-destructive/20")}>
           <InputGroupAddon>
             <Search className="size-3.5" />
           </InputGroupAddon>
-          <QueryInput worktree={worktree} />
+          <QueryInput worktree={worktree} invalid={isRegexError} />
           <InputGroupAddon align="inline-end" className="gap-0.5 pr-1">
             <SearchToggle
               flag="case_sensitive"
               icon={CaseSensitive}
-              label="区分大小写"
+              label="区分大小写 (⌥⌘C)"
               pressed={state.case_sensitive}
               onToggle={onToggle}
             />
             <SearchToggle
               flag="whole_word"
               icon={WholeWord}
-              label="全字匹配"
+              label="全字匹配 (⌥⌘W)"
               pressed={state.whole_word}
               onToggle={onToggle}
             />
-            <SearchToggle flag="regex" icon={Regex} label="正则表达式" pressed={state.regex} onToggle={onToggle} />
+            <SearchToggle
+              flag="regex"
+              icon={Regex}
+              label="正则表达式 (⌥⌘R)"
+              pressed={state.regex}
+              onToggle={onToggle}
+            />
           </InputGroupAddon>
         </InputGroup>
         {pathFilterOpen && (
@@ -108,9 +125,18 @@ export function SearchPane() {
               <Filter className="size-3" />
             </InputGroupAddon>
             <InputGroupInput
+              ref={pathFilterInputRef}
               value={pathFilter}
               onChange={(e) => setPathFilter(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && flushPathFilter()}
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing) return;
+                if (e.key === "Enter") flushPathFilter();
+                else if (e.key === "Escape") {
+                  e.preventDefault();
+                  if (pathFilter) clearPathFilter();
+                  else togglePathFilter();
+                }
+              }}
               placeholder="路径过滤：如 *.tsx !test"
               aria-label="按路径包含或排除文件"
               className="font-mono text-[12px]"
@@ -129,7 +155,7 @@ export function SearchPane() {
             )}
           </InputGroup>
         )}
-        {(state.dir || changedOnly) && (
+        {(state.dir || changedOnly || (!pathFilterOpen && committedPathFilter)) && (
           <div className="flex flex-wrap items-center gap-1.5 text-[12px] text-muted-foreground">
             <span>范围</span>
             {changedOnly && (
@@ -162,23 +188,49 @@ export function SearchPane() {
                 </button>
               </span>
             )}
+            {!pathFilterOpen && committedPathFilter && (
+              <span className="flex min-w-0 items-center gap-1 rounded-md bg-chrome-active py-0.5 pr-1 pl-2 text-foreground">
+                <span className="truncate font-mono text-[11.5px]" title={committedPathFilter}>
+                  {committedPathFilter}
+                </span>
+                <button
+                  type="button"
+                  aria-label="清空路径筛选"
+                  title="清空路径筛选"
+                  onClick={clearPathFilter}
+                  className="rounded p-0.5 hover:bg-foreground/10"
+                >
+                  <X className="size-3" />
+                </button>
+              </span>
+            )}
           </div>
         )}
       </div>
-      {result.error ? (
-        <PaneMessage tone="error">{result.error.message}</PaneMessage>
+      {errorMessage ? (
+        <div className="space-y-1.5 px-3 py-2 text-[12.5px]">
+          <p className="text-destructive">{errorMessage}</p>
+          {isMissingDirError && (
+            <Button variant="outline" size="sm" onClick={onClearDir} className="h-7 px-2 text-[12px]">
+              清除目录范围
+            </Button>
+          )}
+        </div>
       ) : !q ? (
         <PaneMessage>输入后实时搜索，遵守 .gitignore，跳过二进制和大文件</PaneMessage>
       ) : !result.data ? (
         <PaneSkeleton rows={6} />
       ) : (
         <Results
-          key={`${worktree}|${q}|${JSON.stringify(opts)}`}
+          key={resultKey}
+          snapshotKey={resultKey}
           data={result.data}
           stale={result.isFetching}
+          hasFilters={hasScopeFilters}
+          onClearFilters={clearAllFilters}
           onOpen={onOpen}
         />
       )}
-    </div>
+    </section>
   );
 }
