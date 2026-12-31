@@ -19,7 +19,7 @@ dependencies = [
 
 [[package]]
 name = "alder"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "alder-core",
  "fontdb",
@@ -46,7 +46,7 @@ dependencies = [
 
 [[package]]
 name = "alder-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "gix",
  "globset",
