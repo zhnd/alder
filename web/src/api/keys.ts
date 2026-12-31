@@ -12,6 +12,10 @@ export const keys = {
   paths: (worktree: string) => ["paths", worktree] as const,
   fuzzyPaths: (worktree: string, query: string) => ["fuzzyPaths", worktree, query] as const,
   file: (worktree: string, path: string) => ["file", worktree, path] as const,
+  fileSymbols: (worktree: string, path: string, draftKey?: string | null) =>
+    draftKey !== undefined
+      ? (["fileSymbols", worktree, path, draftKey] as const)
+      : (["fileSymbols", worktree, path] as const),
   changes: (worktree: string) => ["changes", worktree] as const,
   checkpoints: (worktree: string) => ["checkpoints", worktree] as const,
   checkpointDiff: (worktree: string, id: string) => ["checkpointDiff", worktree, id] as const,

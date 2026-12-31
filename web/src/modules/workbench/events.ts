@@ -62,7 +62,17 @@ export function useWorktreeEvents(worktree: string | null) {
     const invalidateAll = () => {
       staleReviewed();
       if (held(null)) return;
-      for (const k of ["paths", "fuzzyPaths", "file", "changes", "checkpointDiff", "diff", "lineChanges", "search"]) {
+      for (const k of [
+        "paths",
+        "fuzzyPaths",
+        "file",
+        "fileSymbols",
+        "changes",
+        "checkpointDiff",
+        "diff",
+        "lineChanges",
+        "search",
+      ]) {
         qc.invalidateQueries({ queryKey: [k, worktree] });
       }
     };
@@ -110,6 +120,7 @@ export function useWorktreeEvents(worktree: string | null) {
       qc.invalidateQueries({ queryKey: ["search", worktree] });
       for (const p of ev.paths) {
         qc.invalidateQueries({ queryKey: keys.file(worktree, p) });
+        qc.invalidateQueries({ queryKey: keys.fileSymbols(worktree, p) });
         qc.invalidateQueries({ queryKey: keys.diff(worktree, p) });
         qc.invalidateQueries({ queryKey: keys.lineChanges(worktree, p) });
         // Prefix-match all blame variants for this file (ignoreRevs true/false, revisions)

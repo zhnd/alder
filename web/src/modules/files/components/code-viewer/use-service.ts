@@ -241,18 +241,25 @@ export function useService({ worktree, path, revision = null, lines = null, onSe
     : undefined;
 
   const onViewportTokenClick = useCallback(
-    (info: { tokenText: string }, event: MouseEvent) => {
+    (info: { tokenText: string; lineNumber: number; charOffset: number }, event: MouseEvent) => {
+      const loc = {
+        path: effectivePath,
+        line: info.lineNumber,
+        col: info.charOffset,
+        token: info.tokenText,
+        content: effectiveSource || dirty ? fileContent : undefined,
+      };
       if (event.altKey && !event.metaKey && !event.ctrlKey) {
         event.preventDefault();
-        findReferences(info.tokenText);
+        void findReferences(loc);
         return;
       }
       if (event.metaKey || event.ctrlKey) {
         event.preventDefault();
-        goToDefinition(info.tokenText, path);
+        void goToDefinition(loc);
       }
     },
-    [findReferences, goToDefinition, path],
+    [findReferences, goToDefinition, effectivePath, effectiveSource, dirty, fileContent],
   );
 
   // A selection the user just made by clicking line numbers: mirror it in the

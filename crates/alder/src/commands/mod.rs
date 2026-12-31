@@ -8,6 +8,7 @@
 pub mod checkpoints;
 pub mod files;
 pub mod git;
+pub mod nav;
 pub mod review;
 pub mod search;
 pub mod system;

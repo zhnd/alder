@@ -69,19 +69,29 @@ export function resolveRelative(fromFile: string, target: string): string | null
   return parts.length ? parts.join("/") : null;
 }
 
+import type { NavLocation } from "./definition";
+
 export function tokenClickOption(
   path: string,
-  onJump: (token: string, fromPath: string) => void,
-  onReferences?: (token: string) => void,
+  onJump: (loc: NavLocation) => void,
+  onReferences?: (loc: NavLocation) => void,
+  content?: string | null,
 ) {
   return (props: TokenEventBase, event: MouseEvent) => {
+    const loc: NavLocation = {
+      path,
+      line: props.lineNumber,
+      col: props.lineCharStart,
+      token: props.tokenText,
+      content,
+    };
     if (event.altKey && !event.metaKey && !event.ctrlKey && onReferences) {
       event.preventDefault();
-      onReferences(props.tokenText);
+      onReferences(loc);
       return;
     }
     if (!(event.metaKey || event.ctrlKey)) return;
     event.preventDefault();
-    onJump(props.tokenText, path);
+    onJump(loc);
   };
 }

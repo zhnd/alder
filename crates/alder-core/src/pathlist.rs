@@ -46,6 +46,11 @@ pub struct PathList {
     #[serde(skip)]
     #[ts(skip)]
     dirs: OnceLock<Vec<DirSpan>>,
+    /// Lazy lexicographically-sorted index into `self.paths` (8 bytes/entry, zero string copies)
+    /// for O(log N) exact file lookup and O(log N + k) directory-prefix scans.
+    #[serde(skip)]
+    #[ts(skip)]
+    lex_index: OnceLock<Vec<usize>>,
 }
 
 impl PathList {
@@ -60,7 +65,54 @@ impl PathList {
             truncated,
             version,
             dirs: OnceLock::new(),
+            lex_index: OnceLock::new(),
         }
+    }
+
+    /// Indices into `self.paths` sorted lexicographically, built lazily once per `PathList`.
+    fn lex_index(&self) -> &[usize] {
+        self.lex_index.get_or_init(|| {
+            let mut idx: Vec<usize> = (0..self.paths.len()).collect();
+            idx.sort_unstable_by(|&a, &b| self.paths[a].as_str().cmp(self.paths[b].as_str()));
+            idx
+        })
+    }
+
+    /// O(log N) exact file membership check against `self.paths` (excludes empty dir markers).
+    pub(crate) fn contains_file(&self, path: &str) -> bool {
+        if path.is_empty() || path.ends_with('/') {
+            return false;
+        }
+        let idx = self.lex_index();
+        idx.binary_search_by(|&i| self.paths[i].as_str().cmp(path))
+            .is_ok()
+    }
+
+    /// O(log N + k) direct non-directory file children inside `dir` (pass `""` for root).
+    pub(crate) fn direct_files_in_dir(&self, dir: &str) -> Vec<&str> {
+        let idx = self.lex_index();
+        let mut out = Vec::new();
+        if dir.is_empty() {
+            for &i in idx {
+                let p = self.paths[i].as_str();
+                if !p.ends_with('/') && !p.contains('/') {
+                    out.push(p);
+                }
+            }
+            return out;
+        }
+        let prefix = format!("{dir}/");
+        let start = idx.partition_point(|&i| self.paths[i].as_str() < prefix.as_str());
+        for &i in &idx[start..] {
+            let p = self.paths[i].as_str();
+            let Some(rest) = p.strip_prefix(&prefix) else {
+                break;
+            };
+            if !rest.is_empty() && !rest.contains('/') {
+                out.push(p);
+            }
+        }
+        out
     }
 
     /// All unique directories implied by `self.paths` (including empty dirs),

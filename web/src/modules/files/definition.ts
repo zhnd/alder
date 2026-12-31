@@ -1,94 +1,187 @@
 "use client";
 
-import { useQueryClient } from "@tanstack/react-query";
-import { useCallback } from "react";
+import { useCallback, useRef } from "react";
 import { create } from "zustand";
-import { api, queries } from "@/api";
+import { api, type DefinitionHit, type ReferencesResult } from "@/api";
 import { useNavigate } from "@/lib/state/location";
 import { updateSearch } from "@/modules/search/search-store";
 import { useSideBar } from "@/modules/workbench/side-bar-store";
 
-import { definitionPattern, isIdentifier, looksLikeSpecifier, resolveImport } from "./jump";
 import { useOpenFile } from "./navigation";
 
-export type DefinitionCandidate = { path: string; line: number; text: string };
+export type NavLocation = {
+  path: string;
+  /** 1-based line number (0 if unavailable). */
+  line: number;
+  /** 0-based UTF-16 character offset within `line`. */
+  col: number;
+  /** Clicked token text (fallback / initial label). */
+  token: string;
+  /** Optional unsaved or historical file content; omit for on-disk files. */
+  content?: string | null;
+};
+
+export type DefinitionPickerMode = "definitions" | "references";
 
 type DefinitionStore = {
-  /** The identifier being looked up; null when the picker is closed. */
+  mode: DefinitionPickerMode;
+  /** The symbol being looked up; null when the picker is closed. */
   name: string | null;
-  /** Its candidate definitions; null while searching. */
-  candidates: DefinitionCandidate[] | null;
-  show: (name: string, candidates: DefinitionCandidate[] | null) => void;
+  /** Click origin, used to switch between definitions and references inside the picker. */
+  origin: NavLocation | null;
+  /** Candidate definitions; null while loading. */
+  candidates: DefinitionHit[] | null;
+  /** Reference results; null while loading. */
+  references: ReferencesResult | null;
+  showDefinitions: (name: string, origin: NavLocation, candidates: DefinitionHit[] | null) => void;
+  showReferences: (name: string, origin: NavLocation, references: ReferencesResult | null) => void;
   close: () => void;
 };
 
-/** The definition picker's state (several or no candidates for a Cmd+click). */
+/** The symbol navigation picker's state (definitions & references). */
 export const useDefinitionStore = create<DefinitionStore>()((set) => ({
+  mode: "definitions",
   name: null,
+  origin: null,
   candidates: null,
-  show: (name, candidates) => set({ name, candidates }),
-  close: () => set({ name: null, candidates: null }),
+  references: null,
+  showDefinitions: (name, origin, candidates) =>
+    set({ mode: "definitions", name, origin, candidates, references: null }),
+  showReferences: (name, origin, references) => set({ mode: "references", name, origin, references, candidates: null }),
+  close: () => set({ name: null, origin: null, candidates: null, references: null }),
 }));
 
+/** Clean display label for a raw clicked token before the backend refines it. */
+function cleanToken(raw: string): string {
+  return raw.trim().replace(/^['"`]+|['"`;,)]+$/g, "");
+}
+
 /**
- * Cmd/Ctrl+click on a token: an import specifier opens the imported file; an
- * identifier jumps to its definition (searched with regexes for common
- * declaration forms), straight to a single hit, else through the picker.
+ * Alt/Option+click on a token (or Cmd+click on a declaration, or switching to
+ * "引用" in the picker): runs Tree-sitter-powered `find_references` and opens
+ * the in-place References Picker.
  */
-export function useGoToDefinition(worktree: string) {
-  const qc = useQueryClient();
-  const open = useOpenFile();
-  const show = useDefinitionStore((s) => s.show);
+export function useFindReferences(worktree: string) {
+  const showReferences = useDefinitionStore((s) => s.showReferences);
   const close = useDefinitionStore((s) => s.close);
+  const active = useRef<AbortController | null>(null);
+
   return useCallback(
-    async (raw: string, fromPath: string) => {
-      const token = raw.trim().replace(/^['"`]+|['"`;,)]+$/g, "");
-      const list = await qc.fetchQuery(queries.paths(worktree));
+    async (loc: NavLocation) => {
+      const label = cleanToken(loc.token);
+      if (!label && loc.line <= 0) return;
+      active.current?.abort();
+      const ac = new AbortController();
+      active.current = ac;
 
-      if (looksLikeSpecifier(token)) {
-        const target = resolveImport(token, fromPath, new Set(list.paths), list.paths);
-        if (target) open(target);
-        return;
-      }
-      if (!isIdentifier(token)) return;
-
-      show(token, null);
+      showReferences(label || "…", loc, null);
       try {
-        const res = await api.search(worktree, definitionPattern(token), {
-          regex: true,
-          case_sensitive: true,
-          whole_word: false,
-          dir: null,
-        });
-        const candidates = res.files.flatMap((f) =>
-          f.matches.map((m) => ({ path: f.path, line: m.line, text: m.text })),
+        const res = await api.findReferences(
+          worktree,
+          { path: loc.path, line: loc.line, col: loc.col, token: label || null, content: loc.content ?? null },
+          ac.signal,
         );
-        if (candidates.length === 1) {
+        if (ac.signal.aborted) return;
+        if (!res.token && res.hits.length === 0) {
           close();
-          open(candidates[0].path, candidates[0].line);
-        } else {
-          show(token, candidates.slice(0, 100));
+          return;
         }
+        showReferences(res.token || label, loc, res);
       } catch {
-        show(token, []);
+        if (!ac.signal.aborted) {
+          showReferences(label, loc, {
+            token: label,
+            scope: "workspace",
+            defined_in: null,
+            hits: [],
+            total: 0,
+            truncated: false,
+            elapsed_ms: 0,
+          });
+        }
       }
     },
-    [worktree, qc, open, show, close],
+    [worktree, showReferences, close],
   );
 }
 
 /**
- * Alt/Option+click on an identifier (or the "Find References" button in the
- * definition picker): opens the Search view with whole-word case-sensitive search.
+ * Cmd/Ctrl+click on a token: runs Tree-sitter-powered `goto_definition` in Rust
+ * (local scope -> config-aware import & barrel chains -> receiver type hints ->
+ * ranked language-scoped fallback). Jumps straight on a single hit; when clicking
+ * directly on a declaration, switches automatically to Find References.
  */
-export function useFindReferences(worktree: string) {
+export function useGoToDefinition(worktree: string) {
+  const open = useOpenFile();
+  const showDefinitions = useDefinitionStore((s) => s.showDefinitions);
+  const close = useDefinitionStore((s) => s.close);
+  const findReferences = useFindReferences(worktree);
+  const active = useRef<AbortController | null>(null);
+
+  return useCallback(
+    async (loc: NavLocation) => {
+      const label = cleanToken(loc.token);
+      if (!label && loc.line <= 0) return;
+      active.current?.abort();
+      const ac = new AbortController();
+      active.current = ac;
+
+      // Delay showing the loading modal briefly so sub-50ms local/import jumps never flash a dialog
+      let shown = false;
+      const timer = window.setTimeout(() => {
+        if (!ac.signal.aborted) {
+          shown = true;
+          showDefinitions(label || "…", loc, null);
+        }
+      }, 90);
+
+      try {
+        const res = await api.gotoDefinition(
+          worktree,
+          { path: loc.path, line: loc.line, col: loc.col, token: label || null, content: loc.content ?? null },
+          ac.signal,
+        );
+        window.clearTimeout(timer);
+        if (ac.signal.aborted) return;
+
+        // Clicked a comment or non-navigable keyword
+        if (!res.token && res.hits.length === 0) {
+          if (shown) close();
+          return;
+        }
+
+        // VS Code behavior: Cmd+click directly on a declaration switches to Find References
+        if (res.on_declaration) {
+          void findReferences({ ...loc, token: res.token || label });
+          return;
+        }
+
+        if (res.hits.length === 1) {
+          if (shown) close();
+          const hit = res.hits[0];
+          open(hit.path, hit.line);
+          return;
+        }
+
+        showDefinitions(res.token || label, loc, res.hits);
+      } catch {
+        window.clearTimeout(timer);
+        if (!ac.signal.aborted) showDefinitions(label, loc, []);
+      }
+    },
+    [worktree, open, showDefinitions, close, findReferences],
+  );
+}
+
+/** Open whole-word case-sensitive search for `symbol` in the persistent Search view. */
+export function useOpenGlobalReferences(worktree: string) {
   const navigate = useNavigate();
   const showSideBar = useSideBar((s) => s.show);
   const close = useDefinitionStore((s) => s.close);
   return useCallback(
     (raw: string) => {
-      const token = raw.trim().replace(/^['"`]+|['"`;,)]+$/g, "");
-      if (!isIdentifier(token)) return;
+      const token = cleanToken(raw);
+      if (!token) return;
       close();
       updateSearch(worktree, {
         q: token,

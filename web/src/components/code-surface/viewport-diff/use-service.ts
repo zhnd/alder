@@ -17,6 +17,7 @@ import { useFindNavigation, useFindState } from "../find-bar/use-viewer-find";
 import { useStickyLines } from "../sticky-lines";
 import { CHUNKED_DIRECT_THRESHOLD, remeasureVirtualizer, scrollToDirectRow, useBlockWindow } from "../use-block-window";
 import { useViewportTokenizer } from "../use-viewport-tokenizer";
+import { resolveTokenCharOffset } from "../viewport-code/libs";
 import {
   applyHunkExpansion,
   buildDiffOverviewMarkers,
@@ -452,8 +453,10 @@ export function useService({
       const target = e.target as Element | null;
       const tokenEl = target?.closest<HTMLElement>("[data-char]");
       const tokenText = tokenEl?.textContent?.trim() ?? "";
-      if (tokenText) {
-        onTokenClick({ tokenText, lineNumber, side }, e.nativeEvent);
+      if (tokenEl && tokenText) {
+        const lineEl = tokenEl.closest<HTMLElement>("[data-line], .alder-diff-code");
+        const charOffset = resolveTokenCharOffset(tokenEl, lineEl, e.clientX, e.clientY);
+        onTokenClick({ tokenText, lineNumber, charOffset, side }, e.nativeEvent);
       }
     },
     [onTokenClick],

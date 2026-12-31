@@ -34,5 +34,5 @@ export type ViewportFluidColumnProps = {
   onGutterUtilityClick?: (range: SelectedLineRange) => void;
   annotations?: DiffLineAnnotation[];
   renderAnnotation?: (annotation: DiffLineAnnotation) => ReactNode;
-  onTokenClick?: (args: { tokenText: string; lineNumber: number }, event: MouseEvent) => void;
+  onTokenClick?: (args: { tokenText: string; lineNumber: number; charOffset: number }, event: MouseEvent) => void;
 };

@@ -4,11 +4,21 @@
 import { eventsApi } from "./events";
 import { filesApi, reviewApi } from "./files";
 import { gitApi } from "./git";
+import { navApi } from "./nav";
 import { projectsApi } from "./projects";
 import { searchApi } from "./search";
 import { systemApi } from "./system";
 
-export const api = { ...projectsApi, ...systemApi, ...filesApi, ...reviewApi, ...searchApi, ...gitApi, ...eventsApi };
+export const api = {
+  ...projectsApi,
+  ...systemApi,
+  ...filesApi,
+  ...reviewApi,
+  ...searchApi,
+  ...navApi,
+  ...gitApi,
+  ...eventsApi,
+};
 
 export type { Blame } from "@/generated/Blame";
 export type { BlameCommit } from "@/generated/BlameCommit";
@@ -30,6 +40,9 @@ export type { Compare } from "@/generated/Compare";
 export type { CompareMode } from "@/generated/CompareMode";
 export type { Contributor } from "@/generated/Contributor";
 export type { Contributors } from "@/generated/Contributors";
+export type { DefinitionHit } from "@/generated/DefinitionHit";
+export type { DefinitionResult } from "@/generated/DefinitionResult";
+export type { DefinitionSource } from "@/generated/DefinitionSource";
 export type { DirEntry } from "@/generated/DirEntry";
 export type { EntryKind } from "@/generated/EntryKind";
 export type { FileContent } from "@/generated/FileContent";
@@ -50,8 +63,16 @@ export type { Listing } from "@/generated/Listing";
 export type { LogFilter } from "@/generated/LogFilter";
 export type { LogPage } from "@/generated/LogPage";
 export type { LogScope } from "@/generated/LogScope";
+export type { NavSymbolKind } from "@/generated/NavSymbolKind";
+export type { OutlineSymbol } from "@/generated/OutlineSymbol";
+export type { OutlineSymbolKind } from "@/generated/OutlineSymbolKind";
 export type { PathList } from "@/generated/PathList";
 export type { Project } from "@/generated/Project";
+export type { ReferenceConfidence } from "@/generated/ReferenceConfidence";
+export type { ReferenceHit } from "@/generated/ReferenceHit";
+export type { ReferenceKind } from "@/generated/ReferenceKind";
+export type { ReferenceScope } from "@/generated/ReferenceScope";
+export type { ReferencesResult } from "@/generated/ReferencesResult";
 export type { RefKind } from "@/generated/RefKind";
 export type { RefLabel } from "@/generated/RefLabel";
 export type { ReflogEntry } from "@/generated/ReflogEntry";
@@ -67,5 +88,6 @@ export type { UpstreamStatus } from "@/generated/UpstreamStatus";
 export type { Worktree } from "@/generated/Worktree";
 export { ApiError } from "./client";
 export { keys } from "./keys";
+export type { NavQuery } from "./nav";
 export { queries } from "./queries";
 export type { SearchOptions } from "./search";

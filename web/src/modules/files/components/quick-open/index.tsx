@@ -444,8 +444,11 @@ export function QuickOpen() {
                         <HighlightedText
                           text={s.name}
                           positions={positions}
-                          className="min-w-0 flex-1 truncate font-mono text-[13px]"
+                          className="min-w-0 truncate font-mono text-[13px]"
                         />
+                        {s.container && (
+                          <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{s.container}</span>
+                        )}
                         <span
                           data-slot="command-shortcut"
                           className="ml-auto shrink-0 font-mono text-[11.5px] text-muted-foreground tabular-nums"
@@ -479,8 +482,11 @@ export function QuickOpen() {
                       <HighlightedText
                         text={s.name}
                         positions={positions}
-                        className="min-w-0 flex-1 truncate font-mono text-[13px]"
+                        className="min-w-0 truncate font-mono text-[13px]"
                       />
+                      {s.container && (
+                        <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{s.container}</span>
+                      )}
                       <span
                         data-slot="command-shortcut"
                         className="ml-auto shrink-0 font-mono text-[11.5px] text-muted-foreground tabular-nums"

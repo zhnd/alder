@@ -19,6 +19,15 @@ use crate::error::{CommandResult, blocking};
 pub struct Searches(Mutex<HashMap<String, (String, Arc<AtomicBool>)>>);
 
 impl Searches {
+    /// Register a cancellable operation for `webview` and return its cancel flag + cleanup guard.
+    pub(crate) fn start(&self, id: String, webview: &str) -> (Arc<AtomicBool>, Running<'_>) {
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.0
+            .lock()
+            .insert(id.clone(), (webview.to_owned(), cancel.clone()));
+        (cancel, Running { searches: self, id })
+    }
+
     /// Stop every search of a webview: no one is left to read the answer.
     pub fn drop_webview(&self, label: &str) {
         for (webview, cancel) in self.0.lock().values() {
@@ -30,7 +39,7 @@ impl Searches {
 }
 
 /// Forgets the search when it ends, however it ends.
-struct Running<'a> {
+pub(crate) struct Running<'a> {
     searches: &'a Searches,
     id: String,
 }
@@ -57,15 +66,7 @@ pub async fn search(
     path_filter: Option<String>,
     changed_only: Option<bool>,
 ) -> CommandResult<SearchResult> {
-    let cancel = Arc::new(AtomicBool::new(false));
-    searches
-        .0
-        .lock()
-        .insert(id.clone(), (webview.label().to_owned(), cancel.clone()));
-    let _running = Running {
-        searches: &searches,
-        id,
-    };
+    let (cancel, _running) = searches.start(id, webview.label());
     let query = SearchQuery {
         q,
         regex,

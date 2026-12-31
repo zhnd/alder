@@ -5,7 +5,7 @@ import { applyHunkExpansion, type HunkExpansion } from "@/components/code-surfac
 import type { ViewportFluidColumnHandle } from "@/components/code-surface/viewport-fluid-column";
 import { useCodeLineHeight, usePreferences } from "@/lib/state/preferences";
 
-import { useGoToDefinition } from "../../definition";
+import { useFindReferences, useGoToDefinition } from "../../definition";
 import { alignedAt, alignment, diffBlocks, observeColumns, scrollsInside } from "../../fluid";
 import { useFindShortcut } from "../../viewer";
 import { columnTops, type Frame, pixelTable, refreshTable, type Table, topFor, topFromColumn } from "./libs";
@@ -16,6 +16,7 @@ export function useService({ worktree, path, oldName, diff, only, at, target, li
   const wrap = usePreferences((s) => s.wrap);
   const indicators = usePreferences((s) => s.diffIndicators);
   const goToDefinition = useGoToDefinition(worktree);
+  const findReferences = useFindReferences(worktree);
   const blocks = useMemo(() => diffBlocks(diff), [diff]);
   const segments = useMemo(
     () => alignment(blocks, diff.deletionLines.length, diff.additionLines.length),
@@ -53,13 +54,20 @@ export function useService({ worktree, path, oldName, diff, only, at, target, li
   const renderAnnotation = comments ? (annotation: DiffLineAnnotation) => comments.render(annotation, diff) : undefined;
 
   const onTokenClick = useCallback(
-    ({ tokenText }: { tokenText: string; lineNumber: number }, ev: MouseEvent) => {
-      if (ev.metaKey || ev.ctrlKey) {
+    (
+      { tokenText, lineNumber, charOffset }: { tokenText: string; lineNumber: number; charOffset: number },
+      ev: MouseEvent,
+    ) => {
+      const loc = { path, line: lineNumber, col: charOffset, token: tokenText };
+      if (ev.altKey && !ev.metaKey && !ev.ctrlKey) {
         ev.preventDefault();
-        goToDefinition(tokenText, path);
+        void findReferences(loc);
+      } else if (ev.metaKey || ev.ctrlKey) {
+        ev.preventDefault();
+        void goToDefinition(loc);
       }
     },
-    [path, goToDefinition],
+    [path, goToDefinition, findReferences],
   );
 
   const [container, setContainer] = useState<HTMLDivElement | null>(null);

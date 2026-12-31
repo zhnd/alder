@@ -15,6 +15,7 @@ import { findInLines } from "../find-bar/libs";
 import { useFindNavigation, useFindState } from "../find-bar/use-viewer-find";
 import { DIRECT_RENDER_THRESHOLD, remeasureVirtualizer, scrollToDirectRow, useBlockWindow } from "../use-block-window";
 import { useViewportTokenizer } from "../use-viewport-tokenizer";
+import { resolveTokenCharOffset } from "../viewport-code/libs";
 import { buildFluidColumnRows } from "../viewport-diff/libs";
 import { buildFluidRuler, collectMaxFluidLineIndex, computeNextFluidSelection, indexFluidAnnotations } from "./libs";
 import type { FluidRuler, ViewportFluidColumnProps } from "./types";
@@ -339,7 +340,11 @@ export function useService({
       const target = e.target as Element | null;
       const tokenEl = target?.closest<HTMLElement>("[data-char]");
       const tokenText = tokenEl?.textContent?.trim() ?? "";
-      if (tokenText) onTokenClick({ tokenText, lineNumber }, e.nativeEvent);
+      if (tokenEl && tokenText) {
+        const lineEl = tokenEl.closest<HTMLElement>("[data-line]");
+        const charOffset = resolveTokenCharOffset(tokenEl, lineEl, e.clientX, e.clientY);
+        onTokenClick({ tokenText, lineNumber, charOffset }, e.nativeEvent);
+      }
     },
     [onTokenClick],
   );

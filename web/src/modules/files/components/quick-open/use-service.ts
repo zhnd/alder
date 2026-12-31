@@ -9,7 +9,7 @@ import { draftKey, useDraftStore } from "../../draft-store";
 import { type Tab, useEditorStore } from "../../editor-store";
 import { useFileParams, useOpenFile, useRevealInExplorer } from "../../navigation";
 import { useQuickOpenStore } from "../../quick-open-store";
-import { extractSymbols, filterSymbolsWithMatch } from "../../symbols";
+import { filterSymbolsWithMatch } from "../../symbols";
 import { type Command, filterCommandsWithMatch, useCommands } from "../../use-commands";
 import {
   buildFileResultsView,
@@ -105,33 +105,48 @@ export function useService() {
   const parsedDeferred = parseQuickOpenInput(deferred, gotoMode, git);
   const mode = parsedImmediate.mode;
 
-  // Live current-file text for `@` symbols and `:` line count
+  // Live draft text (when the current file has unsaved edits) for `@` symbols and `:` line count
   const currentKey = currentPath ? draftKey(worktree, currentPath) : null;
   const draftText = useDraftStore((s) => (currentKey ? s.drafts[currentKey]?.text : undefined));
-  const needsCurrentFile = open && (mode === "symbol" || mode === "line") && !!currentPath;
+  const needsCurrentFile = open && mode === "line" && !!currentPath;
   const currentFile = useQuery({
     queryKey: keys.file(worktree, currentPath ?? ""),
     queryFn: () => api.file(worktree, currentPath!),
     enabled: needsCurrentFile,
   });
 
-  const liveFileText = useMemo(() => {
-    if (!needsCurrentFile || !currentPath) return null;
+  const liveDraftText = useMemo(() => {
+    if (!open || !currentPath) return null;
     const active = useDraftStore.getState().active;
     if (currentKey && active?.key === currentKey) {
       const live = active.getText();
       if (live || draftText === "") return live;
     }
-    if (draftText !== undefined) return draftText;
+    return draftText ?? null;
+  }, [open, currentPath, currentKey, draftText]);
+
+  const liveFileText = useMemo(() => {
+    if (!needsCurrentFile || !currentPath) return null;
+    if (liveDraftText !== null) return liveDraftText;
     return currentFile.data?.kind === "text" ? currentFile.data.content : null;
-  }, [needsCurrentFile, currentPath, currentKey, draftText, currentFile.data]);
+  }, [needsCurrentFile, currentPath, liveDraftText, currentFile.data]);
 
   const currentLineCount = useMemo(() => (mode === "line" ? countTextLines(liveFileText) : null), [mode, liveFileText]);
 
-  const allSymbols = useMemo(() => {
-    if (mode !== "symbol" || !currentPath || liveFileText === null) return [];
-    return extractSymbols(liveFileText, currentPath);
-  }, [mode, currentPath, liveFileText]);
+  // Tree-sitter-powered in-file symbol outline from Rust (`file_symbols`)
+  const symbolsQ = useQuery({
+    queryKey: keys.fileSymbols(
+      worktree,
+      currentPath ?? "",
+      liveDraftText !== null ? `draft:${liveDraftText.length}` : null,
+    ),
+    queryFn: () => api.fileSymbols(worktree, currentPath!, liveDraftText),
+    enabled: open && mode === "symbol" && !!currentPath,
+    placeholderData: keepPreviousData,
+    gcTime: 30_000,
+  });
+
+  const allSymbols = symbolsQ.data ?? [];
 
   const symbolHits = useMemo(
     () => (mode === "symbol" ? filterSymbolsWithMatch(allSymbols, parsedDeferred.query) : []),
@@ -317,7 +332,7 @@ export function useService() {
     symbolHits,
     symbolGroups,
     symbolGroupByKind: parsedImmediate.symbolGroupByKind,
-    symbolLoading: mode === "symbol" && currentFile.isLoading,
+    symbolLoading: mode === "symbol" && symbolsQ.isLoading,
     commitId,
     commitItems,
     commitsLoading: mode === "commit" && commitsQ.isLoading,

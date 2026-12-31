@@ -10,6 +10,7 @@ pub mod git;
 mod gitcli;
 pub mod history;
 pub mod linediff;
+pub mod nav;
 pub mod pathlist;
 pub mod paths;
 pub mod projects;
@@ -440,6 +441,40 @@ impl Alder {
             return search::search_in_paths(root, query, &paths, cancel);
         }
         search::search(root, query, cancel)
+    }
+
+    /// Tree-sitter-powered go-to-definition (local scope, import/re-export chains,
+    /// receiver type hints, and ranked language-scoped fallback).
+    pub fn goto_definition(
+        &self,
+        root: &Path,
+        req: &nav::NavRequest,
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> Result<nav::DefinitionResult> {
+        let list = self.all_paths(root)?;
+        nav::goto_definition(root, &list, req, cancel)
+    }
+
+    /// Tree-sitter-powered find-references (local/file/package scoped when non-exported,
+    /// import-affinity ranked & comment/string-filtered across the workspace when exported).
+    pub fn find_references(
+        &self,
+        root: &Path,
+        req: &nav::NavRequest,
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> Result<nav::ReferencesResult> {
+        let list = self.all_paths(root)?;
+        nav::find_references(root, &list, req, cancel)
+    }
+
+    /// Tree-sitter-powered in-file symbol outline for Quick Open `@` (with Markdown/CSS fallback).
+    pub fn file_symbols(
+        &self,
+        root: &Path,
+        path: &str,
+        content: Option<&str>,
+    ) -> Result<Vec<nav::OutlineSymbol>> {
+        nav::file_symbols(root, path, content)
     }
 
     pub fn diff(&self, root: &Path, rel: &str, old_rel: Option<&str>) -> Result<git::FileDiff> {

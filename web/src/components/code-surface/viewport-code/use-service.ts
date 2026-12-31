@@ -22,6 +22,7 @@ import {
   computeCodeMetrics,
   computeNextCodeSelection,
   resolveClickedCharacterOffset,
+  resolveTokenCharOffset,
 } from "./libs";
 import type { LineSelection, ViewportCodeProps } from "./types";
 
@@ -254,7 +255,8 @@ export function useService({
       if (tokenEl && (e.metaKey || e.ctrlKey || e.altKey) && onTokenClick) {
         const tokenText = tokenEl.textContent?.trim() ?? "";
         if (tokenText) {
-          onTokenClick({ tokenText, lineNumber }, e.nativeEvent);
+          const charOffset = resolveTokenCharOffset(tokenEl, lineEl, e.clientX, e.clientY);
+          onTokenClick({ tokenText, lineNumber, charOffset }, e.nativeEvent);
           return;
         }
       }

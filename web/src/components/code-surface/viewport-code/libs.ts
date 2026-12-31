@@ -236,3 +236,28 @@ export function buildCodeOverviewMarkers(
   }
   return computeOverviewMarkers(entries, lineCount);
 }
+
+/**
+ * Resolve the exact 0-based UTF-16 character offset of a Cmd/Alt+clicked `[data-char]`
+ * token span. Uses caret hit-testing within `lineEl` when available so unstyled multi-token
+ * spans (e.g. `foo.bar`) resolve to the exact clicked identifier, falling back cleanly to
+ * the span's `data-char` start for synthetic clicks or out-of-span coordinates.
+ */
+export function resolveTokenCharOffset(
+  tokenEl: HTMLElement,
+  lineEl: HTMLElement | null,
+  clientX: number,
+  clientY: number,
+): number {
+  const spanStart = Number(tokenEl.dataset.char);
+  const safeStart = Number.isFinite(spanStart) ? spanStart : 0;
+  if (!lineEl || (clientX === 0 && clientY === 0)) return safeStart;
+
+  const lineLen = lineEl.textContent?.length ?? 0;
+  if (lineLen <= 0) return safeStart;
+
+  const resolved = resolveClickedCharacterOffset(lineEl, lineLen, clientX, clientY, window.getSelection());
+  const spanEnd = safeStart + (tokenEl.textContent?.length ?? 0);
+  if (resolved < safeStart || resolved > spanEnd) return safeStart;
+  return resolved;
+}

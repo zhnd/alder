@@ -95,7 +95,10 @@ export type ViewportDiffProps = {
   onGutterUtilityClick?: (range: DiffLineSelection) => void;
   annotations?: DiffLineAnnotation[];
   renderAnnotation?: (annotation: DiffLineAnnotation) => ReactNode;
-  onTokenClick?: (args: { tokenText: string; lineNumber: number; side: DiffSide }, event: MouseEvent) => void;
+  onTokenClick?: (
+    args: { tokenText: string; lineNumber: number; charOffset: number; side: DiffSide },
+    event: MouseEvent,
+  ) => void;
   expandedHunks?: Record<number, HunkExpansion>;
   onExpandHunk?: (gapIndex: number, direction: "up" | "down" | "all", count?: number) => void;
   /** Optional notification when any collapsed context gap has been expanded or re-collapsed. */

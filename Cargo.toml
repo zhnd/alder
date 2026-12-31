@@ -26,6 +26,15 @@ grep-matcher = "0.1"
 notify = "9"
 trash = "5.4"
 gix = { version = "0.91", default-features = false, features = ["sha1", "parallel", "pack-cache-lru-dynamic", "revision", "blob-diff"] }
+tree-sitter = "0.27"
+tree-sitter-typescript = "0.23"
+tree-sitter-javascript = "0.25"
+tree-sitter-rust = "0.24"
+tree-sitter-python = "0.25"
+tree-sitter-go = "0.25"
+tree-sitter-c = "0.24"
+tree-sitter-cpp = "0.23"
+tree-sitter-java = "0.23"
 
 # `pnpm dev` builds in debug; optimize dependencies (gix, ignore, grep, notify)
 # so a large repository stays fast, while our own crates still compile quickly

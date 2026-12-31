@@ -192,16 +192,36 @@ export function useService({ worktree, path, oldPath, source, dialog, comments, 
     comments && fileDiff ? (annotation: DiffLineAnnotation) => comments.render(annotation, fileDiff) : undefined;
 
   const onViewportTokenClick = useCallback(
-    ({ tokenText }: { tokenText: string; lineNumber: number }, ev: MouseEvent) => {
+    (
+      {
+        tokenText,
+        lineNumber,
+        charOffset,
+        side,
+      }: { tokenText: string; lineNumber: number; charOffset: number; side: "additions" | "deletions" },
+      ev: MouseEvent,
+    ) => {
+      const sidePath = side === "deletions" ? (oldPath ?? path) : path;
+      const sideContent =
+        side === "deletions"
+          ? q.data?.old?.kind === "text"
+            ? q.data.old.content
+            : undefined
+          : source
+            ? q.data?.new?.kind === "text"
+              ? q.data.new.content
+              : undefined
+            : undefined;
+      const loc = { path: sidePath, line: lineNumber, col: charOffset, token: tokenText, content: sideContent };
       if (ev.altKey && !ev.metaKey && !ev.ctrlKey) {
         ev.preventDefault();
-        findReferences(tokenText);
+        void findReferences(loc);
       } else if (ev.metaKey || ev.ctrlKey) {
         ev.preventDefault();
-        goToDefinition(tokenText, path);
+        void goToDefinition(loc);
       }
     },
-    [path, goToDefinition, findReferences],
+    [path, oldPath, q.data, source, goToDefinition, findReferences],
   );
 
   // A raster image is compared as pictures, not bytes: worktree vs HEAD, or source blobs.
