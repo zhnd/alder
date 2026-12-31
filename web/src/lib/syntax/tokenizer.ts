@@ -43,8 +43,24 @@ const MAX_CACHED_LINE_RUNS = 900;
 
 const EMPTY_RUNS: readonly number[] = Object.freeze([]);
 
-/** Global single-owner guard guaranteeing at most one `StreamTokenizer` exists at a time. */
-let activeStreamOwner: ViewportTokenizer | null = null;
+/**
+ * Allow up to 2 concurrent `StreamTokenizer` instances so paired diff views
+ * (`oldTokenizer` + `newTokenizer` in Split / Fluid Diff) can stream past
+ * `MAX_SHARED_LINES` without evicting each other in an O(N^2) ping-pong loop.
+ */
+const MAX_ACTIVE_STREAMS = 2;
+const activeStreamOwners: ViewportTokenizer[] = [];
+
+function touchStreamOwner(owner: ViewportTokenizer): void {
+  const idx = activeStreamOwners.indexOf(owner);
+  if (idx !== -1) activeStreamOwners.splice(idx, 1);
+  activeStreamOwners.push(owner);
+}
+
+function removeStreamOwner(owner: ViewportTokenizer): void {
+  const idx = activeStreamOwners.indexOf(owner);
+  if (idx !== -1) activeStreamOwners.splice(idx, 1);
+}
 
 function stripEol(line: string): string {
   const n = line.length;
@@ -219,21 +235,25 @@ export class ViewportTokenizer {
       return;
     }
 
-    // Stream incrementally in bounded chunks through one globally-exclusive pooled StreamTokenizer
+    // Stream incrementally in bounded chunks through a bounded (2-slot) LRU StreamTokenizer pool
     if (!this.#stream) {
-      if (activeStreamOwner && activeStreamOwner !== this) {
-        activeStreamOwner.#releaseStream();
+      while (activeStreamOwners.length >= MAX_ACTIVE_STREAMS) {
+        const oldest = activeStreamOwners[0];
+        if (!oldest || oldest === this) break;
+        oldest.#releaseStream();
       }
       this.#stream = new StreamTokenizer({
         lang: this.lang,
         theme: TOKEN_ID_THEME,
         tokenizeMaxLineLength: MAX_TOKENIZE_LINE_LENGTH,
       });
-      activeStreamOwner = this;
+      touchStreamOwner(this);
       this.#streamAt = 0;
       this.#packedLen = 0;
       this.#tokenizedThrough = 0;
       this.#runsCache.clear();
+    } else {
+      touchStreamOwner(this);
     }
 
     while (this.#streamAt < target) {
@@ -362,7 +382,7 @@ export class ViewportTokenizer {
     this.#stream.dispose();
     this.#stream = null;
     this.#streamAt = 0;
-    if (activeStreamOwner === this) activeStreamOwner = null;
+    removeStreamOwner(this);
   }
 
   /** Release active streaming Wasm and cached token buffers immediately on unmount. */

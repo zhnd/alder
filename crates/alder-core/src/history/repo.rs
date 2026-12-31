@@ -25,10 +25,17 @@ pub fn remote_web(root: &Path) -> Option<String> {
         let host = host.split(':').next()?;
         format!("https://{host}/{path}")
     } else if url.starts_with("https://") || url.starts_with("http://") {
-        // drop credentials
+        // drop credentials only within the authority segment before the first '/'
         let (scheme, rest) = url.split_once("://")?;
-        let rest = rest.split_once('@').map_or(rest, |(_, r)| r);
-        format!("{scheme}://{rest}")
+        let cleaned = match rest.find('/') {
+            Some(slash) => {
+                let (authority, tail) = rest.split_at(slash);
+                let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+                format!("{host}{tail}")
+            }
+            None => rest.rsplit_once('@').map_or(rest, |(_, h)| h).to_string(),
+        };
+        format!("{scheme}://{cleaned}")
     } else {
         return None;
     };

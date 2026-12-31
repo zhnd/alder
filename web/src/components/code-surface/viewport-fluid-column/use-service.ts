@@ -1,4 +1,4 @@
-import type { SelectedLineRange } from "@pierre/diffs";
+import type { DiffLineAnnotation, SelectedLineRange } from "@pierre/diffs";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   type MouseEvent as ReactMouseEvent,
@@ -22,6 +22,7 @@ import type { FluidRuler, ViewportFluidColumnProps } from "./types";
 
 const EMPTY_NUMS: readonly number[] = Object.freeze([]);
 const SEPARATOR_HEIGHT = 28;
+const EMPTY_ANNOTATIONS: readonly { key: string; annotation: DiffLineAnnotation }[] = Object.freeze([]);
 const PAD_TOP = 4;
 
 export function useService({
@@ -306,7 +307,7 @@ export function useService({
       searchMarks,
       currentSearch,
       selected: selection !== null && row.lineNumber >= selLo && row.lineNumber <= selHi,
-      annotations: annotationMap.get(row.lineNumber) ?? [],
+      annotations: annotationMap.get(row.lineNumber) ?? EMPTY_ANNOTATIONS,
     };
   });
 

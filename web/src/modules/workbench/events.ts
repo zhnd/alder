@@ -21,14 +21,16 @@ const HEAVY_QUERY_ROOTS = new Set([
   "commit",
   "commitFileDiff",
   "compare",
+  "compareFileDiff",
   "blame",
   "search",
   "log",
-  "blob",
-  "fileAt",
+  "quickOpenCommits",
+  "show",
   "treeEntries",
-  "blobDiff",
   "checkpointDiff",
+  "fileHistory",
+  "lineHistory",
 ]);
 
 /** Drop inactive caches after the window stays hidden or unfocused this long so idle windows shrink cleanly. */

@@ -82,7 +82,14 @@ export function useService({ worktree, list, changes, selected, reveal, collapse
           if (!ok) modelRef.current?.move(to + slash, from + slash);
         });
       },
-      onError: (error) => toast.error(error),
+      onError: (error) => {
+        const p = pending.current;
+        if (p) {
+          pending.current = null;
+          modelRef.current?.remove(p.kind === "dir" ? `${p.path}/` : p.path, { recursive: true });
+        }
+        toast.error(error);
+      },
     },
     onSelectionChange: (selectedPaths) => {
       if (syncing.current) return;
@@ -95,6 +102,18 @@ export function useService({ worktree, list, changes, selected, reveal, collapse
     },
   });
   modelRef.current = model;
+
+  // Clear pending placeholder metadata whenever the tree removes it (e.g. Escape/blur cancel).
+  useEffect(() => {
+    return model.onMutation("remove", (event) => {
+      const p = pending.current;
+      if (!p) return;
+      const target = p.kind === "dir" ? `${p.path}/` : p.path;
+      if (event.path === target || clean(event.path) === p.path) {
+        pending.current = null;
+      }
+    });
+  }, [model]);
 
   // Agent created / deleted files: apply the difference instead of rebuilding.
   // What the tree already shows is left alone: our own renames and new files

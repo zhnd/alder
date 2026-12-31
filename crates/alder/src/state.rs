@@ -76,12 +76,15 @@ impl StateFiles {
         let stores = read_all(&dir)
             .into_iter()
             .map(|(name, (text, parsed))| {
+                let history = parsed
+                    .map(|val| VecDeque::from([(1, None, val)]))
+                    .unwrap_or_default();
                 (
                     name,
                     StoreRecord {
                         rev: 1,
                         value: Some(text),
-                        history: VecDeque::from([(1, None, parsed)]),
+                        history,
                         client_base: HashMap::new(),
                     },
                 )
@@ -126,6 +129,14 @@ impl StateFiles {
         self.stores.lock().get(name).and_then(|r| r.value.clone())
     }
 
+    /// Release per-window merge baselines when a window is destroyed.
+    pub fn drop_webview(&self, label: &str) {
+        let mut stores = self.stores.lock();
+        for record in stores.values_mut() {
+            record.client_base.remove(label);
+        }
+    }
+
     /// Write every store saved since the last write. Called by the writer and
     /// when the app quits.
     pub fn flush(&self) {
@@ -143,6 +154,8 @@ impl StateFiles {
             };
             if let Err(e) = result {
                 tracing::error!("saving {}: {e}", path.display());
+                // Re-queue so a transient disk error is retried on the next save or shutdown flush.
+                self.dirty.lock().insert(name);
             }
         }
     }
@@ -154,6 +167,25 @@ impl StateFiles {
         source: Option<&str>,
         base_rev: Option<u64>,
     ) -> CommandResult<StateSetResult> {
+        let limit = max_history_for(&name);
+        if limit <= 1 {
+            // Single-snapshot local stores (such as `drafts`) skip AST allocation and 3-way merging.
+            serde_json::from_str::<serde::de::IgnoredAny>(&incoming_str)
+                .map_err(|_| CommandError::bad_request(format!("{name}: not valid JSON")))?;
+            let rev = {
+                let mut stores = self.stores.lock();
+                let record = stores.entry(name.clone()).or_default();
+                record.rev += 1;
+                record.value = Some(incoming_str);
+                record.history.clear();
+                record.client_base.clear();
+                record.rev
+            };
+            self.dirty.lock().insert(name);
+            let _ = self.wake.send(());
+            return Ok(StateSetResult { rev, merged: false });
+        }
+
         let incoming_val: serde_json::Value = serde_json::from_str(&incoming_str)
             .map_err(|_| CommandError::bad_request(format!("{name}: not valid JSON")))?;
         let res = {
@@ -218,7 +250,6 @@ impl StateFiles {
             record
                 .history
                 .push_back((record.rev, source.map(str::to_owned), final_val));
-            let limit = max_history_for(&name);
             while record.history.len() > limit {
                 record.history.pop_front();
             }
@@ -248,7 +279,7 @@ impl StateFiles {
     }
 }
 
-fn read_all(dir: &Path) -> HashMap<String, (String, serde_json::Value)> {
+fn read_all(dir: &Path) -> HashMap<String, (String, Option<serde_json::Value>)> {
     let mut values = HashMap::new();
     let Ok(entries) = std::fs::read_dir(dir) else {
         return values;
@@ -265,9 +296,17 @@ fn read_all(dir: &Path) -> HashMap<String, (String, serde_json::Value)> {
         };
         match std::fs::read_to_string(&path) {
             // a file edited by hand into invalid JSON is left alone; the store starts from its defaults
+            Ok(text) if max_history_for(name) <= 1 => {
+                match serde_json::from_str::<serde::de::IgnoredAny>(&text) {
+                    Ok(_) => {
+                        values.insert(name.to_owned(), (text, None));
+                    }
+                    Err(_) => tracing::warn!("ignoring {}: not valid JSON", path.display()),
+                }
+            }
             Ok(text) => match serde_json::from_str::<serde_json::Value>(&text) {
                 Ok(parsed) => {
-                    values.insert(name.to_owned(), (text, parsed));
+                    values.insert(name.to_owned(), (text, Some(parsed)));
                 }
                 Err(_) => tracing::warn!("ignoring {}: not valid JSON", path.display()),
             },
@@ -837,5 +876,78 @@ mod tests {
 
         let upgrade = parse(r#"{"state":{"a":3},"version":3}"#);
         assert_eq!(merge_store(&base, &current, &upgrade), upgrade);
+    }
+
+    #[test]
+    fn local_store_skips_ast_history_and_drop_webview_clears_client_base() {
+        let dir = temp_dir("local-and-drop");
+        let files = StateFiles::open(dir.clone());
+        assert!(
+            files
+                .set_merged("drafts".into(), "{bad json".into(), Some("w1"), None)
+                .is_err()
+        );
+        let r1 = files
+            .set_merged(
+                "drafts".into(),
+                r#"{"state":{"a":"hello"},"version":1}"#.into(),
+                Some("w1"),
+                None,
+            )
+            .unwrap();
+        assert_eq!(r1.rev, 1);
+        assert!(!r1.merged);
+        {
+            let stores = files.stores.lock();
+            let rec = stores.get("drafts").unwrap();
+            assert!(rec.history.is_empty());
+            assert!(rec.client_base.is_empty());
+        }
+
+        // Populate client_base in a shared store and verify drop_webview cleans it up.
+        let p1 = files
+            .set_merged(
+                "projects".into(),
+                r#"{"state":{"paths":[]},"version":1}"#.into(),
+                Some("w1"),
+                None,
+            )
+            .unwrap();
+        files
+            .set_merged(
+                "projects".into(),
+                r#"{"state":{"paths":["/y"]},"version":1}"#.into(),
+                Some("w2"),
+                Some(p1.rev),
+            )
+            .unwrap();
+        files
+            .set_merged(
+                "projects".into(),
+                r#"{"state":{"paths":["/x"]},"version":1}"#.into(),
+                Some("w1"),
+                Some(p1.rev),
+            )
+            .unwrap();
+        assert!(
+            files
+                .stores
+                .lock()
+                .get("projects")
+                .unwrap()
+                .client_base
+                .contains_key("w1")
+        );
+        files.drop_webview("w1");
+        assert!(
+            !files
+                .stores
+                .lock()
+                .get("projects")
+                .unwrap()
+                .client_base
+                .contains_key("w1")
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

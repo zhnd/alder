@@ -40,8 +40,8 @@ const rehydrators = new Map<string, () => void>();
 
 const appStorage: StateStorage = {
   getItem: async (name) => {
-    const all = await loadAll();
     if (!loaded.has(name)) {
+      const all = await loadAll();
       loaded.add(name);
       const entry = all[name];
       if (entry) {

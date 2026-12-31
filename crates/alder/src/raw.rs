@@ -72,8 +72,8 @@ fn serve(core: &Alder, uri: &str) -> Response<Cow<'static, [u8]>> {
     let mut res = Response::builder()
         .header(header::CONTENT_TYPE, content_type)
         .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
-        // files change under agents: the page puts a version in the URL instead
-        .header(header::CACHE_CONTROL, "no-cache");
+        // files change under agents: never retain raw media previews in WKWebView's URLCache
+        .header(header::CACHE_CONTROL, "no-store");
     // the PDF viewer is a plugin, which a sandbox would block; nothing else needs to run
     if !pdf {
         res = res.header(

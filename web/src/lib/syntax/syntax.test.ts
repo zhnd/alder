@@ -59,6 +59,32 @@ describe("syntax engine (flat tokens + viewport highlighting)", () => {
     }
   });
 
+  it("keeps two concurrent diff tokenizers streaming past line 800 without evicting each other", () => {
+    const oldLines = Array.from({ length: 950 }, (_, i) => `const oldVal_${i}: number = ${i};`);
+    const newLines = Array.from({ length: 950 }, (_, i) => `export const newVal_${i}: number = ${i + 1};`);
+    const oldTok = new ViewportTokenizer(oldLines, "src/large.ts", 0);
+    const newTok = new ViewportTokenizer(newLines, "src/large.ts", 0);
+    try {
+      // Interleave streaming past the 800-line shared threshold (mirrors Split/Fluid diff scroll)
+      for (const line of [100, 450, 820, 880, 920]) {
+        oldTok.ensureRange(line);
+        newTok.ensureRange(line);
+        const rOld = oldTok.getLineRuns(line);
+        const rNew = newTok.getLineRuns(line);
+        assert.ok(rOld.length >= 6, `old line ${line} should be tokenized`);
+        assert.ok(rNew.length >= 6, `new line ${line} should be tokenized`);
+        assert.equal(rOld[rOld.length - 2], oldLines[line].length);
+        assert.equal(rNew[rNew.length - 2], newLines[line].length);
+      }
+      // Verify earlier tokenized lines remain cached (no ping-pong reset)
+      assert.ok(oldTok.getLineRuns(820).length >= 6);
+      assert.ok(newTok.getLineRuns(820).length >= 6);
+    } finally {
+      oldTok.dispose();
+      newTok.dispose();
+    }
+  });
+
   it("loads and compiles CSS palettes for all 23 built-in themes with distinct semantic colors", async () => {
     // Core token slot indices: keyword(17), type(55), function(14), constant(6), string(44), comment(4), number(24)
     const coreSlotIds = [17, 55, 14, 6, 44, 4, 24];

@@ -26,7 +26,7 @@ type FluidLineRowProps = {
   searchMarks?: readonly SpanRange[];
   currentSearch: SpanRange | null;
   selected: boolean;
-  annotations: { key: string; annotation: DiffLineAnnotation }[];
+  annotations: readonly { key: string; annotation: DiffLineAnnotation }[];
   digits: number;
   gutterExtra: string;
   lineHeight: number;

@@ -1,6 +1,7 @@
 //! Language detection, thread-local Tree-sitter parser factory, and reusable `ParsedFile`.
 
 use std::cell::RefCell;
+use std::path::Path;
 
 use tree_sitter::{Language, Parser, Tree};
 
@@ -9,6 +10,15 @@ use super::text::line_starts;
 /// Maximum file size (in bytes) parsed with Tree-sitter on demand.
 /// Keeps latency bounded even if a repository contains huge generated files.
 pub const MAX_PARSE_BYTES: usize = 512 * 1024;
+
+/// Read a regular file into memory only when its size is within [`MAX_PARSE_BYTES`].
+pub(super) fn read_bounded_source(abs: &Path) -> Option<String> {
+    let meta = std::fs::metadata(abs).ok()?;
+    if !meta.is_file() || meta.len() > MAX_PARSE_BYTES as u64 {
+        return None;
+    }
+    std::fs::read_to_string(abs).ok()
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Lang {

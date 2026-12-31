@@ -50,6 +50,9 @@ pub fn run(cwd: &Path, args: &[&str]) -> Result<Vec<u8>> {
     Ok(out.stdout)
 }
 
+/// Maximum stderr bytes captured from a capped git invocation.
+const MAX_STDERR_BYTES: u64 = 64 * 1024;
+
 /// Like [`run`], but stops reading stdout once `max_bytes` is exceeded,
 /// terminating the child process rather than buffering unbounded output.
 /// Returns `(bytes, truncated)`.
@@ -60,10 +63,10 @@ pub fn run_capped(cwd: &Path, args: &[&str], max_bytes: usize) -> Result<(Vec<u8
         .stderr(Stdio::piped())
         .spawn()?;
     let stdout = child.stdout.take().expect("stdout is piped");
-    let mut stderr = child.stderr.take().expect("stderr is piped");
+    let stderr = child.stderr.take().expect("stderr is piped");
     let err_reader = std::thread::spawn(move || {
         let mut buf = Vec::new();
-        let _ = stderr.read_to_end(&mut buf);
+        let _ = stderr.take(MAX_STDERR_BYTES).read_to_end(&mut buf);
         buf
     });
     let mut buf = Vec::new();
@@ -77,7 +80,12 @@ pub fn run_capped(cwd: &Path, args: &[&str], max_bytes: usize) -> Result<(Vec<u8
         let _ = err_reader.join();
         return Ok((buf, true));
     }
-    read_res?;
+    if let Err(err) = read_res {
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = err_reader.join();
+        return Err(err.into());
+    }
     let status = child.wait()?;
     let stderr_bytes = err_reader.join().unwrap_or_default();
     if !status.success() {

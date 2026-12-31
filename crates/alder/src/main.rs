@@ -134,8 +134,11 @@ fn main() {
         })
         .on_window_event(|window, event| {
             if let WindowEvent::Destroyed = event {
-                window.state::<Watches>().drop_webview(window.label());
+                window.state::<Watches>().destroy_webview(window.label());
                 window.state::<Searches>().drop_webview(window.label());
+                window
+                    .state::<Arc<StateFiles>>()
+                    .drop_webview(window.label());
             }
         })
         .invoke_handler(tauri::generate_handler![

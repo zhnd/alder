@@ -22,10 +22,20 @@ pub fn join(root: &Path, rel: &str) -> Result<PathBuf> {
 }
 
 /// Validate `rel` lexically and return a normalized root-relative string
-/// (leading `/` stripped) safe to pass to git CLI pathspecs and `gix` tree lookups.
+/// (leading `/` and `.` segments stripped) safe to pass to git CLI pathspecs and `gix` tree lookups.
 pub fn normalize_rel(root: &Path, rel: &str) -> Result<String> {
-    join(root, rel)?;
-    Ok(rel.trim_start_matches('/').to_string())
+    let joined = join(root, rel)?;
+    let rel_path = joined.strip_prefix(root).unwrap_or(Path::new(""));
+    let mut out = String::new();
+    for c in rel_path.components() {
+        if let Component::Normal(s) = c {
+            if !out.is_empty() {
+                out.push('/');
+            }
+            out.push_str(&s.to_string_lossy());
+        }
+    }
+    Ok(out)
 }
 
 /// Join and resolve symlinks; the result must stay inside `root`.
@@ -118,5 +128,8 @@ mod tests {
         let root = Path::new("/repo");
         assert_eq!(to_rel(root, Path::new("/repo/a/b.rs")).unwrap(), "a/b.rs");
         assert_eq!(to_rel(root, Path::new("/other")), None);
+        assert_eq!(normalize_rel(root, "./src/./a.rs").unwrap(), "src/a.rs");
+        assert_eq!(normalize_rel(root, "/src/a.rs").unwrap(), "src/a.rs");
+        assert_eq!(normalize_rel(root, ".").unwrap(), "");
     }
 }

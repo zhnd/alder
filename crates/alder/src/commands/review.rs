@@ -219,15 +219,18 @@ fn remove(path: &Path) -> std::io::Result<()> {
 /// Keep what the file reads now (`None`: it does not exist).
 #[tauri::command(rename_all = "snake_case")]
 pub async fn snapshot_save(
+    core: Core<'_>,
     snapshots: State<'_, Snapshots>,
     worktree: String,
     path: String,
     content: Option<String>,
 ) -> CommandResult<()> {
-    let file = snapshots.file(&worktree, &path);
-    let lock = Arc::clone(&snapshots.lock);
+    let c = Arc::clone(&core);
+    let snaps = snapshots.inner().clone();
     blocking(move || {
-        let _guard = lock.lock();
+        let root = c.authorize(&worktree)?;
+        let file = snaps.file(&root.to_string_lossy(), &path);
+        let _guard = snaps.lock.lock();
         if content.as_ref().is_some_and(|c| c.len() > MAX_BYTES) {
             return Ok(remove(&file)?);
         }
@@ -243,33 +246,48 @@ pub async fn snapshot_save(
 
 #[tauri::command(rename_all = "snake_case")]
 pub async fn snapshot_drop(
+    core: Core<'_>,
     snapshots: State<'_, Snapshots>,
     worktree: String,
     path: String,
 ) -> CommandResult<()> {
-    let file = snapshots.file(&worktree, &path);
-    let lock = Arc::clone(&snapshots.lock);
+    let c = Arc::clone(&core);
+    let snaps = snapshots.inner().clone();
     blocking(move || {
-        let _guard = lock.lock();
+        let root = c.authorize(&worktree)?;
+        let file = snaps.file(&root.to_string_lossy(), &path);
+        let _guard = snaps.lock.lock();
         Ok(remove(&file)?)
     })
     .await
 }
 
-/// Forget every snapshot of a worktree.
+/// Forget every snapshot of a worktree (works even after the worktree was deleted on disk).
 #[tauri::command(rename_all = "snake_case")]
 pub async fn snapshot_drop_worktree(
+    core: Core<'_>,
     snapshots: State<'_, Snapshots>,
     worktree: String,
 ) -> CommandResult<()> {
-    let dir = snapshots.worktree_dir(&worktree);
-    let lock = Arc::clone(&snapshots.lock);
+    let c = Arc::clone(&core);
+    let snaps = snapshots.inner().clone();
     blocking(move || {
-        let _guard = lock.lock();
-        match std::fs::remove_dir_all(&dir) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
-            _ => Ok(()),
+        let canonical = c.authorize(&worktree).ok();
+        let _guard = snaps.lock.lock();
+        let mut dirs = vec![snaps.worktree_dir(&worktree)];
+        if let Some(root) = canonical {
+            let d = snaps.worktree_dir(&root.to_string_lossy());
+            if d != dirs[0] {
+                dirs.push(d);
+            }
         }
+        for dir in dirs {
+            match std::fs::remove_dir_all(&dir) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+                _ => {}
+            }
+        }
+        Ok(())
     })
     .await
 }
@@ -293,13 +311,14 @@ pub async fn diff_since_review(
     worktree: String,
     path: String,
 ) -> CommandResult<Option<SinceReview>> {
-    let file = snapshots.file(&worktree, &path);
     let c = Arc::clone(&core);
+    let snaps = snapshots.inner().clone();
     blocking(move || {
+        let root = c.authorize(&worktree)?;
+        let file = snaps.file(&root.to_string_lossy(), &path);
         let Some(snap) = load(&file, &path) else {
             return Ok(None);
         };
-        let root = c.authorize(&worktree)?;
         let diff = c.diff_against(&root, &path, snap.content.clone())?;
         let now = match &diff.new {
             Some(FileContent::Text { content, .. }) => Some(Some(content.as_str())),
@@ -329,20 +348,16 @@ pub async fn snapshots_changed(
     worktree: String,
     paths: Vec<String>,
 ) -> CommandResult<Vec<String>> {
-    let files: Vec<(String, PathBuf)> = paths
-        .into_iter()
-        .map(|p| {
-            let file = snapshots.file(&worktree, &p);
-            (p, file)
-        })
-        .collect();
     let c = Arc::clone(&core);
+    let snaps = snapshots.inner().clone();
     blocking(move || {
         let root = c.authorize(&worktree)?;
-        Ok(files
+        let key = root.to_string_lossy();
+        Ok(paths
             .into_iter()
-            .filter(|(path, file)| {
-                let Some(snap) = load(file, path) else {
+            .filter(|path| {
+                let file = snaps.file(&key, path);
+                let Some(snap) = load(&file, path) else {
                     return false;
                 };
                 let now = match c.read_file(&root, path) {
@@ -352,7 +367,6 @@ pub async fn snapshots_changed(
                 };
                 now != snap.content
             })
-            .map(|(path, _)| path)
             .collect())
     })
     .await

@@ -14,7 +14,7 @@ use crate::{Result, paths};
 use super::cursor::analyze_cursor;
 use super::extract::extract_file_analysis;
 use super::fallback::{self, FallbackDefQuery};
-use super::lang::{Lang, MAX_PARSE_BYTES, ParsedFile, is_init_py};
+use super::lang::{Lang, ParsedFile, is_init_py};
 use super::model::{CursorSymbol, CursorTarget, DeclInfo, FileAnalysis};
 use super::resolve::{ResolverCtx, parent_dir};
 use super::text::is_identifier;
@@ -358,7 +358,7 @@ pub(crate) fn follow_import_target(
         let Ok(Some(abs)) = paths::resolve(root, target_path) else {
             continue;
         };
-        let Ok(content) = std::fs::read_to_string(&abs) else {
+        let Some(content) = super::lang::read_bounded_source(&abs) else {
             continue;
         };
         let target_lang = Lang::from_path(target_path).unwrap_or(lang);
@@ -556,7 +556,7 @@ fn find_in_go_package(
         let Ok(Some(abs)) = paths::resolve(root, &p) else {
             continue;
         };
-        let Ok(content) = std::fs::read_to_string(&abs) else {
+        let Some(content) = super::lang::read_bounded_source(&abs) else {
             continue;
         };
         if let Some(analysis) = extract_file_analysis(&content, Lang::Go, false)
@@ -649,13 +649,7 @@ pub(crate) fn load_source(root: &Path, req: &NavRequest) -> Result<Option<String
     let Some(abs) = paths::resolve(root, &req.path)? else {
         return Ok(None);
     };
-    let Ok(meta) = std::fs::metadata(&abs) else {
-        return Ok(None);
-    };
-    if !meta.is_file() || meta.len() > MAX_PARSE_BYTES as u64 {
-        return Ok(None);
-    }
-    Ok(std::fs::read_to_string(abs).ok())
+    Ok(super::lang::read_bounded_source(&abs))
 }
 
 fn decl_to_hit(path: &str, decl: &DeclInfo, source: DefinitionSource) -> DefinitionHit {

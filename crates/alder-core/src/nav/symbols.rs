@@ -6,7 +6,7 @@ use std::path::Path;
 use crate::{Result, paths};
 
 use super::extract::extract_file_analysis;
-use super::lang::{Lang, MAX_PARSE_BYTES, is_init_py};
+use super::lang::{Lang, is_init_py, read_bounded_source};
 use super::{NavSymbolKind, OutlineSymbol, OutlineSymbolKind};
 
 const MAX_OUTLINE_SYMBOLS: usize = 2_000;
@@ -23,13 +23,7 @@ pub fn file_symbols(root: &Path, path: &str, content: Option<&str>) -> Result<Ve
             let Some(abs) = paths::resolve(root, path)? else {
                 return Ok(Vec::new());
             };
-            let Ok(meta) = std::fs::metadata(&abs) else {
-                return Ok(Vec::new());
-            };
-            if !meta.is_file() || meta.len() > MAX_PARSE_BYTES as u64 {
-                return Ok(Vec::new());
-            }
-            let Ok(raw) = std::fs::read_to_string(abs) else {
+            let Some(raw) = read_bounded_source(&abs) else {
                 return Ok(Vec::new());
             };
             owned = raw;

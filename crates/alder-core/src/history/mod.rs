@@ -136,14 +136,15 @@ fn parse_refs(d: &str) -> Vec<RefLabel> {
     out
 }
 
-/// A ref name or commit id safe to pass to git (no options, no ranges).
+/// A ref name or commit id safe to pass to git (no options, no ranges, no negation).
 fn check_ref(r: &str) -> Result<&str> {
     let ok = !r.is_empty()
         && !r.starts_with('-')
+        && !r.starts_with('^')
         && !r.contains("..")
         && r.len() <= 256
         && r.chars()
-            .all(|c| c.is_ascii_alphanumeric() || "._/-+@".contains(c));
+            .all(|c| c.is_ascii_alphanumeric() || "._/-~^@+".contains(c));
     if ok {
         Ok(r)
     } else {

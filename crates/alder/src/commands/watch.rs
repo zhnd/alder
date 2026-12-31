@@ -21,7 +21,7 @@ use crate::error::{CommandResult, blocking};
 #[derive(Default)]
 pub struct Watches {
     next: AtomicU64,
-    inner: Mutex<WatchesInner>,
+    inner: Arc<Mutex<WatchesInner>>,
 }
 
 #[derive(Default)]
@@ -36,21 +36,31 @@ struct Subscription {
 }
 
 impl Watches {
-    fn generation(&self, label: &str) -> u64 {
-        self.inner
-            .lock()
-            .generations
-            .get(label)
-            .copied()
-            .unwrap_or(0)
+    fn start_generation(&self, label: &str) -> u64 {
+        let mut guard = self.inner.lock();
+        *guard.generations.entry(label.to_owned()).or_insert(1)
     }
 
-    /// End every subscription of a webview: it is loading a new page (its
-    /// channels are gone with the old one) or it closed.
+    /// End every subscription of a webview that is reloading (its channels are
+    /// gone with the old page) and bump its generation to cancel in-flight starts.
     pub fn drop_webview(&self, label: &str) {
         let mut guard = self.inner.lock();
-        let entry = guard.generations.entry(label.to_owned()).or_insert(0);
+        let entry = guard.generations.entry(label.to_owned()).or_insert(1);
         *entry = entry.wrapping_add(1);
+        guard.subs.retain(|_, s| {
+            let keep = s.webview != label;
+            if !keep {
+                s.task.abort();
+            }
+            keep
+        });
+    }
+
+    /// Permanently end every subscription of a destroyed window and drop its
+    /// generation entry so closed windows never accumulate in memory.
+    pub fn destroy_webview(&self, label: &str) {
+        let mut guard = self.inner.lock();
+        guard.generations.remove(label);
         guard.subs.retain(|_, s| {
             let keep = s.webview != label;
             if !keep {
@@ -72,14 +82,16 @@ pub async fn watch(
     on_event: Channel<ChangeEvent>,
 ) -> CommandResult<u64> {
     let label = webview.label().to_owned();
-    let generation = watches.generation(&label);
+    let generation = watches.start_generation(&label);
     let c = Arc::clone(&core);
     let watch = blocking(move || c.watch(&c.authorize(&worktree)?)).await?;
     let mut guard = watches.inner.lock();
-    if guard.generations.get(&label).copied().unwrap_or(0) != generation {
+    if guard.generations.get(&label).copied() != Some(generation) {
         // Webview reloaded or closed while watch() was starting: drop immediately instead of leaking
         return Ok(0);
     }
+    let id = watches.next.fetch_add(1, Ordering::Relaxed) + 1;
+    let cleanup = Arc::downgrade(&watches.inner);
     let mut rx = watch.subscribe();
     let task = tauri::async_runtime::spawn(async move {
         let _alive = watch; // the subscription owns the watch: ending it stops watching
@@ -97,8 +109,10 @@ pub async fn watch(
                 break;
             }
         }
+        if let Some(inner) = cleanup.upgrade() {
+            inner.lock().subs.remove(&id);
+        }
     });
-    let id = watches.next.fetch_add(1, Ordering::Relaxed) + 1;
     guard.subs.insert(
         id,
         Subscription {

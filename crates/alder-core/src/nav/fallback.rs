@@ -95,7 +95,7 @@ pub fn search_definition_candidates(
         let Ok(Some(abs)) = paths::resolve(root, &rel) else {
             continue;
         };
-        let Ok(content) = std::fs::read_to_string(&abs) else {
+        let Some(content) = super::lang::read_bounded_source(&abs) else {
             continue;
         };
 
@@ -264,7 +264,7 @@ pub fn search_references_workspace(
         let Ok(Some(abs)) = paths::resolve(root, &rel) else {
             continue;
         };
-        let Ok(content) = std::fs::read_to_string(&abs) else {
+        let Some(content) = super::lang::read_bounded_source(&abs) else {
             continue;
         };
         let proximity = shared_prefix_len(&anchor_parts, &rel);

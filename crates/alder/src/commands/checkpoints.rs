@@ -360,13 +360,16 @@ pub async fn checkpoint_file_diff(
 
 #[tauri::command(rename_all = "snake_case")]
 pub async fn checkpoint_drop(
+    core: Core<'_>,
     checkpoints: State<'_, Checkpoints>,
     worktree: String,
     id: String,
 ) -> CommandResult<()> {
+    let c = Arc::clone(&core);
     let cp = checkpoints.inner().clone();
     blocking(move || {
-        let Some(file) = cp.file(&worktree, &id) else {
+        let root = c.authorize(&worktree)?;
+        let Some(file) = cp.file(&root.to_string_lossy(), &id) else {
             return Err(alder_core::Error::BadRequest(format!(
                 "invalid checkpoint id: {id}"
             )));

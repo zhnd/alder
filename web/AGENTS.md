@@ -8,18 +8,19 @@ Rules for `web/`. Shared commands, invariants, modularity limits, verification, 
 
 Next.js App Router with all application code under `web/src/`:
 
-| Folder | Responsibility | Allowed imports |
-| --- | --- | --- |
-| `app/` | Thin route entries (`page.tsx`, `layout.tsx`) and `globals.css` | `modules/` entries; root layout also `components/ui`, `lib/` |
-| `modules/<feature>/` | Feature domains: `workbench`, `files`, `changes`, `search`, `git`, `settings` | `api/`, `generated/`, `lib/`, `components/`, other modules' public surface |
-| `components/` | Shared UI: `ui/` (unmodified shadcn primitives), `code-surface/` (Light-DOM code & diff views), `pane`, `virtual-list`, `list-context-menu`, `segmented`, `show-window`, `time-label` | `lib/` |
-| `api/` | Tauri IPC wrappers (`call`), query keys (`keys.ts`), shared `queryOptions` (`queries.ts`) | `generated/` |
-| `generated/` | Rust-exported `ts-rs` types — never edit (`pnpm generate-types`) | — |
-| `lib/` | Shared helpers, `syntax/` tokenizer & palette, `diff-options.ts`, `state/` stores | `api/`, `generated/` |
+| Folder               | Responsibility                                                                                                                                                                        | Allowed imports                                                            |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `app/`               | Thin route entries (`page.tsx`, `layout.tsx`) and `globals.css`                                                                                                                       | `modules/` entries; root layout also `components/ui`, `lib/`               |
+| `modules/<feature>/` | Feature domains: `workbench`, `files`, `changes`, `search`, `git`, `settings`                                                                                                         | `api/`, `generated/`, `lib/`, `components/`, other modules' public surface |
+| `components/`        | Shared UI: `ui/` (unmodified shadcn primitives), `code-surface/` (Light-DOM code & diff views), `pane`, `virtual-list`, `list-context-menu`, `segmented`, `show-window`, `time-label` | `lib/`                                                                     |
+| `api/`               | Tauri IPC wrappers (`call`), query keys (`keys.ts`), shared `queryOptions` (`queries.ts`)                                                                                             | `generated/`                                                               |
+| `generated/`         | Rust-exported `ts-rs` types — never edit (`pnpm generate-types`)                                                                                                                      | —                                                                          |
+| `lib/`               | Shared helpers, `syntax/` tokenizer & palette, `diff-options.ts`, `state/` stores                                                                                                     | `api/`, `generated/`                                                       |
 
 `api/`, `components/`, `generated/`, and `lib/` never import from `modules/`.
 
 **Module layout:**
+
 ```
 modules/<feature>/
   index.tsx          Entry view (named PascalCase export), render only
@@ -31,12 +32,14 @@ modules/<feature>/
 ```
 
 **Public surface & imports:**
+
 - Across modules, import only: the module entry (`@/modules/files`, for routes/workbench), root hooks/stores (`navigation.ts`, `*-store.ts`), or a specific component folder (`@/modules/files/components/diff-viewer`).
 - Never import another module's `components/index.ts` barrel (breaks route splitting and lazy overlays) or another component's internals (`use-service.ts`, `libs.ts`, `types.ts`).
 - Use relative imports (`./`, `../`) inside a module and `@/` across modules or shared folders.
 - **Modules talk through hooks and stores, never prop-drilled callbacks:** call owning navigation hooks (`useOpenFile`, `useOpenCommit`, `useShowFileHistory`) or stores (`useSideBar`, `useRevealStore`, `useQuickOpenStore`). Each module exclusively reads its own location params (`useWorktree`, `useFileParams`, `useReviewedPath`, `useDetailParams`).
 
 **Component folder convention (kebab-case):**
+
 - `index.tsx`: render only — no React state/effect/memo/query/store/router hooks; call `useService(props)` and render. Keep `memo` row components here.
 - `use-service.ts`: hooks, queries, store selectors, handlers, effects; exports one `useService`. Never embed non-trivial pure calculations here.
 - `libs.ts` (or `<name>-libs.ts` beside a hook): pure functions only, covered by sibling `libs.test.ts` (auto-discovered by `pnpm test`).

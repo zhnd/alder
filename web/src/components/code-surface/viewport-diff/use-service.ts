@@ -38,6 +38,7 @@ const EMPTY_NUMS: readonly number[] = Object.freeze([]);
 const SEPARATOR_HEIGHT = 28;
 const EMPTY_ANNOTATIONS: readonly { key: string; annotation: DiffLineAnnotation }[] = Object.freeze([]);
 const EMPTY_RUNS: readonly number[] = Object.freeze([]);
+const EMPTY_LINES: readonly string[] = Object.freeze([]);
 
 export function useService({
   diff,
@@ -305,6 +306,20 @@ export function useService({
   const isSelected = (lineNumber: number | null, side: DiffSide) =>
     selection !== null && lineNumber !== null && selSide === side && lineNumber >= selLo && lineNumber <= selHi;
 
+  // Cache inline word/char diffs per (oldIdx, newIdx) for the active diff & mode so
+  // `memo(UnifiedDiffRow)` / `memo(SplitDiffRow)` receive referentially stable `diffMarks`.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: intentionally reset cache when diff or lineDiffType changes
+  const inlineDiffCache = useMemo(() => new Map<string, ReturnType<typeof computeInlineDiff>>(), [diff, lineDiffType]);
+  const getInlineDiff = (oldIdx: number, newIdx: number, oldText: string, newText: string) => {
+    const key = `${oldIdx}:${newIdx}`;
+    let hit = inlineDiffCache.get(key);
+    if (!hit) {
+      hit = computeInlineDiff(oldText, newText, lineDiffType);
+      inlineDiffCache.set(key, hit);
+    }
+    return hit;
+  };
+
   // Build render models for active rows
   const visibleRows = activeSlice.map((vi) => {
     const row = rows[vi.index];
@@ -321,10 +336,10 @@ export function useService({
       if (row.pairIdx !== null && lineDiffType !== "none") {
         if (isDel) {
           const newText = newTokenizer.getLine(row.pairIdx);
-          diffMarks = computeInlineDiff(text, newText, lineDiffType).oldRanges;
+          diffMarks = getInlineDiff(row.oldIdx ?? -1, row.pairIdx, text, newText).oldRanges;
         } else {
           const oldText = oldTokenizer.getLine(row.pairIdx);
-          diffMarks = computeInlineDiff(oldText, text, lineDiffType).newRanges;
+          diffMarks = getInlineDiff(row.pairIdx, row.newIdx ?? -1, oldText, text).newRanges;
         }
       }
 
@@ -370,8 +385,8 @@ export function useService({
 
     let leftDiffMarks: SpanRange[] | undefined;
     let rightDiffMarks: SpanRange[] | undefined;
-    if (row.paired && lineDiffType !== "none") {
-      const inline = computeInlineDiff(leftText, rightText, lineDiffType);
+    if (row.paired && row.left && row.right && lineDiffType !== "none") {
+      const inline = getInlineDiff(row.left.lineIndex, row.right.lineIndex, leftText, rightText);
       leftDiffMarks = inline.oldRanges;
       rightDiffMarks = inline.newRanges;
     }
@@ -510,7 +525,7 @@ export function useService({
 
   const stickyEnabled = usePreferences((s) => s.stickyLines);
   const stickyScopes = useStickyLines({
-    lines: newTokenizer.lines,
+    lines: stickyEnabled ? newTokenizer.lines : EMPTY_LINES,
     path: diff.name,
     enabled: stickyEnabled,
     scrollEl,

@@ -329,7 +329,15 @@ export function useService({ worktree, path, revision = null, lines = null, onSe
   }, [path, lines?.start, lines?.end, items, editActive, editorReady, fileContent]);
 
   const reason = q.data ? unrenderable(q.data) : null;
-  const lineCount = q.data?.kind === "text" ? q.data.content.split("\n").length : null;
+  const textContent = q.data?.kind === "text" ? q.data.content : null;
+  const lineCount = useMemo(() => {
+    if (textContent === null) return null;
+    let count = 1;
+    for (let i = 0; i < textContent.length; i++) {
+      if (textContent.charCodeAt(i) === 10) count++;
+    }
+    return count;
+  }, [textContent]);
   const editCss = useMemo(
     () => buildEditSurfaceCss(codeOptions.unsafeCSS, lineCount ?? 1, canComment, gutterCss),
     [lineCount, canComment, gutterCss],

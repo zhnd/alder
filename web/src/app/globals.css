@@ -387,7 +387,7 @@
   @apply mr-1.5 -ml-5 align-middle;
 }
 .md-preview a {
-  @apply text-signal underline decoration-signal/30 underline-offset-2 hover:decoration-signal;
+  @apply text-signal-strong underline decoration-signal-strong/35 underline-offset-2 hover:decoration-signal-strong;
 }
 .md-preview strong {
   @apply font-bold;
@@ -602,9 +602,6 @@ html[data-platform="macos"] .title-bar {
 .alder-diff-cell[data-selected="true"] {
   background-color: color-mix(in srgb, var(--signal) 12%, transparent);
 }
-.alder-diff-cell[data-selected="true"] [data-column-number] {
-  color: var(--signal);
-}
 .alder-diff-cell[data-diff-kind="addition"] [data-column-number] {
   color: var(--git-add);
 }
@@ -613,6 +610,9 @@ html[data-platform="macos"] .title-bar {
 }
 .alder-diff-cell[data-diff-kind="modified"] [data-column-number] {
   color: var(--git-mod);
+}
+.alder-diff-cell[data-selected="true"] [data-column-number] {
+  color: var(--signal);
 }
 .alder-diff-cell[data-indicator="bars"][data-diff-kind="addition"] [data-column-number] {
   background-image: linear-gradient(var(--git-add), var(--git-add));

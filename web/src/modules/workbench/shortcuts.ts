@@ -58,10 +58,15 @@ export function useGlobalShortcuts() {
     const onKey = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;
       const key = e.key.toLowerCase();
-      const target = e.composedPath()[0] ?? e.target;
-      const inFormField =
-        target instanceof HTMLElement &&
-        (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT");
+      const pathNodes = e.composedPath();
+      const inFormField = pathNodes.some(
+        (node) =>
+          node instanceof HTMLElement &&
+          (node.tagName === "INPUT" ||
+            node.tagName === "TEXTAREA" ||
+            node.tagName === "SELECT" ||
+            node.isContentEditable),
+      );
       const hasDialog = hasModalDialog();
 
       // Always allow Quick Open mode switching (⌘⇧P / ⌘⇧O) even when Quick Open is open
@@ -143,7 +148,7 @@ export function useGlobalShortcuts() {
       } else if (key === "e" && e.shiftKey) {
         e.preventDefault();
         showView("/");
-      } else if (key === "g" && e.shiftKey && e.ctrlKey && git) {
+      } else if (!inFormField && key === "g" && e.shiftKey && e.ctrlKey && git) {
         e.preventDefault();
         showView("/changes");
       } else if (key === "h" && e.shiftKey && git) {

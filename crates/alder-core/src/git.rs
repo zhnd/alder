@@ -333,17 +333,21 @@ fn parse_status_v2(out: &[u8]) -> Vec<Change> {
                     });
                 }
             }
-            Some('?') => changes.push(Change {
-                path: line[2..].to_string(),
-                old_path: None,
-                kind: ChangeKind::Untracked,
-                staged: None,
-                unstaged: Some(ChangeKind::Untracked),
-                head_oid: None,
-                index_oid: None,
-                generated: None,
-                mtime_ms: None,
-            }),
+            Some('?') => {
+                if let Some(path) = line.strip_prefix("? ") {
+                    changes.push(Change {
+                        path: path.to_string(),
+                        old_path: None,
+                        kind: ChangeKind::Untracked,
+                        staged: None,
+                        unstaged: Some(ChangeKind::Untracked),
+                        head_oid: None,
+                        index_oid: None,
+                        generated: None,
+                        mtime_ms: None,
+                    });
+                }
+            }
             _ => {} // headers ('#') and ignored ('!')
         }
     }
