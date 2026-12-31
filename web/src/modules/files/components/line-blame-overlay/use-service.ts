@@ -87,7 +87,7 @@ export function useService({
   const blameIgnoreRevs = usePreferences((s) => s.blameIgnoreRevs);
   const codeFontSize = usePreferences((s) => s.codeFontSize);
   const lineHeight = useCodeLineHeight();
-  const blameKey = `${path}\n${revision ?? ""}`;
+  const blameKey = `${worktree}\n${path}\n${revision ?? ""}`;
 
   const q = useQuery({
     queryKey: keys.blame(worktree, path, revision, blameIgnoreRevs),

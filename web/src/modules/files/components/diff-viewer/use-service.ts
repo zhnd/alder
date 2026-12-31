@@ -124,6 +124,7 @@ export function useService({ worktree, path, oldPath, source, dialog, comments, 
     fileDiff,
     newDiskText,
     handle: editorHandle,
+    scroller,
   });
 
   useFindShortcut(edit.isEditing ? editorHandle : diffHandle, scroller);

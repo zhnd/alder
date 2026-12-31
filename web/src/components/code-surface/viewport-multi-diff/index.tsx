@@ -75,7 +75,10 @@ export function ViewportMultiDiff(props: ViewportMultiDiffProps) {
         <button
           type="button"
           onClick={() => toggleFile(stickyFile.name)}
-          className="z-20 flex h-9 w-full shrink-0 items-center gap-2 border-b border-border/70 bg-chrome/95 px-3 text-left text-[12.5px] hover:bg-chrome-hover"
+          className={cn(
+            "z-20 flex h-9 w-full shrink-0 items-center gap-2 border-b border-border/70 bg-chrome/95 px-3 text-left text-[12.5px] hover:bg-chrome-hover",
+            findOpen && "pr-[24rem]",
+          )}
         >
           {stickyFile.collapsed ? (
             <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
@@ -130,13 +133,16 @@ export function ViewportMultiDiff(props: ViewportMultiDiffProps) {
                   ref={directMode ? undefined : measureRow}
                   data-index={item.index}
                   data-row-index={directMode ? item.index : undefined}
-                  className={directMode ? "sticky top-0 z-10" : "absolute inset-x-0"}
+                  className={directMode ? "sticky top-0 left-0 z-10" : "absolute inset-x-0"}
                   style={directMode ? undefined : { top: `${item.start}px` }}
                 >
                   <button
                     type="button"
                     onClick={() => toggleFile(item.name)}
-                    className="flex h-9 w-full items-center gap-2 border-y border-border/70 bg-chrome/95 px-3 text-left text-[12.5px] hover:bg-chrome-hover"
+                    className={cn(
+                      "flex h-9 w-full items-center gap-2 border-y border-border/70 bg-chrome/95 px-3 text-left text-[12.5px] hover:bg-chrome-hover",
+                      directMode && findOpen && "pr-[24rem]",
+                    )}
                   >
                     {item.collapsed ? (
                       <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />

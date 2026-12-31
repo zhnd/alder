@@ -8,6 +8,8 @@
 //! and when the app quits. Each file is written whole to a temporary file,
 //! then renamed over the old one, so a crash never leaves half a file.
 
+mod merge;
+
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -18,6 +20,7 @@ use parking_lot::Mutex;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State, Webview};
 
+use self::merge::merge_store;
 use crate::error::{CommandError, CommandResult};
 
 /// How long a save waits for more saves before the files are written.
@@ -316,165 +319,6 @@ fn read_all(dir: &Path) -> HashMap<String, (String, Option<serde_json::Value>)> 
     values
 }
 
-fn merge_store(
-    base: &serde_json::Value,
-    current: &serde_json::Value,
-    incoming: &serde_json::Value,
-) -> serde_json::Value {
-    if let (Some(b), Some(c), Some(i)) =
-        (base.as_object(), current.as_object(), incoming.as_object())
-        && let (Some(bv), Some(cv), Some(iv)) =
-            (b.get("version"), c.get("version"), i.get("version"))
-        && let (Some(bs), Some(cs), Some(is)) = (b.get("state"), c.get("state"), i.get("state"))
-    {
-        if bv == cv && cv == iv && bs.is_object() && cs.is_object() && is.is_object() {
-            let mut out = i.clone();
-            out.insert("state".into(), merge_json(bs, cs, is));
-            out.insert("version".into(), cv.clone());
-            return serde_json::Value::Object(out);
-        }
-        if let (Some(cn), Some(in_n)) = (cv.as_u64(), iv.as_u64())
-            && in_n < cn
-        {
-            return current.clone();
-        }
-        return incoming.clone();
-    }
-    merge_json(base, current, incoming)
-}
-
-fn as_unique_strings(val: &serde_json::Value) -> Option<Vec<&str>> {
-    let arr = val.as_array()?;
-    let mut out = Vec::with_capacity(arr.len());
-    let mut seen = HashSet::with_capacity(arr.len());
-    for item in arr {
-        let s = item.as_str()?;
-        if !seen.insert(s) {
-            return None;
-        }
-        out.push(s);
-    }
-    Some(out)
-}
-
-fn as_id_objects(val: &serde_json::Value) -> Option<Vec<(&str, &serde_json::Value)>> {
-    let arr = val.as_array()?;
-    let mut out = Vec::with_capacity(arr.len());
-    let mut seen = HashSet::with_capacity(arr.len());
-    for item in arr {
-        let id = item.as_object()?.get("id")?.as_str()?;
-        if !seen.insert(id) {
-            return None;
-        }
-        out.push((id, item));
-    }
-    Some(out)
-}
-
-fn merge_json(
-    base: &serde_json::Value,
-    current: &serde_json::Value,
-    incoming: &serde_json::Value,
-) -> serde_json::Value {
-    if incoming == base {
-        return current.clone();
-    }
-    if current == base || current == incoming {
-        return incoming.clone();
-    }
-
-    match (base, current, incoming) {
-        (
-            serde_json::Value::Object(b),
-            serde_json::Value::Object(c),
-            serde_json::Value::Object(i),
-        ) => {
-            let mut out = serde_json::Map::new();
-            let mut seen = HashSet::new();
-            for k in c.keys().chain(i.keys()) {
-                if !seen.insert(k) {
-                    continue;
-                }
-                let bv = b.get(k);
-                let cv = c.get(k);
-                let iv = i.get(k);
-                let merged = if iv == bv {
-                    cv.cloned()
-                } else if cv == bv || cv == iv {
-                    iv.cloned()
-                } else if let (Some(bv), Some(cv), Some(iv)) = (bv, cv, iv) {
-                    Some(merge_json(bv, cv, iv))
-                } else {
-                    iv.cloned()
-                };
-                if let Some(v) = merged {
-                    out.insert(k.clone(), v);
-                }
-            }
-            serde_json::Value::Object(out)
-        }
-        (serde_json::Value::Array(_), serde_json::Value::Array(_), serde_json::Value::Array(_)) => {
-            if let (Some(bs), Some(cs), Some(is)) = (
-                as_unique_strings(base),
-                as_unique_strings(current),
-                as_unique_strings(incoming),
-            ) {
-                let base_set: HashSet<&str> = bs.into_iter().collect();
-                let inc_set: HashSet<&str> = is.iter().copied().collect();
-                let mut out: Vec<serde_json::Value> = Vec::new();
-                let mut present: HashSet<&str> = HashSet::new();
-                for s in cs {
-                    if !(base_set.contains(s) && !inc_set.contains(s)) && present.insert(s) {
-                        out.push(serde_json::Value::String(s.to_owned()));
-                    }
-                }
-                for s in is {
-                    if !base_set.contains(s) && present.insert(s) {
-                        out.push(serde_json::Value::String(s.to_owned()));
-                    }
-                }
-                return serde_json::Value::Array(out);
-            }
-            if let (Some(bo), Some(co), Some(io)) = (
-                as_id_objects(base),
-                as_id_objects(current),
-                as_id_objects(incoming),
-            ) {
-                let base_map: HashMap<&str, &serde_json::Value> = bo.into_iter().collect();
-                let cur_map: HashMap<&str, &serde_json::Value> = co.iter().copied().collect();
-                let inc_map: HashMap<&str, &serde_json::Value> = io.iter().copied().collect();
-                let mut out = Vec::new();
-                for (id, cur_item) in co {
-                    let in_base = base_map.get(id).copied();
-                    let in_inc = inc_map.get(id).copied();
-                    match (in_base, in_inc) {
-                        (Some(_), None) => {} // removed in incoming
-                        (Some(b_item), Some(i_item)) => {
-                            out.push(merge_json(b_item, cur_item, i_item));
-                        }
-                        (None, Some(i_item)) => {
-                            if cur_item == i_item {
-                                out.push(cur_item.clone());
-                            } else {
-                                out.push(i_item.clone());
-                            }
-                        }
-                        (None, None) => out.push(cur_item.clone()),
-                    }
-                }
-                for (id, inc_item) in io {
-                    if !base_map.contains_key(id) && !cur_map.contains_key(id) {
-                        out.push(inc_item.clone());
-                    }
-                }
-                return serde_json::Value::Array(out);
-            }
-            incoming.clone()
-        }
-        _ => incoming.clone(),
-    }
-}
-
 /// Indented, so the files can be read and edited by hand.
 fn pretty(json: &str) -> String {
     serde_json::from_str::<serde_json::Value>(json)
@@ -666,7 +510,6 @@ mod tests {
             .set_merged("changes-reviewed".into(), init.into(), Some("w1"), None)
             .unwrap();
 
-        // w1 adds /wt1/b.ts from r1
         let w1_next = r#"{"state":{"byWorktree":{"/wt1":{"paths":["a.ts","b.ts"],"stale":[],"at":200}}},"version":1}"#;
         let r2 = files
             .set_merged(
@@ -678,7 +521,6 @@ mod tests {
             .unwrap();
         assert!(!r2.merged);
 
-        // w2 concurrently edits /wt2 from r1 (before seeing r2)
         let w2_next = r#"{"state":{"byWorktree":{"/wt1":{"paths":["a.ts"],"stale":[],"at":100},"/wt2":{"paths":["c.ts"],"stale":[],"at":210}}},"version":1}"#;
         let r3 = files
             .set_merged(
@@ -711,7 +553,6 @@ mod tests {
             .set_merged("projects".into(), init.into(), Some("w1"), None)
             .unwrap();
 
-        // w1 adds /c
         files
             .set_merged(
                 "projects".into(),
@@ -721,7 +562,6 @@ mod tests {
             )
             .unwrap();
 
-        // w2 removes /a and adds /d from r1
         let r3 = files
             .set_merged(
                 "projects".into(),
@@ -748,7 +588,6 @@ mod tests {
             .set_merged("changes-comments".into(), init.into(), Some("w1"), None)
             .unwrap();
 
-        // w1 adds comment id=3 and edits id=1
         files
             .set_merged(
                 "changes-comments".into(),
@@ -758,7 +597,6 @@ mod tests {
             )
             .unwrap();
 
-        // w2 concurrently deletes id=2 and adds id=4 from r1
         let r3 = files
             .set_merged(
                 "changes-comments".into(),
@@ -788,7 +626,6 @@ mod tests {
             .set_merged("projects".into(), init.into(), Some("w1"), None)
             .unwrap();
 
-        // w2 concurrently adds /y
         files
             .set_merged(
                 "projects".into(),
@@ -798,7 +635,6 @@ mod tests {
             )
             .unwrap();
 
-        // w1 writes +/x then -/x rapidly while still at base_rev=r1.rev
         let r3 = files
             .set_merged(
                 "projects".into(),
@@ -849,7 +685,6 @@ mod tests {
                 Some(r1.rev),
             )
             .unwrap();
-        // Rapid second write still referencing r1.rev, but only w1 wrote
         let r3 = files
             .set_merged(
                 "projects".into(),
@@ -904,7 +739,6 @@ mod tests {
             assert!(rec.client_base.is_empty());
         }
 
-        // Populate client_base in a shared store and verify drop_webview cleans it up.
         let p1 = files
             .set_merged(
                 "projects".into(),

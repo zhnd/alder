@@ -2,11 +2,12 @@
 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
-import { REPO_SECTIONS, useRepoSection } from "../../use-repo-section";
+import { REPO_SECTIONS } from "../../use-repo-section";
+import { useService } from "./use-service";
 
 /** Which category the repository tab shows; one at a time, so it gets the whole pane. */
 export function SectionPicker() {
-  const { section, setSection } = useRepoSection();
+  const { section, setSection } = useService();
   return (
     <Select value={section} onValueChange={setSection}>
       <SelectTrigger

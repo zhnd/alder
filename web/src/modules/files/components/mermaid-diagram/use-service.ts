@@ -3,10 +3,14 @@ import { useEffect, useId, useState } from "react";
 
 import type { Props } from "./types";
 
+let initializedTheme: string | null = null;
+let renderQueue: Promise<void> = Promise.resolve();
+
 /**
  * Draw the diagram with Mermaid, loaded on first use (it is large). Strict
  * security: labels are text, links and scripts in the source do nothing.
- * Drawn again when the source or the theme changes.
+ * Serialized through a module-level queue so multiple diagrams never race
+ * global `mermaid.initialize()` / `mermaid.render()`.
  */
 export function useService({ code }: Props) {
   const { resolvedTheme } = useTheme();
@@ -15,15 +19,21 @@ export function useService({ code }: Props) {
 
   useEffect(() => {
     let cancelled = false;
-    (async () => {
+    const theme = resolvedTheme === "dark" ? "dark" : "neutral";
+    const task = async () => {
+      if (cancelled) return;
       try {
         const { default: mermaid } = await import("mermaid");
-        mermaid.initialize({
-          startOnLoad: false,
-          securityLevel: "strict",
-          theme: resolvedTheme === "dark" ? "dark" : "neutral",
-          fontFamily: "var(--font-sans)",
-        });
+        if (cancelled) return;
+        if (initializedTheme !== theme) {
+          mermaid.initialize({
+            startOnLoad: false,
+            securityLevel: "strict",
+            theme,
+            fontFamily: "var(--font-sans)",
+          });
+          initializedTheme = theme;
+        }
         const { svg } = await mermaid.render(id, code);
         if (!cancelled) setResult({ svg });
       } catch (e) {
@@ -31,7 +41,8 @@ export function useService({ code }: Props) {
         document.getElementById(`d${id}`)?.remove();
         if (!cancelled) setResult({ error: e instanceof Error ? e.message : String(e) });
       }
-    })();
+    };
+    renderQueue = renderQueue.then(task, task);
     return () => {
       cancelled = true;
     };

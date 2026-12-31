@@ -221,6 +221,18 @@ export function useService({
     });
   }, [sourceLines.length, rows, annotations, lineToRow, separators, lineHeight, fixedTops, directMode, virtualizer]);
 
+  const pendingScroll = useRef<{ lineNumber: number; align: "start" | "center" | "auto" } | null>(null);
+  useEffect(() => {
+    const req = pendingScroll.current;
+    if (!req) return;
+    const idx = Math.max(0, Math.min(sourceLines.length - 1, req.lineNumber - 1));
+    const rowIdx = lineToRow[idx];
+    if (rowIdx >= 0) {
+      pendingScroll.current = null;
+      scrollToRowIndex(rowIdx, req.align);
+    }
+  }, [sourceLines.length, lineToRow, scrollToRowIndex]);
+
   useImperativeHandle(
     handleRef,
     () => ({
@@ -228,13 +240,18 @@ export function useService({
         const idx = Math.max(0, Math.min(sourceLines.length - 1, lineNumber - 1));
         const rowIdx = lineToRow[idx];
         if (rowIdx >= 0) {
+          pendingScroll.current = null;
           scrollToRowIndex(rowIdx, align);
         } else {
           const sep = separators.find((s) => idx >= s.fromIdx && idx <= s.toIdx);
           if (sep) {
             const sepRow = rows[sep.rowIndex];
-            if (sepRow?.type === "separator") onExpandHunk(sepRow.gapIndex, "all");
-            scrollToRowIndex(sep.rowIndex, align);
+            if (sepRow?.type === "separator") {
+              pendingScroll.current = { lineNumber, align };
+              onExpandHunk(sepRow.gapIndex, "all");
+            } else {
+              scrollToRowIndex(sep.rowIndex, align);
+            }
           }
         }
       },

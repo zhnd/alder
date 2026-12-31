@@ -27,6 +27,7 @@ import {
 import type { LineSelection, ViewportCodeProps } from "./types";
 
 const EMPTY_NUMS: readonly number[] = Object.freeze([]);
+const EMPTY_LINES: readonly string[] = Object.freeze([]);
 
 export function useService({
   code,
@@ -353,15 +354,29 @@ export function useService({
   );
   const stickyEnabled = usePreferences((s) => s.stickyLines);
   const stickyScopes = useStickyLines({
-    lines: tokenizer.lines,
+    lines: stickyEnabled ? tokenizer.lines : EMPTY_LINES,
     path,
     enabled: stickyEnabled,
     scrollEl,
-    resolveTopLine: (scrollTop) => (scrollTop <= 4 ? 1 : Math.floor((scrollTop - 4) / lineHeight) + 1),
+    resolveTopLine: (scrollTop) => {
+      if (scrollTop <= 4) return 1;
+      if (virtualDynamic) {
+        const hit = virtualizer.getVirtualItems().find((v) => v.end > scrollTop + 4);
+        if (hit) return hit.index + 1;
+      }
+      return Math.floor((scrollTop - 4) / lineHeight) + 1;
+    },
   });
   const onJumpStickyLine = useCallback(
-    (lineNumber: number) => scrollToLineIndex(Math.max(0, lineNumber - 1), "start"),
-    [scrollToLineIndex],
+    (lineNumber: number) => {
+      scrollToLineIndex(Math.max(0, lineNumber - 1), "start");
+      const parentCount = stickyScopes.findIndex((s) => s.startLine === lineNumber);
+      if (scrollEl && parentCount > 0) {
+        const stickyRowHeight = Math.max(20, Math.min(lineHeight, 24));
+        scrollEl.scrollTop = Math.max(0, scrollEl.scrollTop - parentCount * stickyRowHeight);
+      }
+    },
+    [scrollToLineIndex, stickyScopes, scrollEl, lineHeight],
   );
 
   return {

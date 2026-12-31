@@ -241,7 +241,7 @@ export function FindOverviewRuler({ ticks, onJump, markers, onJumpRow }: FindOve
     <div
       data-find-overview=""
       aria-hidden
-      className="pointer-events-none absolute top-1 right-0.5 bottom-1 z-20 w-2.5 select-none"
+      className="pointer-events-none absolute top-1 right-1 bottom-1 z-20 w-2.5 select-none"
     >
       {hasMarkers &&
         markers.map((m) =>

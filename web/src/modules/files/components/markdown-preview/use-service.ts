@@ -1,4 +1,4 @@
-import { type MouseEvent, useEffect, useState } from "react";
+import { type MouseEvent, useCallback, useEffect, useState } from "react";
 
 import { api } from "@/api";
 import { useTouches } from "@/modules/workbench/activity";
@@ -72,51 +72,57 @@ export function useService({ worktree, path, content }: Props) {
   };
 
   /** An image: a file of the worktree through the raw endpoint, anything else as written. */
-  const imageSrc = (src: string | undefined) => {
-    if (!src || EXTERNAL.test(src)) return src;
-    const file = resolveRelative(path, src);
-    return file ? api.rawUrl(worktree, file, { version: touches.find((t) => t.path === file)?.at }) : undefined;
-  };
+  const imageSrc = useCallback(
+    (src: string | undefined) => {
+      if (!src || EXTERNAL.test(src)) return src;
+      const file = resolveRelative(path, src);
+      return file ? api.rawUrl(worktree, file, { version: touches.find((t) => t.path === file)?.at }) : undefined;
+    },
+    [worktree, path, touches],
+  );
 
   /** A link: `#id` scrolls, to a file of the worktree opens it in Alder, external ones open in a new tab. */
-  const linkProps = (href: string | undefined) => {
-    if (!href) return { href };
-    if (href.startsWith("#"))
+  const linkProps = useCallback(
+    (href: string | undefined) => {
+      if (!href) return { href };
+      if (href.startsWith("#"))
+        return {
+          href,
+          onClick: (e: MouseEvent<HTMLElement>) => {
+            e.preventDefault();
+            // headings carry rehype-slug's "md-" prefix, footnotes their own ids; look only
+            // inside this preview, and scroll only its box (scrollIntoView would scroll the page too)
+            const box = e.currentTarget.closest<HTMLElement>("[data-md-scroll]");
+            const id = safeDecode(href.slice(1));
+            const target =
+              box?.querySelector<HTMLElement>(`#${CSS.escape(id)}`) ??
+              box?.querySelector<HTMLElement>(`#${CSS.escape(`md-${id}`)}`);
+            if (box && target)
+              box.scrollTo({
+                top: box.scrollTop + target.getBoundingClientRect().top - box.getBoundingClientRect().top - 16,
+              });
+          },
+        };
+      // a web page (or mail) opens in its own app, the browser
+      if (EXTERNAL.test(href))
+        return {
+          href,
+          onClick: (e: MouseEvent<HTMLElement>) => {
+            e.preventDefault();
+            void api.openUrl(href.startsWith("//") ? `https:${href}` : href);
+          },
+        };
+      const file = resolveRelative(path, href);
       return {
         href,
         onClick: (e: MouseEvent<HTMLElement>) => {
           e.preventDefault();
-          // headings carry rehype-slug's "md-" prefix, footnotes their own ids; look only
-          // inside this preview, and scroll only its box (scrollIntoView would scroll the page too)
-          const box = e.currentTarget.closest<HTMLElement>("[data-md-scroll]");
-          const id = safeDecode(href.slice(1));
-          const target =
-            box?.querySelector<HTMLElement>(`#${CSS.escape(id)}`) ??
-            box?.querySelector<HTMLElement>(`#${CSS.escape(`md-${id}`)}`);
-          if (box && target)
-            box.scrollTo({
-              top: box.scrollTop + target.getBoundingClientRect().top - box.getBoundingClientRect().top - 16,
-            });
+          if (file) openFile(file);
         },
       };
-    // a web page (or mail) opens in its own app, the browser
-    if (EXTERNAL.test(href))
-      return {
-        href,
-        onClick: (e: MouseEvent<HTMLElement>) => {
-          e.preventDefault();
-          void api.openUrl(href.startsWith("//") ? `https:${href}` : href);
-        },
-      };
-    const file = resolveRelative(path, href);
-    return {
-      href,
-      onClick: (e: MouseEvent<HTMLElement>) => {
-        e.preventDefault();
-        if (file) openFile(file);
-      },
-    };
-  };
+    },
+    [path, openFile],
+  );
 
   const minLevel = headings.reduce((m, h) => Math.min(m, h.level), 4);
   return {

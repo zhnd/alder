@@ -2,6 +2,7 @@
 
 import "katex/dist/katex.min.css";
 
+import { memo } from "react";
 import ReactMarkdown from "react-markdown";
 import rehypeKatex from "rehype-katex";
 import rehypeSlug from "rehype-slug";
@@ -20,6 +21,52 @@ import { useService } from "./use-service";
 const REMARK = [remarkGfm, remarkMath, remarkAlerts];
 // heading ids get a prefix, so they never collide with the workbench's own ids
 const REHYPE = [[rehypeSlug, { prefix: "md-" }], rehypeKatex] as const;
+
+type BodyProps = {
+  frontMatter: string | null;
+  body: string;
+  imageSrc: (src: string | undefined) => string | undefined;
+  linkProps: (href: string | undefined) => Record<string, unknown>;
+};
+
+// Memoized so TOC active-heading scroll updates never re-run ReactMarkdown or remount Mermaid/CodeBlock
+const MarkdownBody = memo(function MarkdownBody({ frontMatter, body, imageSrc, linkProps }: BodyProps) {
+  return (
+    <>
+      {frontMatter && <pre className="md-front-matter">{frontMatter}</pre>}
+      <ReactMarkdown
+        remarkPlugins={REMARK}
+        rehypePlugins={REHYPE as never}
+        components={{
+          // keep the other attributes: footnote references carry the ids the back links jump to
+          a: ({ node: _node, href, children, ...rest }) => (
+            <a {...rest} {...linkProps(href)}>
+              {children}
+            </a>
+          ),
+          // biome-ignore lint/performance/noImgElement: plain files of the worktree, not optimizable assets
+          img: ({ src, alt }) => <img src={imageSrc(typeof src === "string" ? src : undefined)} alt={alt ?? ""} />,
+          pre: ({ node }) => {
+            const { lang, code } = fencedCode(node as never);
+            return lang === "mermaid" ? <MermaidDiagram code={code} /> : <CodeBlock code={code} lang={lang} />;
+          },
+          blockquote: ({ children, ...rest }) => {
+            const kind = (rest as Record<string, unknown>)["data-alert"] as AlertKind | undefined;
+            if (!kind || !(kind in ALERTS)) return <blockquote>{children}</blockquote>;
+            return (
+              <div className="md-alert" data-alert={kind}>
+                <p className="md-alert-title">{ALERTS[kind]}</p>
+                {children}
+              </div>
+            );
+          },
+        }}
+      >
+        {body}
+      </ReactMarkdown>
+    </>
+  );
+});
 
 /**
  * A Markdown file rendered: GitHub flavour (tables, task lists,
@@ -79,37 +126,7 @@ export function MarkdownPreview(props: Props) {
           </div>
         )}
         <article ref={setArticleEl} className="md-preview mx-auto max-w-[52rem] px-10 py-8">
-          {frontMatter && <pre className="md-front-matter">{frontMatter}</pre>}
-          <ReactMarkdown
-            remarkPlugins={REMARK}
-            rehypePlugins={REHYPE as never}
-            components={{
-              // keep the other attributes: footnote references carry the ids the back links jump to
-              a: ({ node: _node, href, children, ...rest }) => (
-                <a {...rest} {...linkProps(href)}>
-                  {children}
-                </a>
-              ),
-              // biome-ignore lint/performance/noImgElement: plain files of the worktree, not optimizable assets
-              img: ({ src, alt }) => <img src={imageSrc(typeof src === "string" ? src : undefined)} alt={alt ?? ""} />,
-              pre: ({ node }) => {
-                const { lang, code } = fencedCode(node as never);
-                return lang === "mermaid" ? <MermaidDiagram code={code} /> : <CodeBlock code={code} lang={lang} />;
-              },
-              blockquote: ({ children, ...rest }) => {
-                const kind = (rest as Record<string, unknown>)["data-alert"] as AlertKind | undefined;
-                if (!kind || !(kind in ALERTS)) return <blockquote>{children}</blockquote>;
-                return (
-                  <div className="md-alert" data-alert={kind}>
-                    <p className="md-alert-title">{ALERTS[kind]}</p>
-                    {children}
-                  </div>
-                );
-              },
-            }}
-          >
-            {body}
-          </ReactMarkdown>
+          <MarkdownBody frontMatter={frontMatter} body={body} imageSrc={imageSrc} linkProps={linkProps} />
         </article>
       </div>
       {headings.length >= 2 && (

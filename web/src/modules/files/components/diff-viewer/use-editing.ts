@@ -1,14 +1,14 @@
 import type { FileDiffMetadata } from "@pierre/diffs";
 import type { EditorChangeEvent, EditorType } from "@pierre/diffs/edit";
 import { useQueryClient } from "@tanstack/react-query";
-import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { keys } from "@/api";
-import type { Preferences } from "@/lib/state/preferences";
+import { type Preferences, usePreferences } from "@/lib/state/preferences";
 
 import { draftKey, useDraftStore, useIsDirty } from "../../draft-store";
-import { saveDraft } from "../../save";
+import { AUTO_SAVE_DELAY_MS, saveDraft } from "../../save";
 import type { ViewerHandle } from "../../viewer";
 
 export type DiffEditEvent = EditorChangeEvent<EditorType, undefined, undefined>;
@@ -22,42 +22,56 @@ type Params = {
   fileDiff: FileDiffMetadata | undefined;
   newDiskText: string | null;
   handle: RefObject<ViewerHandle | null>;
+  scroller: HTMLElement | null;
 };
 
 /**
  * In-place editing session for DiffViewer: freezes the diff snapshot while
  * editing so live disk refreshes and ⌘S never remount the editor, tracks dirty
- * state in draft-store, and handles safe conflict-checked saves.
+ * state in draft-store, and handles safe conflict-checked saves & auto-save.
  */
-export function useDiffEditing({ worktree, path, canEdit, style, setStyle, fileDiff, newDiskText, handle }: Params) {
+export function useDiffEditing({
+  worktree,
+  path,
+  canEdit,
+  style,
+  setStyle,
+  fileDiff,
+  newDiskText,
+  handle,
+  scroller,
+}: Params) {
   const qc = useQueryClient();
+  const autoSave = usePreferences((s) => s.autoSave);
   const [editing, setEditing] = useState(false);
+  const [frozenDiff, setFrozenDiff] = useState<FileDiffMetadata | undefined>(undefined);
   const [editingFor, setEditingFor] = useState(`${worktree}\n${path}`);
   if (editingFor !== `${worktree}\n${path}`) {
     setEditingFor(`${worktree}\n${path}`);
     setEditing(false);
+    setFrozenDiff(undefined);
   }
   const key = draftKey(worktree, path);
   const dirty = useIsDirty(worktree, path);
   const editorRef = useRef<DiffEditEvent["editor"] | null>(null);
   const loadedTextRef = useRef<string | null>(null);
+  const autoSaveTimer = useRef<number | undefined>(undefined);
   const draftSyncTimer = useRef<number | undefined>(undefined);
   const saving = useRef<Promise<unknown> | null>(null);
   const newDiskTextRef = useRef<string | null>(newDiskText);
-  newDiskTextRef.current = newDiskText;
+  useLayoutEffect(() => {
+    newDiskTextRef.current = newDiskText;
+  }, [newDiskText]);
 
   const isEditing = editing && canEdit && style !== "fluid";
   const base = useDraftStore((s) => s.drafts[key]?.base);
   const changedOnDisk = isEditing && base !== undefined && newDiskText !== null && newDiskText !== base;
 
-  // Freeze the diff snapshot while editing so neither the first keystroke,
-  // live disk refreshes, nor ⌘S can remount the editor and clobber typing.
-  const frozenDiffRef = useRef<FileDiffMetadata | undefined>(undefined);
-  if (!isEditing) frozenDiffRef.current = fileDiff;
-  const activeFileDiff = isEditing ? (frozenDiffRef.current ?? fileDiff) : fileDiff;
+  const activeFileDiff = isEditing ? (frozenDiff ?? fileDiff) : fileDiff;
 
   const save = useCallback(
     async (mode: "manual" | "auto" | "force" = "manual") => {
+      window.clearTimeout(autoSaveTimer.current);
       if (saving.current) {
         await saving.current;
         if (mode === "auto") return;
@@ -84,15 +98,17 @@ export function useDiffEditing({ worktree, path, canEdit, style, setStyle, fileD
   );
 
   // Register active editor for ⌘S while editing inside DiffViewer, and flush any
-  // debounced draft text if the user navigates away before saving.
+  // debounced draft text (plus auto-save if enabled) if the user navigates away.
   useEffect(() => {
     if (!isEditing) return;
+    const store = useDraftStore.getState();
+    store.setMounted(key, true);
     const active = {
       key,
       save: (auto?: boolean) => save(auto ? "auto" : "manual"),
       getText: () => (editorRef.current ?? handle.current?.getEditor(path))?.getText() ?? "",
     };
-    useDraftStore.getState().setActive(active);
+    store.setActive(active);
     const focusLine = (lineNumber: number) => {
       const ed = editorRef.current ?? handle.current?.getEditor(path);
       if (!ed) return false;
@@ -103,17 +119,35 @@ export function useDiffEditing({ worktree, path, canEdit, style, setStyle, fileD
     };
     if (window.__alderE2EHeadless) window.__alderFocusEditor = focusLine;
     return () => {
+      window.clearTimeout(autoSaveTimer.current);
       window.clearTimeout(draftSyncTimer.current);
-      const store = useDraftStore.getState();
+      const curStore = useDraftStore.getState();
       const ed = editorRef.current ?? handle.current?.getEditor(path);
-      const draft = store.drafts[key];
-      if (ed && draft) store.updateText(key, ed.getText());
-      if (store.active === active) store.setActive(null);
-      store.setMounted(key, false);
+      const draft = curStore.drafts[key];
+      if (curStore.active === active) curStore.setActive(null);
+      curStore.setMounted(key, false);
       if (window.__alderFocusEditor === focusLine) delete window.__alderFocusEditor;
       editorRef.current = null;
+      if (!ed || !draft) return;
+      const text = ed.getText();
+      curStore.updateText(key, text);
+      if (usePreferences.getState().autoSave === "off") return;
+      void saveDraft(qc, worktree, path, text, draft.base, {
+        auto: true,
+        typedSince: () => useDraftStore.getState().drafts[key]?.text !== text,
+      });
     };
-  }, [isEditing, key, path, save, handle]);
+  }, [isEditing, qc, worktree, key, path, save, handle]);
+
+  // auto-save "focus": save when focus leaves the diff editor
+  useEffect(() => {
+    if (!isEditing || autoSave !== "focus" || !scroller) return;
+    const onFocusOut = (e: FocusEvent) => {
+      if (!(e.relatedTarget instanceof Node && scroller.contains(e.relatedTarget))) void save("auto");
+    };
+    scroller.addEventListener("focusout", onFocusOut);
+    return () => scroller.removeEventListener("focusout", onFocusOut);
+  }, [isEditing, autoSave, scroller, save]);
 
   const onItemEditChange = (event: DiffEditEvent) => {
     editorRef.current = event.editor;
@@ -122,6 +156,7 @@ export function useDiffEditing({ worktree, path, canEdit, style, setStyle, fileD
     const store = useDraftStore.getState();
     const text = event.editor.getText();
     if (text.length === clean.length && text === clean) {
+      window.clearTimeout(autoSaveTimer.current);
       window.clearTimeout(draftSyncTimer.current);
       store.clear(key);
       return;
@@ -129,6 +164,10 @@ export function useDiffEditing({ worktree, path, canEdit, style, setStyle, fileD
     store.markDirty(key, clean, text);
     window.clearTimeout(draftSyncTimer.current);
     draftSyncTimer.current = window.setTimeout(() => useDraftStore.getState().updateText(key, text), 500);
+    if (usePreferences.getState().autoSave === "delay") {
+      window.clearTimeout(autoSaveTimer.current);
+      autoSaveTimer.current = window.setTimeout(() => void save("auto"), AUTO_SAVE_DELAY_MS);
+    }
   };
 
   const onSetStyle = async (next: Preferences["diffStyle"]) => {
@@ -136,6 +175,7 @@ export function useDiffEditing({ worktree, path, canEdit, style, setStyle, fileD
       if (useDraftStore.getState().drafts[key]) await save("manual");
       if (useDraftStore.getState().drafts[key]) return;
       setEditing(false);
+      setFrozenDiff(undefined);
     }
     setStyle(next);
   };
@@ -143,7 +183,10 @@ export function useDiffEditing({ worktree, path, canEdit, style, setStyle, fileD
   const toggleEdit = async () => {
     if (isEditing) {
       if (useDraftStore.getState().drafts[key]) await save("manual");
-      if (!useDraftStore.getState().drafts[key]) setEditing(false);
+      if (!useDraftStore.getState().drafts[key]) {
+        setEditing(false);
+        setFrozenDiff(undefined);
+      }
       return;
     }
     if (useDraftStore.getState().drafts[key]) {
@@ -151,15 +194,18 @@ export function useDiffEditing({ worktree, path, canEdit, style, setStyle, fileD
       return;
     }
     loadedTextRef.current = newDiskText;
+    setFrozenDiff(fileDiff);
     if (style === "fluid") setStyle("split");
     setEditing(true);
   };
 
   const discardEdit = () => {
+    window.clearTimeout(autoSaveTimer.current);
     window.clearTimeout(draftSyncTimer.current);
     useDraftStore.getState().clear(key);
     loadedTextRef.current = null;
     setEditing(false);
+    setFrozenDiff(undefined);
   };
 
   return {

@@ -1,6 +1,6 @@
 import type { FileDiffMetadata } from "@pierre/diffs";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { computeInlineDiff, type SpanRange, ViewportTokenizer } from "@/lib/syntax";
 
@@ -75,9 +75,11 @@ export function useService({
     tokCacheRef.current.clear();
   }, []);
 
+  // Dispose cached tokenizers whenever the commit/file list swaps or on unmount
+  // biome-ignore lint/correctness/useExhaustiveDependencies: release previous commit's tokenizers on `files` change
   useEffect(() => {
     return () => disposeAllTokenizers();
-  }, [disposeAllTokenizers]);
+  }, [files, disposeAllTokenizers]);
 
   // Re-attach tokenizers after React StrictMode dev cleanup
   useEffect(() => {
@@ -410,9 +412,11 @@ export function useService({
   });
 
   const stableMaxChars = Math.max(maxCharsHighWater, maxRowChars);
-  if (maxRowChars > maxCharsHighWater) {
-    setMaxCharsHighWater(maxRowChars);
-  }
+  useLayoutEffect(() => {
+    if (maxRowChars > maxCharsHighWater) {
+      setMaxCharsHighWater(maxRowChars);
+    }
+  }, [maxRowChars, maxCharsHighWater]);
   const contentMinWidth = computeMultiMinWidth(wrap, diffStyle, stableMaxChars);
 
   return {

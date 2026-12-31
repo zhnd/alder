@@ -1,6 +1,6 @@
 import { type FileTreeBatchOperation, preparePresortedFileTreeInput } from "@pierre/trees";
 import { useFileTree } from "@pierre/trees/react";
-import { type KeyboardEvent, useEffect, useRef } from "react";
+import { type KeyboardEvent, useEffect, useLayoutEffect, useRef } from "react";
 import { toast } from "sonner";
 
 import { usePreferences } from "@/lib/state/preferences";
@@ -12,21 +12,17 @@ import type { Props } from "./types";
 
 export function useService({ worktree, list, changes, selected, reveal, collapse, create, actions }: Props) {
   const actionsRef = useRef(actions);
-  actionsRef.current = actions;
   const ops = useFileOps(worktree);
   const opsRef = useRef(ops);
-  opsRef.current = ops;
   /** Our element around the tree (the tree draws in its own shadow root inside). */
   const wrapper = useRef<HTMLDivElement | null>(null);
   /** The placeholder row of a file or folder being named, before it exists. */
   const pending = useRef<{ path: string; kind: "file" | "dir" } | null>(null);
   const listRef = useRef(list);
-  listRef.current = list;
   const modelRef = useRef<ReturnType<typeof useFileTree>["model"] | null>(null);
   /** True while we change the tree's selection ourselves: not a user click. */
   const syncing = useRef(false);
   const selectedRef = useRef(selected);
-  selectedRef.current = selected;
 
   // Options are read once by `useFileTree` on mount; store the initial prepared
   // input in a ref and clear it right after mount so a 300k-path structure is
@@ -101,7 +97,13 @@ export function useService({ worktree, list, changes, selected, reveal, collapse
       if (modelRef.current?.getItem(p)?.isDirectory() === false) actionsRef.current.open(p);
     },
   });
-  modelRef.current = model;
+  useLayoutEffect(() => {
+    actionsRef.current = actions;
+    opsRef.current = ops;
+    listRef.current = list;
+    selectedRef.current = selected;
+    modelRef.current = model;
+  }, [actions, ops, list, selected, model]);
 
   // Clear pending placeholder metadata whenever the tree removes it (e.g. Escape/blur cancel).
   useEffect(() => {

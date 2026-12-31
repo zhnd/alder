@@ -133,13 +133,20 @@ export function useService() {
 
   const currentLineCount = useMemo(() => (mode === "line" ? countTextLines(liveFileText) : null), [mode, liveFileText]);
 
-  // Tree-sitter-powered in-file symbol outline from Rust (`file_symbols`)
+  // Tree-sitter-powered in-file symbol outline from Rust (`file_symbols`).
+  // Include a fast content hash alongside length so same-length draft edits never hit stale symbols.
+  const draftSymbolKey = useMemo(() => {
+    if (liveDraftText === null) return null;
+    let h = 0x811c9dc5;
+    for (let i = 0; i < liveDraftText.length; i++) {
+      h ^= liveDraftText.charCodeAt(i);
+      h = Math.imul(h, 0x01000193);
+    }
+    return `draft:${liveDraftText.length}:${(h >>> 0).toString(36)}`;
+  }, [liveDraftText]);
+
   const symbolsQ = useQuery({
-    queryKey: keys.fileSymbols(
-      worktree,
-      currentPath ?? "",
-      liveDraftText !== null ? `draft:${liveDraftText.length}` : null,
-    ),
+    queryKey: keys.fileSymbols(worktree, currentPath ?? "", draftSymbolKey),
     queryFn: () => api.fileSymbols(worktree, currentPath!, liveDraftText),
     enabled: open && mode === "symbol" && !!currentPath,
     placeholderData: keepPreviousData,
